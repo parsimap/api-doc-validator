@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc",
