@@ -1,0 +1,56 @@
+{
+  "docsRoot": "https://docs.example.test/",
+  "apiBaseUrl": "https://api.example.test/",
+  "outputDir": "validation-output",
+  "postmanCollection": null,
+  "dryRun": false,
+  "allowWriteMethods": false,
+  "maxPages": 250,
+  "allow": [],
+  "deny": [
+    "/search",
+    "/tags/",
+    "/authors/"
+  ],
+  "request": {
+    "timeoutMs": 12000,
+    "retries": 1,
+    "concurrency": 2,
+    "minIntervalMsPerHost": 350,
+    "maxResponseBytes": 2000000,
+    "userAgent": "API-Doc-Validator/0.4.0"
+  },
+  "probe": {
+    "maxGeneratedPerEndpoint": 12,
+    "testOptionalOmission": true,
+    "testRequiredOmission": true,
+    "testBooleans": true,
+    "testEnums": true,
+    "testInvalidEnums": true,
+    "testDocumentedBounds": true
+  },
+  "auth": {
+    "headers": {
+      "Referer": "${API_REFERER}"
+    },
+    "query": {
+      "key": "${API_KEY}"
+    }
+  },
+  "manualOverrides": {},
+  "pages": [],
+  "acceptance": {
+    "applicationStatus": {
+      "fieldNames": [
+        "status"
+      ],
+      "successValues": [
+        "OK"
+      ],
+      "failureValues": [
+        "UNAUTHORIZED",
+        "ERROR"
+      ]
+    }
+  }
+}

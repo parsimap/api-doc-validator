@@ -1,0 +1,452 @@
+export type Scalar = string | number | boolean | null;
+export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
+export type OptionalScalar = Scalar | undefined;
+export type OptionalJsonValue = JsonValue | undefined;
+export type ConfigValue = OptionalScalar | ConfigValue[] | { [key: string]: ConfigValue };
+export type UnknownRecord = Record<string, unknown>;
+export type JsonRecord = { [key: string]: OptionalJsonValue };
+
+export interface Evidence {
+  class?: string;
+  source?: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+export interface Endpoint {
+  method: string;
+  path: string;
+  evidence?: Evidence;
+}
+
+export interface ParameterContract {
+  name: string;
+  type?: string;
+  rawType?: string;
+  itemsType?: string;
+  location?: 'path' | 'query' | 'header' | 'body' | string;
+  required?: boolean;
+  description?: string;
+  example?: JsonValue;
+  default?: JsonValue;
+  min?: JsonValue;
+  max?: JsonValue;
+  allowedValues?: JsonValue[];
+  evidence?: Evidence;
+  [key: string]: unknown;
+}
+
+export interface ResponseField extends ParameterContract {
+  path?: string | null;
+  pathSegments?: PathSegment[];
+  pathConfidence?: string;
+  synthetic?: boolean;
+  itemSchema?: string;
+}
+
+export interface PathSegment {
+  kind?: 'field' | 'arrayItem';
+  name?: string;
+}
+
+export interface SemanticAssertion {
+  id?: string;
+  source?: Evidence;
+  when?: { parameter: string; equals?: JsonValue; notEquals?: JsonValue };
+  assert?: { operation: string; path: string; value?: JsonValue };
+  operation?: string;
+  path?: string;
+  value?: JsonValue;
+  confidence?: string;
+  [key: string]: unknown;
+}
+
+export interface ApplicationStatusPolicy {
+  path?: string | null;
+  name?: string;
+  fieldNames?: string[];
+  successValues?: JsonValue[];
+  acceptedValues?: JsonValue[];
+  failureValues?: JsonValue[];
+  pathConfidence?: string;
+  evidence?: Evidence;
+}
+
+export interface DocumentationContract {
+  service?: string;
+  documentationUrl?: string;
+  isEndpointPage?: boolean;
+  endpoint?: Endpoint | null;
+  parameters?: ParameterContract[];
+  documentedResponseFields?: ResponseField[];
+  semanticAssertions?: SemanticAssertion[];
+  sampleRequests?: RequestInput[];
+  sampleResponses?: DocumentedResponseSample[];
+  sourceCompleteness?: { responses?: { status?: string }; [key: string]: unknown };
+  successCriteria?: { applicationStatus?: ApplicationStatusPolicy; [key: string]: unknown };
+  documentedResponse?: { kind?: string; type?: string; format?: string; mediaTypes?: string[]; evidence?: Evidence; [key: string]: unknown };
+  source?: { staticContentLikelyIncomplete?: boolean; [key: string]: unknown };
+  humanDecisions?: Decision[];
+  decisions?: Decision[];
+  [key: string]: unknown;
+}
+
+export interface RequestSettings {
+  timeoutMs?: number;
+  retries?: number;
+  concurrency?: number;
+  minIntervalMsPerHost?: number;
+  maxResponseBytes?: number;
+  userAgent: string;
+}
+
+export interface ProbeSettings {
+  maxGeneratedPerEndpoint: number;
+  testOptionalOmission: boolean;
+  testRequiredOmission: boolean;
+  testBooleans: boolean;
+  testEnums: boolean;
+  testInvalidEnums: boolean;
+  testDocumentedBounds: boolean;
+}
+
+export interface ValidatorConfig {
+  docsRoot?: string;
+  apiBaseUrl?: string | null;
+  outputDir?: string;
+  postmanCollection?: string | null;
+  pages?: string[];
+  dryRun?: boolean;
+  allowWriteMethods?: boolean;
+  maxPages?: number;
+  allow?: string[];
+  deny?: string[];
+  request?: RequestSettings;
+  probe?: ProbeSettings;
+  acceptance?: { applicationStatus?: ApplicationStatusPolicy };
+  auth: { headers: Record<string, string>; query: Record<string, string> };
+  manualOverrides?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface ResolvedValidatorConfig extends ValidatorConfig {
+  docsRoot: string;
+  apiBaseUrl: string | null;
+  outputDir: string;
+  postmanCollection: string | null;
+  pages: string[];
+  dryRun: boolean;
+  allowWriteMethods: boolean;
+  maxPages: number;
+  allow: string[];
+  deny: string[];
+  request: Required<RequestSettings>;
+  probe: ProbeSettings;
+  manualOverrides: Record<string, unknown>;
+}
+
+export interface MaterializeConfig {
+  docsRoot?: string;
+  apiBaseUrl?: string | null;
+  auth: { headers: Record<string, string>; query: Record<string, string> };
+  request?: Pick<RequestSettings, 'userAgent'>;
+}
+
+export interface CliArgs {
+  configPath?: string;
+  docsRoot?: string;
+  apiBaseUrl?: string;
+  outputDir?: string;
+  postmanCollection?: string;
+  envFile?: string;
+  maxPages?: number;
+  pages?: string[];
+  allSite?: boolean;
+  dryRun?: boolean;
+  help?: boolean;
+}
+
+export interface RequestInput {
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  body?: JsonValue;
+  evidence?: Evidence;
+  [key: string]: unknown;
+}
+
+export interface MaterializedRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: JsonValue;
+}
+
+export interface ExecutionResponse {
+  status?: number;
+  ok?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  json?: JsonValue;
+  bodyText?: string;
+  contentType?: string;
+  networkError?: boolean;
+  error?: string;
+  headers?: Record<string, string>;
+  bodyBytes?: number;
+  [key: string]: unknown;
+}
+
+export interface ValidationResult {
+  result?: string;
+  reason?: string;
+  execution?: UnknownRecord;
+  acceptance?: { result?: string; classification?: string; reason?: string; evidence?: UnknownRecord };
+  expectation?: { result?: string; [key: string]: unknown };
+  basicContract?: { result?: string; [key: string]: unknown };
+}
+
+export interface EvaluatedAssertion extends UnknownRecord {
+  id?: string;
+  operation?: string;
+  result?: string;
+  assertion?: SemanticAssertion['assert'];
+  path?: string;
+  expected?: JsonValue;
+}
+
+export interface SemanticValidation extends UnknownRecord {
+  assertions?: EvaluatedAssertion[];
+}
+
+export interface Execution {
+  id?: string;
+  rule?: string;
+  source?: Evidence;
+  parameter?: string;
+  expectation?: JsonRecord;
+  expectedAcceptance?: string;
+  probe?: JsonRecord;
+  request?: Partial<MaterializedRequest>;
+  attempts?: UnknownRecord[];
+  response: ExecutionResponse;
+  validation?: ValidationResult;
+  semanticValidation?: SemanticValidation;
+  structuralComparison?: StructuralComparison;
+  responseObservations?: UnknownRecord;
+  [key: string]: unknown;
+}
+
+export interface VerificationCase {
+  id: string;
+  rule: string;
+  source?: Evidence;
+  parameter?: string;
+  probe?: JsonRecord;
+  expectedAcceptance: string;
+  expectation: JsonRecord;
+  request: MaterializedRequest;
+}
+
+export interface ProbePlan {
+  baseline: MaterializedRequest | null;
+  cases: VerificationCase[];
+  blockedReason?: string;
+  generatedTotal?: number;
+  generatedSelected?: number;
+}
+
+export interface ShapeField {
+  path: string;
+  types: string[];
+  observedIn?: number;
+  totalExecutions?: number;
+  examples?: JsonValue[];
+  [key: string]: unknown;
+}
+
+export interface ResponseShape {
+  completeness?: string;
+  successfulJsonExecutions?: number;
+  fields: ShapeField[];
+  [key: string]: unknown;
+}
+
+export interface DocumentedResponseSample {
+  likelyResponse?: boolean;
+  value: JsonValue;
+  [key: string]: unknown;
+}
+
+export interface AcceptanceResult extends UnknownRecord {
+  result: string;
+  classification?: string;
+  reason?: string;
+  evidence?: UnknownRecord;
+}
+
+export interface Finding {
+  id: string;
+  severity?: string;
+  category: string;
+  summary?: string;
+  evidenceClass?: string;
+  evidence: string[];
+  details?: UnknownRecord;
+}
+
+export interface EvidenceComparison {
+  findings: Finding[];
+  unknowns: Array<string | Decision>;
+}
+
+export interface DocumentationPage {
+  url: string;
+  status?: number;
+  contentType?: string;
+  html: string;
+}
+
+export interface CrawlProgress {
+  type: string;
+  url: string;
+  visited: number;
+  queued: number;
+}
+
+export interface CrawlResult {
+  pages: DocumentationPage[];
+  failures: UnknownRecord[];
+  truncated: boolean;
+  mode: string;
+  stats: { visited?: number; fetched?: number; failed?: number; remaining?: number };
+}
+
+export interface SemanticToken {
+  kind: 'code' | 'text' | 'heading' | 'pre';
+  text: string;
+  listDepth?: number;
+  level?: number;
+  [key: string]: unknown;
+}
+
+export interface PostmanRequestEvidence {
+  name?: string;
+  folderPath?: string[];
+  method?: string;
+  rawUrl?: string;
+  path?: string;
+  operationIdentity?: string;
+  parameters?: ParameterContract[];
+  headers?: UnknownRecord[];
+  body?: JsonValue;
+  evidence?: Evidence;
+  [key: string]: unknown;
+}
+
+export interface PostmanCollectionEvidence {
+  name?: string;
+  requests: PostmanRequestEvidence[];
+}
+
+export interface Decision extends UnknownRecord {
+  id: string;
+  status?: string;
+  question?: string;
+  parameter?: string;
+  resolution?: (UnknownRecord & { publicValues?: JsonValue[] }) | null;
+  evidence?: UnknownRecord | unknown[];
+}
+
+export interface ResponseVariantModel extends UnknownRecord {
+  httpStatus?: number;
+  schemaRef?: string;
+  evidence?: string[];
+  documentedStatuses?: unknown[];
+  observedStatuses?: unknown[];
+  observedSchema?: { fields?: unknown[] };
+}
+
+export interface StructuralComparison extends UnknownRecord {
+  completed?: boolean;
+  baseline?: string;
+  sameStructure?: boolean;
+  addedPaths?: string[];
+  removedPaths?: string[];
+  typeChanges?: UnknownRecord[];
+  arrayLengthChanges?: UnknownRecord[];
+  changedValuePaths?: Array<{ path: string; baseline: OptionalJsonValue[]; probe: OptionalJsonValue[] }>;
+}
+
+export interface ResponseComparison extends StructuralComparison {
+  reason?: string;
+}
+
+export interface OpenApiInputModel extends UnknownRecord {
+  schemaVersion?: number;
+  operation?: { service?: string; method?: string; path?: string };
+  authentication?: { scheme?: string | { type?: string; in?: string; name?: string }; required?: string[] | boolean; [key: string]: unknown };
+  parameters?: UnknownRecord[];
+  responseSchema?: { fields?: ResponseField[]; body?: UnknownRecord };
+  responseObservations?: {
+    typeConflicts?: UnknownRecord[];
+    undocumentedFields?: UnknownRecord[];
+    unobservedDocumentedFields?: UnknownRecord[];
+    conditionalFields?: UnknownRecord[];
+  };
+  responseVariants?: Record<string, ResponseVariantModel>;
+  conditionalBehavior?: UnknownRecord[];
+  findings?: UnknownRecord[];
+  decisions?: Decision[];
+  authorityOrder?: string[];
+  postman?: { resolvedPath?: string; [key: string]: unknown };
+}
+
+export interface ReportModel extends UnknownRecord {
+  schemaVersion?: number;
+  service?: string;
+  documentationUrl?: string;
+  operation?: { method?: string; path?: string };
+  sourceCompleteness?: DocumentationContract['sourceCompleteness'];
+  executions?: Array<UnknownRecord & { structuralChanges?: { removedSubtrees?: string[] } }>;
+  findings?: Finding[];
+  decisions?: Decision[];
+}
+
+export interface OutputModels {
+  openapiInput: OpenApiInputModel;
+  report: ReportModel;
+}
+
+export interface BuildOutputModelsInput {
+  contract: DocumentationContract;
+  postmanMatches: PostmanRequestEvidence[];
+  postmanAvailable: boolean;
+  executions: Execution[];
+  observedShape: ResponseShape;
+  findings: Finding[];
+  unknowns: EvidenceComparison['unknowns'];
+  probeSummary?: {
+    generatedTotal?: number;
+    generatedSelected?: number;
+    blockedReason?: string;
+    plannedCases?: Array<{ id: string; rule: string; expectation?: UnknownRecord }>;
+  };
+}
+
+export interface WriteEndpointReportInput extends BuildOutputModelsInput {
+  config: ValidatorConfig;
+  documentedShape?: ResponseShape;
+}
+
+export interface ReportEntry {
+  slug: string;
+  dir: string;
+  report: ReportModel;
+  openapiInput: OpenApiInputModel;
+}
+
+export interface ReportIndex extends UnknownRecord {
+  schemaVersion: number;
+  endpoints: UnknownRecord[];
+}

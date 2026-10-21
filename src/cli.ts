@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+import path from 'node:path';
+import { parseArgs, loadConfig, HELP } from './config.js';
+import { loadDocumentation } from './crawl.js';
+import { extractDocumentationPage } from './extract.js';
+import { loadPostmanCollection, matchPostman } from './postman.js';
+import { generateVerificationCases } from './probes.js';
+import { createHttpExecutor } from './http.js';
+import { aggregateDocumentedResponseShape, aggregateObservedShape } from './observe.js';
+import { compareEvidence } from './compare.js';
+import { writeEndpointReport, writeIndex } from './report.js';
+import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
+import { ensureDir, isLikelyWriteMethod, nowIso, writeJson } from './util.js';
+import { evaluateExecution } from './contract-result.js';
+import { compareResponseJson, responseSnapshot } from './response-diff.js';
+import { evaluateApplicableAssertions } from './assertions.js';
+import { normalizeDocumentedContractValues } from './semantic.js';
+import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
+
+type MergeRecord = Record<string, ConfigValue>;
+
+function deepMerge(a: MergeRecord, b: MergeRecord): MergeRecord {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return b ?? a;
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v)
+      ? deepMerge((a?.[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) ? a[k] : {}) as MergeRecord, v as MergeRecord)
+      : v;
+  }
+  return out;
+}
+
+function applyManualOverride(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
+  const key = `${contract.endpoint?.method ?? ''} ${contract.endpoint?.path ?? ''}`.trim();
+  const override = config.manualOverrides?.[contract.documentationUrl]
+    ?? config.manualOverrides?.[key]
+    ?? config.manualOverrides?.[contract.endpoint?.path];
+  return override && typeof override === 'object' && !Array.isArray(override)
+    ? deepMerge(contract as MergeRecord, override as MergeRecord) as DocumentationContract
+    : contract;
+}
+
+function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
+  const configured = config.acceptance?.applicationStatus;
+  if (!configured) return contract;
+
+  const fieldNames = (configured.fieldNames ?? ['status']).map((x) => String(x).toLowerCase());
+  const documentedField = (contract.documentedResponseFields ?? []).find((field) =>
+    fieldNames.includes(String(field.name ?? '').toLowerCase()));
+  const existing = contract.successCriteria?.applicationStatus;
+
+  // Do not attach a platform status policy to an endpoint unless the docs already
+  // expose an application-status criterion or a matching documented response field.
+  if (!existing && !documentedField) return contract;
+
+  const documentedSuccessValues = existing?.successValues ?? existing?.acceptedValues ?? [];
+  const successValues = [...new Set((documentedSuccessValues.length
+    ? documentedSuccessValues
+    : (configured.successValues ?? [])).map(String))];
+  const failureValues = [...new Set([
+    ...(existing?.failureValues ?? []),
+    ...(configured.failureValues ?? []),
+  ].map(String))];
+
+  return {
+    ...contract,
+    successCriteria: {
+      ...(contract.successCriteria ?? {}),
+      applicationStatus: {
+        ...(existing ?? {}),
+        path: existing?.path ?? documentedField?.path ?? null,
+        name: existing?.name ?? documentedField?.name ?? configured.fieldNames?.[0] ?? 'status',
+        pathConfidence: existing?.pathConfidence ?? documentedField?.pathConfidence ?? 'unresolved',
+        successValues,
+        failureValues,
+        evidence: existing?.evidence ?? documentedField?.evidence ?? { class: 'configured', source: 'acceptance.applicationStatus' },
+      },
+    },
+  };
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function run(): Promise<void> {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length || 1)) }, run));
+  return results;
+}
+
+function hasUnresolvedPlaceholder(request: MaterializedRequest): boolean {
+  const text = `${request.url}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
+  return /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(text);
+}
+
+function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorConfig, reason: string): Execution {
+  const secrets = collectSecrets(config);
+  return {
+    id: testCase.id,
+    rule: testCase.rule,
+    source: testCase.source,
+    expectation: testCase.expectation,
+    expectedAcceptance: testCase.expectedAcceptance,
+    probe: testCase.probe,
+    request: {
+      method: testCase.request.method,
+      url: redactUrl(testCase.request.url, secrets),
+      headers: redactHeaders(testCase.request.headers, secrets),
+      body: testCase.request.body ? '[REDACTED_OR_NOT_EXECUTED]' : undefined,
+    },
+    attempts: [] as Execution['attempts'],
+    response: { skipped: true, reason, status: 0, ok: false, completedAt: nowIso() },
+  };
+}
+
+async function executeCases(cases: VerificationCase[], config: ResolvedValidatorConfig, executor: ReturnType<typeof createHttpExecutor>): Promise<Execution[]> {
+  return mapLimit(cases, config.request.concurrency, async (testCase) => {
+    if (config.dryRun) return skippedExecution(testCase, config, 'dry-run');
+    if (hasUnresolvedPlaceholder(testCase.request)) return skippedExecution(testCase, config, 'unresolved credential or environment placeholder');
+    if (isLikelyWriteMethod(testCase.request.method) && !config.allowWriteMethods) {
+      return skippedExecution(testCase, config, 'write-oriented method blocked by default safety policy');
+    }
+    return executor.execute(testCase.request, testCase);
+  });
+}
+
+
+function enrichExecutionEvidence(contract: DocumentationContract, executions: Execution[]): Execution[] {
+  const baseline = executions.find((e) => e.rule === 'documented-example' && e.validation?.acceptance?.result === 'accepted' && e.response?.json !== undefined);
+  return executions.map((execution) => {
+    const acceptedJson = execution.validation?.acceptance?.result === 'accepted' && execution.response?.json !== undefined;
+    const structuralComparison = baseline && execution.id !== baseline.id && acceptedJson
+      ? { baseline: baseline.id, ...compareResponseJson(baseline.response.json, execution.response.json) }
+      : { completed: false, reason: execution.id === baseline?.id ? 'baseline' : 'No accepted JSON baseline/probe pair was available.' };
+    const snapshot = acceptedJson ? responseSnapshot(execution.response.json) : null;
+    const responseObservations = snapshot ? { arrayLengths: snapshot.arrayLengths } : {};
+    const semanticValidation = evaluateApplicableAssertions(contract.semanticAssertions ?? [], execution);
+    return { ...execution, responseObservations, structuralComparison, semanticValidation };
+  });
+}
+
+function dedupeContracts(contracts: DocumentationContract[]): { unique: DocumentationContract[]; duplicates: Array<{ key: string; kept?: string; duplicate?: string }> } {
+  const seen = new Map<string, DocumentationContract>();
+  const unique: DocumentationContract[] = [];
+  const duplicates: Array<{ key: string; kept?: string; duplicate?: string }> = [];
+  for (const c of contracts) {
+    const key = `${c.endpoint?.method ?? '?'} ${c.endpoint?.path ?? c.documentationUrl}`;
+    if (seen.has(key)) {
+      duplicates.push({ key, kept: seen.get(key).documentationUrl, duplicate: c.documentationUrl });
+      continue;
+    }
+    seen.set(key, c);
+    unique.push(c);
+  }
+  return { unique, duplicates };
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write(HELP);
+    return;
+  }
+
+  const config = await loadConfig(args.configPath, args);
+  await ensureDir(config.outputDir);
+
+  console.log(`[discover] mode=${config.pages?.length ? 'selected-pages' : 'site-crawl'} root=${config.docsRoot}`);
+  const crawl = await loadDocumentation(config, ({ visited, url }) => {
+    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] visited=${visited} ${url}`);
+  });
+
+  console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
+  let contracts = crawl.pages.map(extractDocumentationPage).filter((x) => x.isEndpointPage);
+  contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
+  const deduped = dedupeContracts(contracts);
+  contracts = deduped.unique;
+
+  await writeJson(path.join(config.outputDir, 'discovery.json'), {
+    generatedAt: nowIso(),
+    docsRoot: config.docsRoot,
+    mode: crawl.mode,
+    selectedPages: config.pages ?? [],
+    stats: crawl.stats,
+    truncated: crawl.truncated,
+    failures: crawl.failures,
+    endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
+    duplicateEndpointPages: deduped.duplicates,
+    nonEndpointPages: crawl.pages.length - contracts.length - deduped.duplicates.length,
+  }, collectSecrets(config));
+
+  const postman = await loadPostmanCollection(config.postmanCollection);
+  if (postman) console.log(`[postman] loaded ${postman.requests.length} requests from ${postman.name}`);
+
+  const executor = createHttpExecutor(config);
+  const entries = [];
+
+  for (let i = 0; i < contracts.length; i++) {
+    const contract = contracts[i];
+    console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
+    const postmanMatches = matchPostman(contract.endpoint, postman);
+    const probePlan = generateVerificationCases(contract, config);
+    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
+    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
+    executions = enrichExecutionEvidence(contract, executions);
+    const observedShape = aggregateObservedShape(executions, contract);
+    const documentedShape = aggregateDocumentedResponseShape(contract.sampleResponses, contract.documentedResponseFields, contract.sourceCompleteness);
+    const comparison = compareEvidence({
+      contract,
+      postmanMatches,
+      postmanAvailable: Boolean(postman),
+      executions,
+      observedShape,
+      documentedShape,
+    });
+
+    if (probePlan.blockedReason) comparison.unknowns.unshift(probePlan.blockedReason);
+
+    const entry = await writeEndpointReport({
+      config,
+      contract,
+      postmanMatches,
+      postmanAvailable: Boolean(postman),
+      executions,
+      observedShape,
+      documentedShape,
+      findings: comparison.findings,
+      unknowns: comparison.unknowns,
+      probeSummary: {
+        generatedTotal: probePlan.generatedTotal ?? 0,
+        generatedSelected: probePlan.generatedSelected ?? 0,
+        blockedReason: probePlan.blockedReason,
+        plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
+      },
+    });
+    entries.push(entry);
+  }
+
+  const index = await writeIndex(config, entries, crawl);
+  console.log(`[done] endpoints=${index.endpoints.length} output=${config.outputDir}`);
+}
+
+main().catch((error) => {
+  console.error(error.stack || error.message || String(error));
+  process.exitCode = 1;
+});

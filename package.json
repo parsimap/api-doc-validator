@@ -1,0 +1,24 @@
+{
+  "name": "api-doc-validator",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prestart": "npm run build",
+    "start": "node dist/src/cli.js",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test \"dist/test/*.test.js\""
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^7.0.2"
+  }
+}

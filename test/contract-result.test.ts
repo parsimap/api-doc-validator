@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateExecution } from '../src/contract-result.js';
+import type { DocumentationContract } from '../src/types.js';
+
+const contract: DocumentationContract = {
+  successCriteria: {
+    applicationStatus: {
+      path: 'status',
+      successValues: ['OK'],
+      failureValues: ['INVALID_PARAMETERS', 'UNAUTHORIZED'],
+    },
+  },
+};
+
+test('HTTP 200 with known application failure is rejected and fails an expected-success execution', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, json: { status: 'INVALID_PARAMETERS' } },
+  });
+  assert.equal(result.acceptance.result, 'rejected');
+  assert.equal(result.acceptance.classification, 'known-failure');
+  assert.equal(result.result, 'fail');
+  assert.match(result.reason, /Expected request to be accepted/);
+});
+
+test('HTTP 200 with documented OK status passes', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, json: { status: 'OK' } },
+  });
+  assert.equal(result.acceptance.classification, 'known-success');
+  assert.equal(result.result, 'pass');
+});
+
+test('unknown application status produces indeterminate rather than pass', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, json: { status: 'SOMETHING_NEW' } },
+  });
+  assert.equal(result.acceptance.result, 'unknown');
+  assert.equal(result.acceptance.classification, 'unknown-status');
+  assert.equal(result.result, 'indeterminate');
+});
+
+test('unresolved documented status path can be resolved from unique top-level runtime field name', () => {
+  const unresolvedContract: DocumentationContract = {
+    successCriteria: {
+      applicationStatus: {
+        path: null,
+        name: 'status',
+        successValues: ['OK'],
+        failureValues: ['UNAUTHORIZED'],
+      },
+    },
+  };
+  const result = evaluateExecution(unresolvedContract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, json: { items: [], status: 'OK' } },
+  });
+  assert.equal(result.acceptance.result, 'accepted');
+  assert.equal(result.acceptance.evidence.path, 'status');
+  assert.equal(result.acceptance.evidence.resolution, 'runtime-top-level-name');
+});
+
+test('expected rejected probe passes when known application failure is observed', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'rejected',
+    response: { status: 200, json: { status: 'UNAUTHORIZED' } },
+  });
+  assert.equal(result.acceptance.result, 'rejected');
+  assert.equal(result.expectation.result, 'confirmed');
+  assert.equal(result.basicContract.result, 'not-applicable');
+  assert.equal(result.result, 'pass');
+});
+
+test('validates documented binary response media type and non-empty body', () => {
+  const binaryContract: DocumentationContract = {
+    documentedResponse: { kind: 'binary', mediaTypes: ['image/*'] },
+    successCriteria: { http: '2xx-3xx' },
+  };
+  const passing = evaluateExecution(binaryContract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, contentType: 'image/png', bodyBytes: 128 },
+  });
+  assert.equal(passing.basicContract.result, 'confirmed');
+  assert.equal(passing.result, 'pass');
+
+  const empty = evaluateExecution(binaryContract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, contentType: 'image/png', bodyBytes: 0, bodyText: '' },
+  });
+  assert.equal(empty.basicContract.result, 'contradicted');
+  assert.equal(empty.result, 'fail');
+});

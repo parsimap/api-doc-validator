@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { extractDocumentationPage } from '../src/extract.js';
+
+test('normalizes table and request-example values to declared JSON types', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/item',
+    html: `
+      <main>
+        <h1>Item</h1>
+        <pre>GET https://api.example.test/item?details=true&amp;limit=1</pre>
+        <table>
+          <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th></tr>
+          <tr><td>details</td><td>boolean</td><td>false</td><td><code>true</code>, <code>false</code></td></tr>
+          <tr><td>limit</td><td>integer</td><td>0</td><td><code>0</code>, <code>1</code>, <code>2</code>, <code>3</code></td></tr>
+        </table>
+      </main>`,
+  });
+
+  const details = contract.parameters.find((parameter) => parameter.name === 'details');
+  assert.equal(details.example, true);
+  assert.equal(details.default, false);
+  assert.deepEqual(details.allowedValues, [true, false]);
+
+  const limit = contract.parameters.find((parameter) => parameter.name === 'limit');
+  assert.equal(limit.example, 1);
+  assert.equal(limit.default, 0);
+  assert.deepEqual(limit.allowedValues, [0, 1, 2, 3]);
+});
+
+test('retains general Request parameters and stronger optional subsection evidence', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/summary',
+    html: `<main>
+      <h1>Summary</h1>
+      <h2>Request</h2>
+      <code>https://api.example.test/metrics/summary</code>
+      <ul>
+        <li><code>key</code><code>string</code></li>
+        <li><code>source</code><code>"primary"</code></li>
+        <li><code>input</code><code>string</code></li>
+        <li><code>input1</code><code>string</code></li>
+        <li><code>input2</code><code>string</code></li>
+      </ul>
+      <h3>Optional Parameters</h3>
+      <ul><li><code>request_id</code><code>string</code></li></ul>
+      <pre>curl 'https://api.example.test/metrics/summary?key=x&amp;source=primary&amp;input=sample'</pre>
+    </main>`,
+  });
+  assert.deepEqual(contract.parameters.map((parameter) => parameter.name), ['key', 'source', 'input', 'input1', 'input2', 'request_id']);
+  assert.equal(contract.parameters.find((parameter) => parameter.name === 'source').required, undefined);
+  assert.equal(contract.parameters.find((parameter) => parameter.name === 'request_id').required, false);
+});
+
+test('prefers a documented URL template and matches path parameter locations', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/asset',
+    html: `<main>
+      <h1>Asset</h1>
+      <h2>Request</h2><code>https://api.example.test/assets/{kind}/{version}/{name}/{variant}</code>
+      <h3>Required Parameters</h3><ul>
+        <li><code>kind</code><code>string</code></li><li><code>version</code><code>integer</code></li>
+        <li><code>name</code><code>string</code></li><li><code>variant</code><code>string</code></li>
+      </ul>
+      <pre>curl 'https://api.example.test/assets/image/2/logo/dark'</pre>
+    </main>`,
+  });
+  assert.equal(contract.endpoint.path, '/assets/{kind}/{version}/{name}/{variant}');
+  assert.ok(contract.parameters.every((parameter) => parameter.location === 'path'));
+  assert.equal(contract.sampleRequests[0].url, 'https://api.example.test/assets/image/2/logo/dark');
+});
+
+test('extracts a documented Blob image response as a complete binary contract', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/export',
+    html: `<main><h1>Export</h1><h2>Request</h2><code>https://api.example.test/asset/export</code>
+      <pre>curl 'https://api.example.test/asset/export' --output export.png</pre>
+      <h2>Response</h2><code>Blob</code></main>`,
+  });
+  assert.deepEqual(contract.documentedResponse, {
+    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'],
+    evidence: { class: 'documented', source: 'section:response' },
+  });
+  assert.equal(contract.sourceCompleteness.responses.status, 'complete');
+});

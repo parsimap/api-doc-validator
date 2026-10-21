@@ -1,0 +1,128 @@
+import { primitiveType, stableStringify, truncate } from './util.js';
+import { arrayItemPath, joinPath } from './path-model.js';
+import { evaluateExecution } from './contract-result.js';
+import type { DocumentedResponseSample, DocumentationContract, Execution, JsonValue, OptionalJsonValue, ResponseField, ResponseShape, ShapeField } from './types.js';
+
+interface ShapeAccumulator {
+  path: string;
+  types: Set<string>;
+  examples: JsonValue[];
+  _exampleKeys: Set<string>;
+  observedIn: number;
+}
+
+function addExample(entry: ShapeAccumulator, value: OptionalJsonValue): void {
+  if (value && typeof value === 'object') return;
+  const key = stableStringify(value);
+  if (!entry._exampleKeys.has(key) && entry.examples.length < 5) {
+    entry._exampleKeys.add(key);
+    entry.examples.push(value);
+  }
+}
+
+function walk(value: OptionalJsonValue, path: string, fields: Map<string, ShapeAccumulator>, seenInExecution: Set<string>): void {
+  const type = primitiveType(value);
+  const key = path || '$';
+  if (!fields.has(key)) {
+    fields.set(key, { path: key, types: new Set(), examples: [], _exampleKeys: new Set(), observedIn: 0 });
+  }
+  const entry = fields.get(key);
+  entry.types.add(type);
+  addExample(entry, value);
+  seenInExecution.add(key);
+
+  if (Array.isArray(value)) {
+    for (const item of value) walk(item, arrayItemPath(key === '$' ? '' : key), fields, seenInExecution);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [name, child] of Object.entries(value)) {
+      walk(child, key === '$' ? name : joinPath(key, name), fields, seenInExecution);
+    }
+  }
+}
+
+function finalize(fields: Map<string, ShapeAccumulator>, total: number): ShapeField[] {
+  return [...fields.values()]
+    .map((entry) => ({
+      path: entry.path,
+      types: [...entry.types].sort(),
+      observedIn: entry.observedIn,
+      totalExecutions: total,
+      presenceRatio: total ? entry.observedIn / total : 0,
+      examples: entry.examples.map((x) => typeof x === 'string' ? truncate(x, 200) : x),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function isAcceptedExecution(execution: Execution, contract?: DocumentationContract): boolean {
+  const validation = execution.validation ?? evaluateExecution(contract, execution);
+  return validation.execution?.result === 'completed'
+    && validation.acceptance?.result === 'accepted'
+    && execution.response?.json !== undefined;
+}
+
+export function aggregateObservedShape(executions: Array<Pick<Execution, 'response'> & Partial<Execution>>, contract?: DocumentationContract): ResponseShape {
+  const valid = executions.filter((e) => isAcceptedExecution(e, contract));
+  const fields = new Map<string, ShapeAccumulator>();
+  const perExecution: Record<string, string[]> = {};
+
+  for (const execution of valid) {
+    const seen = new Set<string>();
+    walk(execution.response.json, '', fields, seen);
+    for (const path of seen) fields.get(path).observedIn += 1;
+    perExecution[execution.id ?? 'unknown'] = [...seen].sort();
+  }
+
+  return {
+    successfulJsonExecutions: valid.length,
+    fields: finalize(fields, valid.length),
+    perExecution,
+  };
+}
+
+export function aggregateDocumentedResponseShape(sampleResponses: DocumentedResponseSample[], documentedResponseFields: ResponseField[] = [], sourceCompleteness?: DocumentationContract['sourceCompleteness']): ResponseShape {
+  const candidates = sampleResponses.filter((r) => r.likelyResponse);
+  const samples = candidates.length ? candidates : sampleResponses;
+  const fields = new Map<string, ShapeAccumulator>();
+
+  for (const sample of samples) {
+    const seen = new Set<string>();
+    walk(sample.value, '', fields, seen);
+    for (const path of seen) fields.get(path).observedIn += 1;
+  }
+
+  if (!samples.length && documentedResponseFields.length) {
+    return {
+      sampleCount: 0,
+      fieldDefinitionCount: documentedResponseFields.length,
+      source: 'documented-response-fields',
+      completeness: sourceCompleteness?.responses?.status ?? 'partial',
+      fields: documentedResponseFields.filter((field) => field.path).map((field) => ({
+        path: field.path,
+        types: field.type ? [field.type] : [],
+        observedIn: 1,
+        totalExecutions: 1,
+        presenceRatio: 1,
+        examples: field.example === undefined ? [] : [field.example],
+        pathConfidence: field.pathConfidence,
+        synthetic: Boolean(field.synthetic),
+      })).sort((a, b) => a.path.localeCompare(b.path)),
+    };
+  }
+  return {
+    sampleCount: samples.length,
+    fieldDefinitionCount: documentedResponseFields.length,
+    source: samples.length ? 'documented-json-examples' : 'none',
+    completeness: samples.length ? 'partial' : (sourceCompleteness?.responses?.status ?? 'unavailable'),
+    fields: finalize(fields, samples.length),
+  };
+}
+
+export function shapeMap(shape: ResponseShape): Map<string, ShapeField> {
+  return new Map((shape.fields ?? []).map((f) => [f.path, f]));
+}
+
+export function fieldPathSet(shape: ResponseShape): Set<string> {
+  return new Set((shape.fields ?? []).map((f) => f.path));
+}

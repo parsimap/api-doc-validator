@@ -1,0 +1,178 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { readJson } from './util.js';
+import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
+
+const DEFAULTS: ValidatorConfig = {
+  docsRoot: null,
+  apiBaseUrl: null,
+  outputDir: 'validation-output',
+  postmanCollection: null,
+  pages: [],
+  dryRun: false,
+  allowWriteMethods: false,
+  maxPages: 250,
+  allow: [],
+  deny: [],
+  request: {
+    timeoutMs: 12000,
+    retries: 1,
+    concurrency: 2,
+    minIntervalMsPerHost: 350,
+    maxResponseBytes: 2_000_000,
+    userAgent: 'API-Doc-Validator/0.4.0',
+  },
+  probe: {
+    maxGeneratedPerEndpoint: 12,
+    testOptionalOmission: true,
+    testRequiredOmission: true,
+    testBooleans: true,
+    testEnums: true,
+    testInvalidEnums: true,
+    testDocumentedBounds: true,
+  },
+  acceptance: {
+    applicationStatus: {
+      fieldNames: ['status'],
+      successValues: ['OK'],
+      failureValues: [
+        'UNAUTHORIZED',
+        'ERROR',
+      ],
+    },
+  },
+  auth: { headers: {}, query: {} },
+  manualOverrides: {},
+};
+
+function merge(a: ConfigValue, b: ConfigValue): ConfigValue {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return b ?? a;
+  const left = a && typeof a === 'object' && !Array.isArray(a) ? a as UnknownRecord : {};
+  const out: UnknownRecord = { ...left };
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v)
+      ? merge((left[k] ?? {}) as ConfigValue, v as ConfigValue)
+      : v;
+  }
+  return out as ConfigValue;
+}
+
+function interpolate(value: ConfigValue, env = process.env): ConfigValue {
+  if (typeof value === 'string') {
+    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => env[name] ?? '');
+  }
+  if (Array.isArray(value)) return value.map((v) => interpolate(v, env));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, env)]));
+  }
+  return value;
+}
+
+function pruneEmptyAuth(config: ValidatorConfig): ValidatorConfig {
+  const clean = (obj: Record<string, string> = {}) => Object.fromEntries(Object.entries(obj).filter(([, v]) => {
+    if (v == null) return false;
+    if (typeof v !== 'string') return true;
+    const trimmed = v.trim();
+    return Boolean(trimmed) && !/^(?:Bearer|Basic)$/i.test(trimmed);
+  }));
+  config.auth.headers = clean(config.auth.headers);
+  config.auth.query = clean(config.auth.query);
+  return config;
+}
+
+export async function loadDotEnv(file = '.env'): Promise<void> {
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const idx = line.indexOf('=');
+      if (idx < 1) continue;
+      const key = line.slice(0, idx).trim();
+      let value = line.slice(idx + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      if (process.env[key] === undefined) process.env[key] = value;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promise<ResolvedValidatorConfig> {
+  await loadDotEnv(cli.envFile ?? '.env');
+  let fileConfig: ConfigValue = {};
+  if (configPath) fileConfig = await readJson<ConfigValue>(configPath);
+  let config = merge(DEFAULTS as ConfigValue, fileConfig) as ValidatorConfig;
+
+  const direct = {
+    docsRoot: cli.docsRoot,
+    apiBaseUrl: cli.apiBaseUrl,
+    outputDir: cli.outputDir,
+    postmanCollection: cli.postmanCollection,
+    dryRun: cli.dryRun,
+    maxPages: cli.maxPages,
+    pages: cli.allSite ? [] : cli.pages,
+  };
+  config = merge(config as ConfigValue, Object.fromEntries(Object.entries(direct).filter(([, v]) => v !== undefined)) as ConfigValue) as ValidatorConfig;
+  config = pruneEmptyAuth(interpolate(config as ConfigValue) as ValidatorConfig);
+
+  if (!config.docsRoot) throw new Error('Missing docsRoot. Provide --docs or set docsRoot in the config file.');
+  if (!config.apiBaseUrl && !config.dryRun) throw new Error('Missing apiBaseUrl. Provide --api or set apiBaseUrl, or use --dry-run.');
+
+  config.docsRoot = new URL(config.docsRoot).toString();
+  if (config.apiBaseUrl) config.apiBaseUrl = new URL(config.apiBaseUrl).toString();
+  config.outputDir = path.resolve(config.outputDir);
+  if (config.postmanCollection) config.postmanCollection = path.resolve(config.postmanCollection);
+  config.pages = (config.pages ?? []).map((p) => new URL(p, config.docsRoot).toString());
+  return config as ResolvedValidatorConfig;
+}
+
+export function parseArgs(argv: string[]): CliArgs {
+  const out: CliArgs = {};
+  const take = (i: number): string => {
+    if (i + 1 >= argv.length) throw new Error(`Missing value for ${argv[i]}`);
+    return argv[i + 1];
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    switch (arg) {
+      case '--config': out.configPath = take(i++); break;
+      case '--docs': out.docsRoot = take(i++); break;
+      case '--api': out.apiBaseUrl = take(i++); break;
+      case '--out': out.outputDir = take(i++); break;
+      case '--postman': out.postmanCollection = take(i++); break;
+      case '--env-file': out.envFile = take(i++); break;
+      case '--max-pages': out.maxPages = Number(take(i++)); break;
+      case '--page': (out.pages ??= []).push(take(i++)); break;
+      case '--all': out.allSite = true; out.pages = []; break;
+      case '--dry-run': out.dryRun = true; break;
+      case '--help': out.help = true; break;
+      default: throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return out;
+}
+
+export const HELP = `
+API Documentation Validator
+
+Usage:
+  npm start -- --config validator.config.json
+  npm start -- --docs https://docs.example.test/ --api https://api.example.test/
+
+Options:
+  --config <file>       JSON config file
+  --docs <url>          Documentation root URL
+  --api <url>           Runtime API base URL
+  --out <dir>           Output directory (default: validation-output)
+  --postman <file>      Optional Postman collection JSON
+  --env-file <file>     Optional .env file (default: .env)
+  --max-pages <number>  Crawl page limit
+  --page <url-or-path>   Analyze only this documentation page; repeatable
+  --all                  Force whole-site crawl even if config contains pages
+  --dry-run             Crawl/extract only; do not call API endpoints
+  --help                Show this help
+`;

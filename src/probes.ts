@@ -1,0 +1,256 @@
+import { deepClone, slugify, unique } from './util.js';
+import { materializeRequest } from './http.js';
+import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
+
+type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
+  request: Pick<RequestSettings, 'userAgent'>;
+  probe: ProbeSettings;
+};
+
+const INVALID_ENUM_SENTINEL = '__DOC_VALIDATOR_INVALID_ENUM__';
+
+function invalidEnumValues(parameter: ParameterContract): Array<{ value: string | number; label: string }> {
+  if (!['integer', 'number'].includes(parameter.type)) {
+    return [{ value: INVALID_ENUM_SENTINEL, label: 'sentinel' }];
+  }
+
+  const documentedNumbers = (parameter.allowedValues ?? [])
+    .map(Number)
+    .filter(Number.isFinite);
+  const min = parameter.min != null && Number.isFinite(Number(parameter.min)) ? Number(parameter.min)
+    : (documentedNumbers.length ? Math.min(...documentedNumbers) : undefined);
+  const max = parameter.max != null && Number.isFinite(Number(parameter.max)) ? Number(parameter.max)
+    : (documentedNumbers.length ? Math.max(...documentedNumbers) : undefined);
+  const step = 1;
+  const candidates = [
+    ...(min === undefined ? [] : [{ value: min - step, label: 'below-min' }]),
+    ...(max === undefined ? [] : [{ value: max + step, label: 'above-max' }]),
+  ];
+  if (!candidates.length) {
+    let value = 0;
+    while (documentedNumbers.includes(value)) value += step;
+    candidates.push({ value, label: 'numeric' });
+  }
+  return candidates.filter((candidate, index) =>
+    !parameter.allowedValues.map(Number).includes(candidate.value)
+    && candidates.findIndex((other) => other.value === candidate.value) === index);
+}
+
+function setQuery(url: string, name: string, value: JsonValue): string {
+  const u = new URL(url);
+  u.searchParams.set(name, String(value));
+  return u.toString();
+}
+
+function deleteQuery(url: string, name: string): string {
+  const u = new URL(url);
+  u.searchParams.delete(name);
+  return u.toString();
+}
+
+function replacePathParam(path: string, name: string, value: JsonValue): string {
+  return path
+    .replace(new RegExp(`\\{${name}\\}`, 'g'), encodeURIComponent(String(value)))
+    .replace(new RegExp(`:${name}(?=\\/|$)`, 'g'), encodeURIComponent(String(value)));
+}
+
+function baselineFromContract(contract: DocumentationContract, config: ProbeConfig): MaterializedRequest | null {
+  if (contract.sampleRequests?.length) {
+    const ex = contract.sampleRequests[0];
+    return materializeRequest(ex, contract.endpoint, config);
+  }
+  if (!contract.endpoint) return null;
+
+  let endpointPath = contract.endpoint.path;
+  for (const p of contract.parameters.filter((p) => p.location === 'path')) {
+    const value = p.example ?? p.default;
+    if (value == null && p.required) return null;
+    if (value != null) endpointPath = replacePathParam(endpointPath, p.name, value);
+  }
+
+  const base = materializeRequest({ method: contract.endpoint.method, url: endpointPath }, contract.endpoint, config);
+  for (const p of contract.parameters.filter((p) => p.location === 'query')) {
+    const value = p.example ?? p.default ?? p.allowedValues?.[0];
+    if (value != null && (p.required || p.example != null || p.default != null)) {
+      base.url = setQuery(base.url, p.name, value);
+    }
+  }
+  return base;
+}
+
+function requestHasQuery(url: string, name: string): boolean {
+  return new URL(url).searchParams.has(name);
+}
+
+function generatedCase({ id, rule, p, value, request, expectedAcceptance = 'accepted', extraExpectation = {} }: {
+  id: string;
+  rule: string;
+  p: ParameterContract;
+  value?: JsonValue;
+  request: MaterializedRequest;
+  expectedAcceptance?: string;
+  extraExpectation?: JsonRecord;
+}): VerificationCase {
+  return {
+    id,
+    rule,
+    source: p.evidence,
+    parameter: p.name,
+    probe: { parameter: p.name, value, location: p.location },
+    expectedAcceptance,
+    expectation: {
+      kind: rule,
+      parameter: p.name,
+      value,
+      expectedAcceptance,
+      ...extraExpectation,
+    },
+    request,
+  };
+}
+
+
+function selectFairly(cases: VerificationCase[], limit: number): VerificationCase[] {
+  if (cases.length <= limit) return cases;
+  const order = ['optional-omission', 'required-omission', 'boolean-toggle', 'documented-enum', 'invalid-enum', 'documented-boundary'];
+  const groups = new Map(order.map((rule) => [rule, cases.filter((c) => c.rule === rule)]));
+  const other = cases.filter((c) => !groups.has(c.rule));
+  const selected: VerificationCase[] = [];
+  let round = 0;
+  while (selected.length < limit) {
+    let added = false;
+    for (const rule of order) {
+      const item = groups.get(rule)?.[round];
+      if (item && selected.length < limit) { selected.push(item); added = true; }
+    }
+    if (!added) break;
+    round += 1;
+  }
+  for (const item of other) {
+    if (selected.length >= limit) break;
+    selected.push(item);
+  }
+  return selected;
+}
+
+export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig): ProbePlan {
+  const baseline = baselineFromContract(contract, config);
+  if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
+
+  const documentedCases = (contract.sampleRequests?.length ? contract.sampleRequests : [null]).map((sample, index) => ({
+    id: `documented-example-${index + 1}`,
+    rule: 'documented-example',
+    source: sample?.evidence ?? contract.endpoint?.evidence,
+    expectedAcceptance: 'accepted',
+    expectation: {
+      kind: 'documented-example',
+      expectedAcceptance: 'accepted',
+      description: 'Published example should execute successfully and satisfy the documented generic success contract.',
+    },
+    request: sample ? materializeRequest(sample, contract.endpoint, config) : baseline,
+  }));
+
+  const generated: VerificationCase[] = [];
+  const queryParams = contract.parameters.filter((p) => p.location === 'query');
+
+  if (config.probe.testOptionalOmission) {
+    for (const p of queryParams.filter((p) => p.required === false)) {
+      if (!requestHasQuery(baseline.url, p.name)) continue;
+      generated.push(generatedCase({
+        id: `omit-${slugify(p.name)}`,
+        rule: 'optional-omission',
+        p,
+        request: { ...deepClone(baseline), url: deleteQuery(baseline.url, p.name) },
+        extraExpectation: { description: `Parameter ${p.name} is documented optional; omission should remain accepted.` },
+      }));
+    }
+  }
+
+  if (config.probe.testRequiredOmission) {
+    for (const p of queryParams.filter((p) => p.required === true)) {
+      if (!requestHasQuery(baseline.url, p.name)) continue;
+      generated.push(generatedCase({
+        id: `omit-required-${slugify(p.name)}`,
+        rule: 'required-omission',
+        p,
+        expectedAcceptance: 'rejected',
+        request: { ...deepClone(baseline), url: deleteQuery(baseline.url, p.name) },
+        extraExpectation: { description: `Parameter ${p.name} is documented required; omission should not be accepted normally.` },
+      }));
+    }
+  }
+
+  if (config.probe.testBooleans) {
+    for (const p of queryParams.filter((p) => p.type === 'boolean')) {
+      const current = new URL(baseline.url).searchParams.get(p.name);
+      const values = current == null ? ['true', 'false'] : ['true', 'false'].filter((value) => value !== String(current).toLowerCase());
+      for (const value of values) {
+        generated.push(generatedCase({
+          id: `boolean-${slugify(p.name)}-${value}`,
+          rule: 'boolean-toggle',
+          p,
+          value,
+          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
+          extraExpectation: { description: `Documented boolean value ${p.name}=${value} should be accepted.` },
+        }));
+      }
+    }
+  }
+
+  if (config.probe.testEnums) {
+    for (const p of queryParams.filter((p) => p.allowedValues?.length)) {
+      const current = new URL(baseline.url).searchParams.get(p.name);
+      for (const value of unique(p.allowedValues).filter((v) => String(v) !== current)) {
+        generated.push(generatedCase({
+          id: `enum-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
+          rule: 'documented-enum',
+          p,
+          value,
+          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
+          extraExpectation: { description: `Documented enum value ${p.name}=${value} should be accepted.` },
+        }));
+      }
+    }
+  }
+
+  if (config.probe.testInvalidEnums) {
+    for (const p of queryParams.filter((p) => p.allowedValues?.length)) {
+      for (const { value, label } of invalidEnumValues(p)) {
+        generated.push(generatedCase({
+          id: `invalid-enum-${slugify(p.name)}-${label}`,
+          rule: 'invalid-enum',
+          p,
+          value,
+          expectedAcceptance: 'rejected',
+          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
+          extraExpectation: { description: `A deterministic same-type value outside the documented enum for ${p.name} should not be accepted normally.` },
+        }));
+      }
+    }
+  }
+
+  if (config.probe.testDocumentedBounds) {
+    for (const p of queryParams) {
+      for (const [bound, value] of [['min', p.min], ['max', p.max]]) {
+        if (value === undefined || Number.isNaN(value)) continue;
+        generated.push(generatedCase({
+          id: `${bound}-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
+          rule: 'documented-boundary',
+          p,
+          value,
+          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
+          extraExpectation: { bound, description: `Documented ${bound} value for ${p.name} should be accepted.` },
+        }));
+      }
+    }
+  }
+
+  const limited = selectFairly(generated, config.probe.maxGeneratedPerEndpoint);
+  return {
+    baseline,
+    cases: [...documentedCases, ...limited],
+    blockedReason: null,
+    generatedTotal: generated.length,
+    generatedSelected: limited.length,
+  };
+}

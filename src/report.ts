@@ -1,0 +1,319 @@
+import path from 'node:path';
+import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
+import { collectSecrets, redactDeep } from './redact.js';
+import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
+import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
+
+interface ResponseVariant extends UnknownRecord {
+  httpStatus?: number;
+  httpStatuses?: number[];
+  observedStatuses?: unknown[];
+  applicationStatus?: unknown[];
+  schemaRef?: string;
+  observedSchema?: { fields?: unknown[] };
+  fields?: unknown[];
+  evidence?: string[];
+}
+
+interface ReviewParameter { name?: string; in?: string; required?: boolean; type?: string; default?: JsonValue; enum?: JsonValue[]; description?: string }
+interface ReviewResponseField { path?: string | null; name?: string; type?: string; itemsType?: string; presence?: string; conditionRef?: string; pathConfidence?: string; description?: string }
+interface ReviewOpenApiInput {
+  operation?: { service?: string; method?: string; path?: string };
+  decisions?: Decision[];
+  parameters?: ReviewParameter[];
+  responseSchema?: { body?: { mediaTypes?: string[]; type?: string; format?: string; kind?: string }; fields?: ReviewResponseField[] };
+  responseVariants?: Record<string, ResponseVariant>;
+  responseObservations?: { typeConflicts?: object[]; undocumentedFields?: object[]; unobservedDocumentedFields?: object[]; conditionalFields?: object[] };
+  conditionalBehavior?: Array<{ verification?: string; when?: object; effect?: Record<string, JsonValue>; evidence?: string[] }>;
+  verifiedBehavior?: Array<{ result?: string; claim?: string; evidence: string[] }>;
+  findings?: Array<{ severity?: string; category?: string; summary?: string; evidence?: string[] }>;
+  sourceConflicts?: Array<{ parameter?: string; id?: string; summary?: string; documentation?: JsonValue; postman?: JsonValue }>;
+}
+interface ReviewExecution {
+  id?: string;
+  rule?: string;
+  result?: { httpStatus?: number; acceptance?: string; applicationStatus?: JsonValue; expectation?: string; overall?: string };
+  evidenceRef?: string;
+  structuralChanges?: { sameStructure?: boolean; removedSubtrees?: string[]; addedSubtrees?: string[]; arrayLengthChanges?: object[]; changedValues?: object[] };
+}
+interface ReviewReport {
+  documentationUrl?: string;
+  sourceCompleteness?: DocumentationContract['sourceCompleteness'];
+  executions?: ReviewExecution[];
+}
+
+function endpointSlug(contract: DocumentationContract): string {
+  const method = contract.endpoint?.method?.toLowerCase() ?? 'unknown';
+  const endpointPath = contract.endpoint?.path?.replace(/[{}:]/g, '') ?? contract.service;
+  return slugify(`${method}-${endpointPath}`);
+}
+
+function displayValue(value: JsonValue | undefined): OptionalScalar {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === 'object') return JSON.stringify(value);
+  return value;
+}
+
+function mdTable(headers: string[], rows: OptionalScalar[][]): string {
+  const header = `| ${headers.join(' | ')} |`;
+  const separator = `| ${headers.map(() => '---').join(' | ')} |`;
+  return [header, separator, ...rows.map((row) => `| ${row.map(escapeMarkdown).join(' | ')} |`)].join('\n');
+}
+
+function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport): string {
+  const lines = [
+    `# ${openapiInput.operation?.service ?? ''}`,
+    '',
+    `- Documentation: ${report.documentationUrl}`,
+    `- Endpoint: \`${openapiInput.operation?.method ?? '?'} ${openapiInput.operation?.path ?? '?'}\``,
+    `- Pending decisions: **${(openapiInput.decisions ?? []).filter((decision) => decision.status === 'pending').length}**`,
+    `- Response extraction completeness: **${report.sourceCompleteness?.responses?.status ?? 'unknown'}**`,
+    '',
+    '## Documented contract',
+    '',
+  ];
+
+  if (openapiInput.parameters?.length) {
+    lines.push(mdTable(
+      ['Parameter', 'In', 'Required', 'Type', 'Default', 'Allowed', 'Description'],
+      openapiInput.parameters.map((parameter) => [
+        parameter.name,
+        parameter.in ?? '',
+        parameter.required === undefined ? '?' : String(parameter.required),
+        parameter.type ?? '',
+        displayValue(parameter.default) ?? '',
+        parameter.enum?.join(', ') ?? '',
+        parameter.description ?? '',
+      ]),
+    ));
+  } else {
+    lines.push('_No parameters were parsed._');
+  }
+
+  lines.push('', '## Documented response fields', '');
+  if (openapiInput.responseSchema?.body) {
+    const body = openapiInput.responseSchema.body;
+    lines.push(`Binary response: \`${body.mediaTypes?.join(', ') ?? body.type ?? 'binary'}\` (${body.format ?? body.kind ?? 'binary'}).`);
+  } else if (openapiInput.responseSchema?.fields?.length) {
+    lines.push(mdTable(
+      ['Canonical path', 'Type', 'Items', 'Presence', 'Condition', 'Path confidence', 'Description'],
+      openapiInput.responseSchema.fields.map((field) => [
+        field.path ?? field.name,
+        field.type ?? '',
+        field.itemsType ?? '',
+        field.presence ?? '',
+        field.conditionRef ?? '',
+        field.pathConfidence ?? '',
+        field.description ?? '',
+      ]),
+    ));
+  } else {
+    lines.push('_No documented response field structure was parsed._');
+  }
+
+  lines.push('', '## Response variants', '');
+  if (openapiInput.responseVariants) {
+    const variants = Object.entries(openapiInput.responseVariants) as [string, ResponseVariant][];
+    lines.push(mdTable(
+      ['Variant', 'HTTP status', 'Application status', 'Fields', 'Evidence'],
+      variants.map(([name, variant]) => [
+        name,
+        variant.httpStatus ?? variant.httpStatuses?.join(', ') ?? '',
+        variant.observedStatuses?.map(String).join(', ') ?? variant.applicationStatus?.map(String).join(', ') ?? '',
+        variant.schemaRef ?? `${variant.observedSchema?.fields?.length ?? variant.fields?.length ?? 0} summarized field(s)`,
+        variant.evidence?.join(', ') ?? '',
+      ]),
+    ));
+  } else {
+    lines.push('_No runtime response variants were observed._');
+  }
+
+  lines.push('', '## Response observations', '');
+  if (openapiInput.responseObservations) {
+    const observations = openapiInput.responseObservations;
+    const summaries = [
+      observations.typeConflicts?.length ? `${observations.typeConflicts.length} type conflict(s)` : null,
+      observations.undocumentedFields?.length ? `${observations.undocumentedFields.length} stable undocumented field(s)` : null,
+      observations.unobservedDocumentedFields?.length ? `${observations.unobservedDocumentedFields.length} unobserved documented field(s)` : null,
+      observations.conditionalFields?.length ? `${observations.conditionalFields.length} conditional field root(s)` : null,
+    ].filter(Boolean);
+    lines.push(summaries.length ? `- ${summaries.join('; ')}.` : '_No response-schema deviations were observed._');
+  } else {
+    lines.push('_No response-schema deviations were observed._');
+  }
+
+  lines.push('', '## Execution summary', '');
+  if (report.executions?.length) {
+    lines.push(mdTable(
+      ['ID', 'Rule', 'HTTP', 'Acceptance', 'Status', 'Expectation', 'Overall', 'Evidence'],
+      report.executions.map((execution) => [
+        execution.id,
+        execution.rule,
+        execution.result.httpStatus ?? 0,
+        execution.result.acceptance ?? '',
+        displayValue(execution.result?.applicationStatus) ?? '',
+        execution.result.expectation ?? '',
+        execution.result.overall ?? '',
+        execution.evidenceRef,
+      ]),
+    ));
+  } else {
+    lines.push('_No runtime requests executed._');
+  }
+
+  lines.push('', '## Important verified semantics', '');
+  if (openapiInput.conditionalBehavior?.length || openapiInput.verifiedBehavior?.length) {
+    for (const behavior of openapiInput.conditionalBehavior ?? []) {
+      const effect = Object.entries(behavior.effect ?? {})[0];
+      lines.push(`- **${behavior.verification}**: when \`${JSON.stringify(behavior.when)}\`, \`${effect?.[0] ?? 'assertion'} ${JSON.stringify(effect?.[1])}\` (${(behavior.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'not tested'})`);
+    }
+    for (const behavior of openapiInput.verifiedBehavior ?? []) {
+      lines.push(`- **${behavior.result}**: ${behavior.claim} (${behavior.evidence.map((id) => `\`${id}\``).join(', ')})`);
+    }
+  } else {
+    lines.push('_No documented behavior was verified._');
+  }
+
+  lines.push('', '## Structural observations', '');
+  const structural = (report.executions ?? []).filter((execution) => execution.structuralChanges);
+  if (!structural.length) {
+    lines.push('_No accepted baseline/probe pair was available._');
+  } else {
+    for (const execution of structural) {
+      const changes = execution.structuralChanges;
+      const summaries = [
+        changes.sameStructure ? 'structure unchanged' : 'structure changed',
+        changes.removedSubtrees?.length ? `removed: ${changes.removedSubtrees.join(', ')}` : null,
+        changes.addedSubtrees?.length ? `added: ${changes.addedSubtrees.join(', ')}` : null,
+        changes.arrayLengthChanges?.length ? `${changes.arrayLengthChanges.length} array-cardinality change(s)` : null,
+        changes.changedValues?.length ? `${changes.changedValues.length} scalar path change(s)` : null,
+      ].filter(Boolean);
+      lines.push(`- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``);
+    }
+  }
+
+  lines.push('', '## Findings', '');
+  if (openapiInput.findings?.length) {
+    for (const finding of openapiInput.findings) {
+      lines.push(`- **[${finding.severity.toUpperCase()}] ${finding.category}:** ${finding.summary} Evidence: ${(finding.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'none'}`);
+    }
+  } else {
+    lines.push('_No evidence-backed contradictions detected by the implemented checks._');
+  }
+
+  lines.push('', '## Source conflicts', '');
+  if (openapiInput.sourceConflicts?.length) {
+    for (const conflict of openapiInput.sourceConflicts) {
+      lines.push(`- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`);
+      if (conflict.documentation || conflict.postman) {
+        lines.push(`  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`);
+        lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
+      }
+    }
+  } else {
+    lines.push('_No source conflicts detected._');
+  }
+
+  lines.push('', '## Human decisions', '');
+  if (openapiInput.decisions?.length) {
+    for (const decision of openapiInput.decisions) {
+      lines.push(`- **${decision.status} — ${decision.id}:** ${decision.question}`);
+      if (decision.resolution) lines.push(`  - Resolution: \`${JSON.stringify(decision.resolution)}\``);
+    }
+  } else {
+    lines.push('_No human decisions required._');
+  }
+
+  lines.push('', '## Evidence retrieval', '', 'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.');
+  return `${lines.join('\n')}\n`;
+}
+
+function debugSource(contract: DocumentationContract) {
+  return {
+    service: contract.service,
+    documentationUrl: contract.documentationUrl,
+    endpoint: contract.endpoint,
+    authentication: contract.authentication,
+    parameters: contract.parameters,
+    sampleRequests: contract.sampleRequests,
+    sampleResponses: contract.sampleResponses,
+    documentedResponse: contract.documentedResponse,
+    documentedResponseFields: contract.documentedResponseFields,
+    semanticAssertions: contract.semanticAssertions,
+    sourceCompleteness: contract.sourceCompleteness,
+    successCriteria: contract.successCriteria,
+    referencedUrls: contract.referencedUrls,
+    behavioralStatements: contract.behavioralStatements,
+    applicationStatusLiterals: contract.applicationStatusLiterals,
+    source: contract.source,
+  };
+}
+
+export async function writeEndpointReport({ config, contract, postmanMatches, postmanAvailable, executions, observedShape, documentedShape: _documentedShape, findings, unknowns, probeSummary }: WriteEndpointReportInput): Promise<ReportEntry> {
+  const secrets = collectSecrets(config);
+  const slug = endpointSlug(contract);
+  const dir = path.join(config.outputDir, 'endpoints', slug);
+  await ensureDir(path.join(dir, 'evidence'));
+  await ensureDir(path.join(dir, 'debug'));
+
+  const safeContract = redactDeep(contract, secrets);
+  const safeExecutions = redactDeep(executions, secrets);
+  const models = buildOutputModels({
+    contract: safeContract,
+    postmanMatches: redactDeep(postmanMatches, secrets),
+    postmanAvailable,
+    executions: safeExecutions,
+    observedShape: redactDeep(observedShape, secrets),
+    findings: redactDeep(findings, secrets),
+    unknowns: redactDeep(unknowns, secrets),
+    probeSummary: redactDeep(probeSummary, secrets),
+  });
+  const report = { generatedAt: nowIso(), ...models.report };
+
+  await writeCompactJson(path.join(dir, 'openapi-input.json'), models.openapiInput, secrets);
+  await writeJson(path.join(dir, 'report.json'), report, secrets);
+  await writeJson(path.join(dir, 'debug', 'source.json'), debugSource(safeContract), secrets);
+  await writeText(path.join(dir, 'review.md'), reviewMarkdown(models.openapiInput as ReviewOpenApiInput, report as ReviewReport), secrets);
+
+  for (const execution of safeExecutions) {
+    await writeJson(
+      path.join(dir, 'evidence', `${slugify(execution.id)}.json`),
+      buildEvidenceArtifact(execution),
+      secrets,
+    );
+  }
+
+  return { slug, dir, report, openapiInput: models.openapiInput };
+}
+
+export async function writeIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
+  const index = {
+    schemaVersion: 6,
+    generatedAt: nowIso(),
+    documentationRoot: config.docsRoot,
+    apiBaseUrl: config.apiBaseUrl,
+    dryRun: config.dryRun,
+    discoveryMode: crawl.mode,
+    selectedPages: config.pages ?? [],
+    crawl: crawl.stats,
+    crawlTruncated: crawl.truncated,
+    crawlFailures: crawl.failures,
+    endpoints: entries.map((entry) => ({
+      slug: entry.slug,
+      service: entry.report.service,
+      documentationUrl: entry.report.documentationUrl,
+      method: entry.report.operation?.method,
+      path: entry.report.operation?.path,
+      responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
+      findingCount: entry.report.findings?.length ?? 0,
+      highSeverityFindingCount: (entry.report.findings ?? []).filter((finding) => finding.severity === 'high').length,
+      pendingDecisionCount: (entry.report.decisions ?? []).filter((decision) => decision.status === 'pending').length,
+      openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
+      report: `endpoints/${entry.slug}/report.json`,
+      review: `endpoints/${entry.slug}/review.md`,
+    })),
+  };
+  await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));
+  return index;
+}
