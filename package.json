@@ -18,6 +18,8 @@
     "cheerio": "^1.0.0"
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
     "@types/node": "^20.19.43",
     "typescript": "^7.0.2"
   }
