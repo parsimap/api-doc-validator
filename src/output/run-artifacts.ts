@@ -1,0 +1,242 @@
+import path from 'node:path';
+import { operationId } from '../evidence/identity.js';
+import type { SourceConflict } from '../evidence/claim-groups.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { PlanningContractProjection } from '../reconciliation/planning.js';
+import { collectSecrets } from '../redact.js';
+import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
+import { nowIso, writeJson } from '../util.js';
+import {
+  CLAIM_GROUPS_ARTIFACT_VERSION,
+  EVIDENCE_LEDGER_ARTIFACT_VERSION,
+  SOURCE_CONFLICTS_ARTIFACT_VERSION,
+  SOURCE_REGISTRY_ARTIFACT_VERSION,
+  type CoreArtifactReferences,
+} from './core-artifacts.js';
+
+export const MANIFEST_SCHEMA_VERSION = '1.0.0' as const;
+export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
+export const TOOL_VERSION = '0.4.0' as const;
+
+export type InventoryValidationResult = 'pass' | 'fail' | 'indeterminate' | 'execution-error' | 'not-run';
+export type InventoryReadiness = 'candidate-ready' | 'review-required' | 'blocked' | 'not-evaluated';
+
+export interface InventoryEntry {
+  operationId: string;
+  slug: string;
+  service?: string;
+  documentationUrl?: string;
+  method?: string;
+  path?: string;
+  contributingSourceIds: string[];
+  validationResult: InventoryValidationResult;
+  responseExtractionCompleteness: string;
+  findingCount: number;
+  highSeverityFindingCount: number;
+  pendingDecisionCount: number;
+  readiness: InventoryReadiness;
+  artifacts: {
+    planningContract?: string;
+    planningContractCandidates?: string[];
+    openapiInput: string;
+    report: string;
+    review: string;
+  };
+}
+
+export interface InventoryArtifact {
+  schemaVersion: typeof INVENTORY_SCHEMA_VERSION;
+  operations: InventoryEntry[];
+}
+
+export interface RunArtifactInput {
+  config: ResolvedValidatorConfig;
+  entries: ReportEntry[];
+  crawl: CrawlResult;
+  ledger: EvidenceLedgerSnapshot;
+  sourceConflicts: SourceConflict[];
+  planningContracts: PlanningContractProjection[];
+  coreArtifacts: CoreArtifactReferences;
+  run: { id: string; startedAt: string; completedAt: string };
+}
+
+function executionOverall(entry: ReportEntry): InventoryValidationResult {
+  const executions = Array.isArray(entry.report.executions) ? entry.report.executions : [];
+  const results = executions.map((execution) => {
+    const result = execution.result;
+    return result && typeof result === 'object' && 'overall' in result ? String(result.overall) : undefined;
+  }).filter(Boolean);
+  if (!results.length) return 'not-run';
+  if (results.includes('fail')) return 'fail';
+  if (results.includes('execution-error')) return 'execution-error';
+  if (results.includes('indeterminate')) return 'indeterminate';
+  return 'pass';
+}
+
+function sourceIdsForOperation(operation: string, planningContracts: PlanningContractProjection[], ledger: EvidenceLedgerSnapshot): string[] {
+  const evidenceToSource = new Map(ledger.evidence.map((item) => [item.id, item.source.sourceId]));
+  return [...new Set(planningContracts
+    .filter((projection) => projection.operationId === operation)
+    .flatMap((projection) => projection.sourceEvidenceIds)
+    .map((evidenceId) => evidenceToSource.get(evidenceId))
+    .filter((sourceId): sourceId is string => Boolean(sourceId)))].sort();
+}
+
+export function buildInventory(
+  entries: ReportEntry[],
+  planningContracts: PlanningContractProjection[] = [],
+  ledger: EvidenceLedgerSnapshot = { schemaVersion: '1.0.0', sources: [], evidence: [] },
+  coreArtifacts?: CoreArtifactReferences,
+): InventoryArtifact {
+  return {
+    schemaVersion: INVENTORY_SCHEMA_VERSION,
+    operations: entries.map((entry) => {
+      const method = entry.report.operation?.method;
+      const endpointPath = entry.report.operation?.path;
+      const id = method && endpointPath ? operationId(method, endpointPath) : `operation:unknown:${entry.slug}`;
+      const planningReferences = coreArtifacts?.planningContracts.filter((reference) => reference.operationId === id) ?? [];
+      return {
+        operationId: id,
+        slug: entry.slug,
+        service: entry.report.service,
+        documentationUrl: entry.report.documentationUrl,
+        method,
+        path: endpointPath,
+        contributingSourceIds: sourceIdsForOperation(id, planningContracts, ledger),
+        validationResult: executionOverall(entry),
+        responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
+        findingCount: entry.report.findings?.length ?? 0,
+        highSeverityFindingCount: (entry.report.findings ?? []).filter((finding) => finding.severity === 'high').length,
+        pendingDecisionCount: (entry.report.decisions ?? []).filter((decision) => decision.status === 'pending').length,
+        readiness: 'not-evaluated',
+        artifacts: {
+          planningContract: planningReferences.find((reference) => reference.canonical)?.artifact,
+          planningContractCandidates: planningReferences.some((reference) => !reference.canonical) ? planningReferences.map((reference) => reference.artifact) : undefined,
+          openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
+          report: `endpoints/${entry.slug}/report.json`,
+          review: `endpoints/${entry.slug}/review.md`,
+        },
+      };
+    }),
+  };
+}
+
+export function buildCompatibilityIndex(config: ValidatorConfig, inventory: InventoryArtifact, crawl: CrawlResult, generatedAt = nowIso()): ReportIndex {
+  return {
+    schemaVersion: 6,
+    generatedAt,
+    documentationRoot: config.docsRoot,
+    apiBaseUrl: config.apiBaseUrl,
+    dryRun: config.dryRun,
+    discoveryMode: crawl.mode,
+    selectedPages: config.pages ?? [],
+    crawl: crawl.stats,
+    crawlTruncated: crawl.truncated,
+    crawlFailures: crawl.failures,
+    endpoints: inventory.operations.map((operation) => ({
+      slug: operation.slug,
+      service: operation.service,
+      documentationUrl: operation.documentationUrl,
+      method: operation.method,
+      path: operation.path,
+      responseExtractionCompleteness: operation.responseExtractionCompleteness,
+      findingCount: operation.findingCount,
+      highSeverityFindingCount: operation.highSeverityFindingCount,
+      pendingDecisionCount: operation.pendingDecisionCount,
+      openapiInput: operation.artifacts.openapiInput,
+      report: operation.artifacts.report,
+      review: operation.artifacts.review,
+    })),
+  };
+}
+
+function manifestWarnings(input: RunArtifactInput): Array<{ code: string; count: number }> {
+  return [
+    input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
+    input.crawl.failures.length ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length } : null,
+    input.sourceConflicts.length ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length } : null,
+    input.coreArtifacts.planningContracts.some((reference) => !reference.canonical)
+      ? { code: 'AMBIGUOUS_PLANNING_CANDIDATES', count: input.coreArtifacts.planningContracts.filter((reference) => !reference.canonical).length }
+      : null,
+  ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
+}
+
+function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
+  const warnings = manifestWarnings(input);
+  const providers = [...new Map(input.ledger.sources.map((source) => [`${source.provider.name}@${source.provider.version}`, source.provider])).values()];
+  const adapters = [...new Set(input.ledger.evidence.map((item) => item.provenance.adapter).filter((adapter): adapter is string => Boolean(adapter)))].sort();
+  return {
+    schemaVersion: MANIFEST_SCHEMA_VERSION,
+    tool: { name: 'api-doc-validator', version: TOOL_VERSION },
+    run: {
+      id: input.run.id,
+      startedAt: input.run.startedAt,
+      completedAt: input.run.completedAt,
+      status: warnings.length ? 'completed-with-warnings' : 'completed',
+    },
+    execution: { mode: input.config.dryRun ? 'dry-run' : 'live', allowWriteMethods: input.config.allowWriteMethods },
+    configuration: {
+      documentationRoot: input.config.docsRoot,
+      apiBaseUrl: input.config.apiBaseUrl,
+      discoveryMode: input.crawl.mode,
+      selectedPages: input.config.pages,
+      maxPages: input.config.maxPages,
+      request: input.config.request,
+      probe: input.config.probe,
+      authentication: {
+        headerNames: Object.keys(input.config.auth.headers).sort(),
+        queryNames: Object.keys(input.config.auth.query).sort(),
+      },
+    },
+    providers,
+    adapters,
+    schemaVersions: {
+      manifest: MANIFEST_SCHEMA_VERSION,
+      inventory: INVENTORY_SCHEMA_VERSION,
+      sources: SOURCE_REGISTRY_ARTIFACT_VERSION,
+      evidenceLedger: EVIDENCE_LEDGER_ARTIFACT_VERSION,
+      claimGroups: CLAIM_GROUPS_ARTIFACT_VERSION,
+      sourceConflicts: SOURCE_CONFLICTS_ARTIFACT_VERSION,
+      compatibilityIndex: 6,
+    },
+    statistics: {
+      sources: input.ledger.sources.length,
+      evidenceItems: input.ledger.evidence.length,
+      operations: inventory.operations.length,
+      sourceConflicts: input.sourceConflicts.length,
+      crawl: input.crawl.stats,
+    },
+    warnings,
+    artifacts: {
+      inventory: 'inventory.json',
+      discovery: 'discovery.json',
+      compatibilityIndex: 'index.json',
+      sources: input.coreArtifacts.sources,
+      evidenceLedger: input.coreArtifacts.evidenceLedger,
+      claimGroups: input.coreArtifacts.claimGroups,
+      sourceConflicts: input.coreArtifacts.sourceConflicts,
+      planningContracts: input.coreArtifacts.planningContracts,
+    },
+  };
+}
+
+export async function writeCompatibilityIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
+  const inventory = buildInventory(entries);
+  const index = buildCompatibilityIndex(config, inventory, crawl);
+  await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));
+  return index;
+}
+
+export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex }> {
+  const inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
+  const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
+  const runManifest = manifest(input, inventory);
+  const secrets = collectSecrets(input.config);
+  await Promise.all([
+    writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
+    writeJson(path.join(input.config.outputDir, 'inventory.json'), inventory, secrets),
+    writeJson(path.join(input.config.outputDir, 'index.json'), index, secrets),
+  ]);
+  return { manifest: runManifest, inventory, index };
+}
+

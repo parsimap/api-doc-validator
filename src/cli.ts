@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { loadDocumentation } from './crawl.js';
 import { createDefaultProviderRegistry, htmlDocumentationSource } from './sources/default-registry.js';
@@ -8,7 +9,7 @@ import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
 import { aggregateDocumentedResponseShape, aggregateObservedShape } from './observe.js';
 import { compareEvidence } from './compare.js';
-import { writeEndpointReport, writeIndex } from './report.js';
+import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, isLikelyWriteMethod, nowIso, writeJson } from './util.js';
 import { evaluateExecution } from './contract-result.js';
@@ -19,6 +20,7 @@ import { EvidenceLedger } from './evidence/ledger.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { projectPlanningContract } from './reconciliation/planning.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
+import { writeRunArtifacts } from './output/run-artifacts.js';
 import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 type MergeRecord = Record<string, ConfigValue>;
@@ -173,6 +175,7 @@ async function main(): Promise<void> {
 
   const config = await loadConfig(args.configPath, args);
   await ensureDir(config.outputDir);
+  const run = { id: randomUUID(), startedAt: nowIso() };
 
   console.log(`[discover] mode=${config.pages?.length ? 'selected-pages' : 'site-crawl'} root=${config.docsRoot}`);
   const crawl = await loadDocumentation(config, ({ visited, url }) => {
@@ -279,8 +282,17 @@ async function main(): Promise<void> {
     entries.push(entry);
   }
 
-  const index = await writeIndex(config, entries, crawl);
-  console.log(`[done] endpoints=${index.endpoints.length} output=${config.outputDir}`);
+  const runArtifacts = await writeRunArtifacts({
+    config,
+    entries,
+    crawl,
+    ledger: ledgerSnapshot,
+    sourceConflicts,
+    planningContracts,
+    coreArtifacts,
+    run: { ...run, completedAt: nowIso() },
+  });
+  console.log(`[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`);
 }
 
 main().catch((error) => {

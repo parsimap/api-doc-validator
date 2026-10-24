@@ -3,6 +3,7 @@ import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeT
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import { writeCompatibilityIndex } from './output/run-artifacts.js';
 import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
 
 interface ResponseVariant extends UnknownRecord {
@@ -283,32 +284,5 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
 }
 
 export async function writeIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
-  const index = {
-    schemaVersion: 6,
-    generatedAt: nowIso(),
-    documentationRoot: config.docsRoot,
-    apiBaseUrl: config.apiBaseUrl,
-    dryRun: config.dryRun,
-    discoveryMode: crawl.mode,
-    selectedPages: config.pages ?? [],
-    crawl: crawl.stats,
-    crawlTruncated: crawl.truncated,
-    crawlFailures: crawl.failures,
-    endpoints: entries.map((entry) => ({
-      slug: entry.slug,
-      service: entry.report.service,
-      documentationUrl: entry.report.documentationUrl,
-      method: entry.report.operation?.method,
-      path: entry.report.operation?.path,
-      responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
-      findingCount: entry.report.findings?.length ?? 0,
-      highSeverityFindingCount: (entry.report.findings ?? []).filter((finding) => finding.severity === 'high').length,
-      pendingDecisionCount: (entry.report.decisions ?? []).filter((decision) => decision.status === 'pending').length,
-      openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
-      report: `endpoints/${entry.slug}/report.json`,
-      review: `endpoints/${entry.slug}/review.md`,
-    })),
-  };
-  await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));
-  return index;
+  return writeCompatibilityIndex(config, entries, crawl);
 }

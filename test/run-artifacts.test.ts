@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION } from '../src/evidence/model.js';
+import { EVIDENCE_LEDGER_SCHEMA_VERSION, type EvidenceLedgerSnapshot } from '../src/evidence/ledger.js';
+import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../src/reconciliation/planning.js';
+import { writeRunArtifacts, type RunArtifactInput } from '../src/output/run-artifacts.js';
+import type { CoreArtifactReferences } from '../src/output/core-artifacts.js';
+import type { CrawlResult, ReportEntry, ResolvedValidatorConfig } from '../src/types.js';
+
+function resolvedConfig(outputDir: string): ResolvedValidatorConfig {
+  return {
+    docsRoot: 'https://docs.example.test/',
+    apiBaseUrl: 'https://api.example.test/',
+    outputDir,
+    postmanCollection: null,
+    pages: [],
+    dryRun: false,
+    allowWriteMethods: false,
+    maxPages: 20,
+    allow: [],
+    deny: [],
+    request: { timeoutMs: 1000, retries: 0, concurrency: 1, minIntervalMsPerHost: 0, maxResponseBytes: 1000, userAgent: 'test' },
+    probe: { maxGeneratedPerEndpoint: 2, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
+    auth: { headers: { Authorization: 'Bearer runtime-secret' }, query: { key: 'runtime-secret' } },
+    manualOverrides: {},
+  };
+}
+
+const ledger: EvidenceLedgerSnapshot = {
+  schemaVersion: EVIDENCE_LEDGER_SCHEMA_VERSION,
+  sources: [{
+    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+    id: 'source:docs',
+    kind: 'documentation/html',
+    locator: 'https://docs.example.test/items',
+    revision: { kind: 'sha256', value: 'a'.repeat(64) },
+    capturedAt: '2026-10-24T10:00:00.000Z',
+    provider: { name: 'html-documentation', version: '1.0.0' },
+  }],
+  evidence: [{
+    schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
+    id: 'evidence:method',
+    subject: { id: 'operation:get:/items#method', kind: 'operation', operationId: 'operation:get:/items', property: 'method' },
+    modality: 'declared',
+    state: 'supports',
+    value: 'GET',
+    source: { sourceId: 'source:docs' },
+    provenance: { provider: 'html-documentation', adapter: 'html-semantic', capturedAt: '2026-10-24T10:00:00.000Z' },
+  }],
+};
+
+const planningContract: PlanningContractProjection = {
+  schemaVersion: PLANNING_CONTRACT_SCHEMA_VERSION,
+  stage: 'planning',
+  operationId: 'operation:get:/items',
+  executable: true,
+  contract: { service: 'Items', documentationUrl: 'https://docs.example.test/items', endpoint: { method: 'GET', path: '/items' } },
+  sourceEvidenceIds: ['evidence:method'],
+  reconciliationBasis: [],
+  unresolvedClaimGroupIds: [],
+};
+
+const coreArtifacts: CoreArtifactReferences = {
+  sources: 'sources.json',
+  evidenceLedger: 'evidence-ledger.json',
+  claimGroups: 'claim-groups.json',
+  sourceConflicts: 'source-conflicts.json',
+  planningContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }],
+};
+
+function entry(): ReportEntry {
+  return {
+    slug: 'get-items',
+    dir: 'ignored',
+    report: {
+      schemaVersion: 6,
+      service: 'Items',
+      documentationUrl: 'https://docs.example.test/items',
+      operation: { method: 'GET', path: '/items' },
+      sourceCompleteness: { responses: { status: 'complete' } },
+      executions: [{ result: { overall: 'pass' } }],
+      findings: [{ id: 'finding:one', category: 'test', severity: 'high', evidence: [] }],
+      decisions: [{ id: 'decision:one', status: 'pending' }],
+    },
+    openapiInput: {},
+  };
+}
+
+const crawl: CrawlResult = { pages: [], failures: [], truncated: false, mode: 'selected-pages', stats: { visited: 1, fetched: 1 } };
+
+test('writes manifest and inventory while projecting the compatibility index from inventory', async (t) => {
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-run-artifacts-'));
+  t.after(() => fs.rm(outputDir, { recursive: true, force: true }));
+  const input: RunArtifactInput = {
+    config: resolvedConfig(outputDir),
+    entries: [entry()],
+    crawl,
+    ledger,
+    sourceConflicts: [],
+    planningContracts: [planningContract],
+    coreArtifacts,
+    run: { id: 'run:test', startedAt: '2026-10-24T10:00:00.000Z', completedAt: '2026-10-24T10:01:00.000Z' },
+  };
+  const result = await writeRunArtifacts(input);
+
+  assert.equal(result.inventory.schemaVersion, '1.0.0');
+  assert.equal(result.inventory.operations[0].operationId, 'operation:get:/items');
+  assert.deepEqual(result.inventory.operations[0].contributingSourceIds, ['source:docs']);
+  assert.equal(result.inventory.operations[0].validationResult, 'pass');
+  assert.equal(result.inventory.operations[0].readiness, 'not-evaluated');
+  assert.equal(result.inventory.operations[0].artifacts.planningContract, 'endpoints/get-items/planning-contract.json');
+  assert.equal(result.index.endpoints[0].report, result.inventory.operations[0].artifacts.report);
+  assert.equal(result.index.endpoints[0].findingCount, result.inventory.operations[0].findingCount);
+  assert.equal(result.index.generatedAt, input.run.completedAt);
+
+  const manifestText = await fs.readFile(path.join(outputDir, 'manifest.json'), 'utf8');
+  assert.ok(!manifestText.includes('runtime-secret'));
+  const manifest = JSON.parse(manifestText);
+  assert.equal(manifest.schemaVersion, '1.0.0');
+  assert.equal(manifest.run.status, 'completed');
+  assert.deepEqual(manifest.adapters, ['html-semantic']);
+  assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
+  assert.equal(manifest.artifacts.inventory, 'inventory.json');
+  await fs.access(path.join(outputDir, 'inventory.json'));
+  await fs.access(path.join(outputDir, 'index.json'));
+});
+
+test('writes structurally valid empty-run entry points with explicit warnings', async (t) => {
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-empty-run-'));
+  t.after(() => fs.rm(outputDir, { recursive: true, force: true }));
+  const result = await writeRunArtifacts({
+    config: { ...resolvedConfig(outputDir), dryRun: true },
+    entries: [],
+    crawl: { pages: [], failures: [{ url: 'https://docs.example.test/missing' }], truncated: false, mode: 'site-crawl', stats: { visited: 1, failed: 1 } },
+    ledger: { schemaVersion: EVIDENCE_LEDGER_SCHEMA_VERSION, sources: [], evidence: [] },
+    sourceConflicts: [],
+    planningContracts: [],
+    coreArtifacts: { ...coreArtifacts, planningContracts: [] },
+    run: { id: 'run:empty', startedAt: '2026-10-24T10:00:00.000Z', completedAt: '2026-10-24T10:01:00.000Z' },
+  });
+
+  assert.deepEqual(result.inventory.operations, []);
+  assert.deepEqual(result.index.endpoints, []);
+  assert.equal(result.manifest.run.status, 'completed-with-warnings');
+  assert.equal(result.manifest.execution.mode, 'dry-run');
+});
