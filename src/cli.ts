@@ -18,6 +18,7 @@ import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { projectPlanningContract } from './reconciliation/planning.js';
+import { writeCoreArtifacts } from './output/core-artifacts.js';
 import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 type MergeRecord = Record<string, ConfigValue>;
@@ -189,6 +190,7 @@ async function main(): Promise<void> {
   const sourceConflicts = findSourceConflicts(claimGroups);
   const operationCandidates = extractionResults.flatMap((result) => result.operationCandidates);
   const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups));
+  const coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
   let contracts = operationCandidates.map((candidate) => candidate.contract);
   contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
   const deduped = dedupeContracts(contracts);
@@ -216,6 +218,7 @@ async function main(): Promise<void> {
       evidenceItems: ledgerSnapshot.evidence.length,
       claimGroups: claimGroups.length,
       conflicts: sourceConflicts.length,
+      artifacts: coreArtifacts,
       planningContracts: planningContracts.map((projection) => ({
         schemaVersion: projection.schemaVersion,
         operationId: projection.operationId,

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
+import { endpointArtifactSlug } from './output/paths.js';
 import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
 
 interface ResponseVariant extends UnknownRecord {
@@ -40,12 +41,6 @@ interface ReviewReport {
   documentationUrl?: string;
   sourceCompleteness?: DocumentationContract['sourceCompleteness'];
   executions?: ReviewExecution[];
-}
-
-function endpointSlug(contract: DocumentationContract): string {
-  const method = contract.endpoint?.method?.toLowerCase() ?? 'unknown';
-  const endpointPath = contract.endpoint?.path?.replace(/[{}:]/g, '') ?? contract.service;
-  return slugify(`${method}-${endpointPath}`);
 }
 
 function displayValue(value: JsonValue | undefined): OptionalScalar {
@@ -252,7 +247,7 @@ function debugSource(contract: DocumentationContract) {
 
 export async function writeEndpointReport({ config, contract, postmanMatches, postmanAvailable, executions, observedShape, documentedShape: _documentedShape, findings, unknowns, probeSummary }: WriteEndpointReportInput): Promise<ReportEntry> {
   const secrets = collectSecrets(config);
-  const slug = endpointSlug(contract);
+  const slug = endpointArtifactSlug(contract);
   const dir = path.join(config.outputDir, 'endpoints', slug);
   await ensureDir(path.join(dir, 'evidence'));
   await ensureDir(path.join(dir, 'debug'));

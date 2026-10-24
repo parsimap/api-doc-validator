@@ -1,0 +1,123 @@
+import path from 'node:path';
+import { collectSecrets } from '../redact.js';
+import { sha256 } from '../evidence/identity.js';
+import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { PlanningContractProjection } from '../reconciliation/planning.js';
+import type { ValidatorConfig } from '../types.js';
+import { writeJson } from '../util.js';
+import { endpointArtifactSlug } from './paths.js';
+
+export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
+export const EVIDENCE_LEDGER_ARTIFACT_VERSION = '1.0.0' as const;
+export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
+export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
+
+export interface CoreArtifactReferences {
+  sources: 'sources.json';
+  evidenceLedger: 'evidence-ledger.json';
+  claimGroups: 'claim-groups.json';
+  sourceConflicts: 'source-conflicts.json';
+  planningContracts: Array<{
+    operationId: string;
+    artifact: string;
+    canonical: boolean;
+  }>;
+}
+
+export interface CoreArtifactInput {
+  config: ValidatorConfig;
+  ledger: EvidenceLedgerSnapshot;
+  claimGroups: ClaimGroup[];
+  sourceConflicts: SourceConflict[];
+  planningContracts: PlanningContractProjection[];
+}
+
+export interface ReferenceIntegrityIssue {
+  artifact: string;
+  reference: string;
+  message: string;
+}
+
+export function validateCoreArtifactReferences(input: Omit<CoreArtifactInput, 'config'>): ReferenceIntegrityIssue[] {
+  const issues: ReferenceIntegrityIssue[] = [];
+  const sourceIds = new Set(input.ledger.sources.map((source) => source.id));
+  const evidenceIds = new Set(input.ledger.evidence.map((item) => item.id));
+  const groupIds = new Set(input.claimGroups.map((group) => group.id));
+
+  for (const item of input.ledger.evidence) {
+    if (!sourceIds.has(item.source.sourceId)) issues.push({ artifact: 'evidence-ledger.json', reference: item.source.sourceId, message: `Evidence ${item.id} references a missing source` });
+  }
+  for (const group of input.claimGroups) {
+    for (const evidenceId of group.evidenceIds) {
+      if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'claim-groups.json', reference: evidenceId, message: `Claim group ${group.id} references missing evidence` });
+    }
+    for (const value of group.values) {
+      for (const evidenceId of value.evidenceIds) {
+        if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'claim-groups.json', reference: evidenceId, message: `Claim value in ${group.id} references missing evidence` });
+      }
+    }
+  }
+  for (const conflict of input.sourceConflicts) {
+    if (!groupIds.has(conflict.claimGroupId)) issues.push({ artifact: 'source-conflicts.json', reference: conflict.claimGroupId, message: `Conflict ${conflict.id} references a missing claim group` });
+    for (const evidenceId of conflict.evidenceIds) {
+      if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'source-conflicts.json', reference: evidenceId, message: `Conflict ${conflict.id} references missing evidence` });
+    }
+  }
+  for (const projection of input.planningContracts) {
+    for (const evidenceId of projection.sourceEvidenceIds) {
+      if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'planning-contract.json', reference: evidenceId, message: `Planning contract ${projection.operationId} references missing evidence` });
+    }
+    for (const resolution of projection.reconciliationBasis) {
+      if (!groupIds.has(resolution.claimGroupId)) issues.push({ artifact: 'planning-contract.json', reference: resolution.claimGroupId, message: `Planning contract ${projection.operationId} references a missing claim group` });
+      for (const evidenceId of resolution.evidenceIds) {
+        if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'planning-contract.json', reference: evidenceId, message: `Reconciliation rule ${resolution.ruleId} references missing evidence` });
+      }
+    }
+    for (const claimGroupId of projection.unresolvedClaimGroupIds) {
+      if (!groupIds.has(claimGroupId)) issues.push({ artifact: 'planning-contract.json', reference: claimGroupId, message: `Planning contract ${projection.operationId} has an unknown unresolved claim group` });
+    }
+  }
+  return issues;
+}
+
+function planningArtifactReferences(projections: PlanningContractProjection[]): CoreArtifactReferences['planningContracts'] {
+  const counts = new Map<string, number>();
+  for (const projection of projections) counts.set(projection.operationId, (counts.get(projection.operationId) ?? 0) + 1);
+  return projections.map((projection) => {
+    const slug = endpointArtifactSlug(projection.contract);
+    const canonical = counts.get(projection.operationId) === 1;
+    const suffix = canonical ? '' : `.candidate-${sha256(projection.sourceEvidenceIds.join('\n')).slice(0, 12)}`;
+    return {
+      operationId: projection.operationId,
+      artifact: `endpoints/${slug}/planning-contract${suffix}.json`,
+      canonical,
+    };
+  });
+}
+
+export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<CoreArtifactReferences> {
+  const issues = validateCoreArtifactReferences(input);
+  if (issues.length) throw new Error(`Core artifact reference integrity failed:\n${issues.map((issue) => `- ${issue.artifact}: ${issue.message} (${issue.reference})`).join('\n')}`);
+
+  const secrets = collectSecrets(input.config);
+  const references: CoreArtifactReferences = {
+    sources: 'sources.json',
+    evidenceLedger: 'evidence-ledger.json',
+    claimGroups: 'claim-groups.json',
+    sourceConflicts: 'source-conflicts.json',
+    planningContracts: planningArtifactReferences(input.planningContracts),
+  };
+  await Promise.all([
+    writeJson(path.join(input.config.outputDir, references.sources), { schemaVersion: SOURCE_REGISTRY_ARTIFACT_VERSION, sources: input.ledger.sources }, secrets),
+    writeJson(path.join(input.config.outputDir, references.evidenceLedger), { schemaVersion: EVIDENCE_LEDGER_ARTIFACT_VERSION, evidence: input.ledger.evidence }, secrets),
+    writeJson(path.join(input.config.outputDir, references.claimGroups), { schemaVersion: CLAIM_GROUPS_ARTIFACT_VERSION, claimGroups: input.claimGroups }, secrets),
+    writeJson(path.join(input.config.outputDir, references.sourceConflicts), { schemaVersion: SOURCE_CONFLICTS_ARTIFACT_VERSION, sourceConflicts: input.sourceConflicts }, secrets),
+    ...references.planningContracts.map((reference, index) => writeJson(
+      path.join(input.config.outputDir, ...reference.artifact.split('/')),
+      input.planningContracts[index],
+      secrets,
+    )),
+  ]);
+  return references;
+}
