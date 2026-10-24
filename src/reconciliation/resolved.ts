@@ -4,7 +4,7 @@ import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { projectEndpointContract } from '../contracts/project.js';
 import { assertValidEndpointContract } from '../contracts/validate.js';
 import type { EndpointContractProjection } from '../contracts/model.js';
-import { exactAgreementPolicy, type ReconciliationResolution } from './planning.js';
+import { exactAgreementPolicy, resolveConfiguredOverride, type ReconciliationResolution } from './planning.js';
 
 export const RESOLVED_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;
 
@@ -44,7 +44,7 @@ function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, Evide
       reason: 'Multiple human decisions selected incompatible values.',
     };
   }
-  return exactAgreementPolicy.resolve(group);
+  return resolveConfiguredOverride(group, evidenceById) ?? exactAgreementPolicy.resolve(group);
 }
 
 export function projectResolvedContract(

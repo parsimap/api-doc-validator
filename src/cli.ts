@@ -17,36 +17,14 @@ import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
+import { applyManualOverrideEvidence } from './evidence/manual-overrides.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
-import { projectPlanningContract } from './reconciliation/planning.js';
+import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
 import { projectResolvedContract } from './reconciliation/resolved.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
-import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
-
-type MergeRecord = Record<string, ConfigValue>;
-
-function deepMerge(a: MergeRecord, b: MergeRecord): MergeRecord {
-  if (!b || typeof b !== 'object' || Array.isArray(b)) return b ?? a;
-  const out = { ...a };
-  for (const [k, v] of Object.entries(b)) {
-    out[k] = v && typeof v === 'object' && !Array.isArray(v)
-      ? deepMerge((a?.[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) ? a[k] : {}) as MergeRecord, v as MergeRecord)
-      : v;
-  }
-  return out;
-}
-
-function applyManualOverride(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
-  const key = `${contract.endpoint?.method ?? ''} ${contract.endpoint?.path ?? ''}`.trim();
-  const override = config.manualOverrides?.[contract.documentationUrl]
-    ?? config.manualOverrides?.[key]
-    ?? config.manualOverrides?.[contract.endpoint?.path];
-  return override && typeof override === 'object' && !Array.isArray(override)
-    ? deepMerge(contract as MergeRecord, override as MergeRecord) as DocumentationContract
-    : contract;
-}
+import type { DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
   const configured = config.acceptance?.applicationStatus;
@@ -190,14 +168,21 @@ async function main(): Promise<void> {
   const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
+  const extractedCandidates = extractionResults.flatMap((result) => result.operationCandidates);
+  const overrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
+  for (const application of overrideApplications) {
+    if (application.result) evidenceLedger.addProviderResult(application.result);
+  }
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);
-  const operationCandidates = extractionResults.flatMap((result) => result.operationCandidates);
-  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, undefined, ledgerSnapshot.evidence));
+  const operationCandidates = overrideApplications.map((application) => ({
+    ...application.candidate,
+    contract: normalizeDocumentedContractValues(application.candidate.contract),
+  }));
+  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [configuredOverridePolicy(ledgerSnapshot.evidence)], ledgerSnapshot.evidence));
   let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
-  let contracts = operationCandidates.map((candidate) => candidate.contract);
-  contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
+  let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
   const deduped = dedupeContracts(contracts);
   contracts = deduped.unique;
 
@@ -217,6 +202,13 @@ async function main(): Promise<void> {
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,
     })),
+    configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
+      matchedKey: application.matchedKey,
+      sourceId: application.result.source.id,
+      operationId: application.candidate.id,
+      evidenceItems: application.result.evidence.length,
+      diagnostics: application.result.diagnostics,
+    }] : []),
     reconciliation: {
       ledgerSchemaVersion: ledgerSnapshot.schemaVersion,
       sources: ledgerSnapshot.sources.length,
