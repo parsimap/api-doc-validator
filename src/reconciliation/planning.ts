@@ -1,8 +1,12 @@
-import type { DocumentationContract, JsonValue } from '../types.js';
+import type { JsonValue } from '../types.js';
 import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { OperationCandidate } from '../evidence/model.js';
+import type { EvidenceItem } from '../evidence/model.js';
+import { projectEndpointContract } from '../contracts/project.js';
+import { assertValidEndpointContract } from '../contracts/validate.js';
+import type { EndpointContractProjection } from '../contracts/model.js';
 
-export const PLANNING_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;
+export const PLANNING_CONTRACT_SCHEMA_VERSION = '2.0.0' as const;
 
 export interface ReconciliationResolution {
   ruleId: string;
@@ -24,7 +28,7 @@ export interface PlanningContractProjection {
   stage: 'planning';
   operationId: string;
   executable: boolean;
-  contract: DocumentationContract;
+  contract: EndpointContractProjection;
   sourceEvidenceIds: string[];
   reconciliationBasis: ReconciliationResolution[];
   unresolvedClaimGroupIds: string[];
@@ -50,6 +54,7 @@ export function projectPlanningContract(
   candidate: OperationCandidate,
   groups: readonly ClaimGroup[],
   policies: readonly ReconciliationPolicy[] = [exactAgreementPolicy],
+  evidence: readonly EvidenceItem[] = [],
 ): PlanningContractProjection {
   const relevantGroups = groups.filter((group) => group.subject.operationId === candidate.id);
   const basis = relevantGroups.map((group) => {
@@ -66,12 +71,14 @@ export function projectPlanningContract(
     return matching[0].resolve(group);
   });
   const unresolvedClaimGroupIds = basis.filter((resolution) => resolution.status === 'unresolved').map((resolution) => resolution.claimGroupId);
+  const contract = projectEndpointContract(candidate, groups, basis, 'planning', evidence);
+  assertValidEndpointContract(contract, new Set(evidence.length ? evidence.map((item) => item.id) : contract.sourceEvidenceIds));
   return {
     schemaVersion: PLANNING_CONTRACT_SCHEMA_VERSION,
     stage: 'planning',
     operationId: candidate.id,
     executable: relevantGroups.length > 0 && unresolvedClaimGroupIds.length === 0,
-    contract: structuredClone(candidate.contract),
+    contract,
     sourceEvidenceIds: [...candidate.sourceEvidenceIds],
     reconciliationBasis: basis,
     unresolvedClaimGroupIds,

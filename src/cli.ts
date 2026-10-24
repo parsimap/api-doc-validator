@@ -192,7 +192,7 @@ async function main(): Promise<void> {
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
   const operationCandidates = extractionResults.flatMap((result) => result.operationCandidates);
-  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups));
+  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, undefined, ledgerSnapshot.evidence));
   const coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
   let contracts = operationCandidates.map((candidate) => candidate.contract);
   contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));

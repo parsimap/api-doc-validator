@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION } from '../src/evidence/model.js';
 import { EVIDENCE_LEDGER_SCHEMA_VERSION, type EvidenceLedgerSnapshot } from '../src/evidence/ledger.js';
 import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../src/reconciliation/planning.js';
+import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../src/contracts/model.js';
 import { writeRunArtifacts, type RunArtifactInput } from '../src/output/run-artifacts.js';
 import type { CoreArtifactReferences } from '../src/output/core-artifacts.js';
 import type { CrawlResult, ReportEntry, ResolvedValidatorConfig } from '../src/types.js';
@@ -57,7 +58,27 @@ const planningContract: PlanningContractProjection = {
   stage: 'planning',
   operationId: 'operation:get:/items',
   executable: true,
-  contract: { service: 'Items', documentationUrl: 'https://docs.example.test/items', endpoint: { method: 'GET', path: '/items' } },
+  contract: {
+    schemaVersion: ENDPOINT_CONTRACT_SCHEMA_VERSION,
+    stage: 'planning',
+    operation: { id: 'operation:get:/items', method: 'GET', path: '/items', evidenceIds: ['evidence:method'] },
+    service: 'Items',
+    documentationUrl: 'https://docs.example.test/items',
+    parameters: [],
+    requestExamples: [],
+    response: { examples: [], fields: [] },
+    semanticAssertions: [],
+    completeness: {
+      parameters: { status: 'unavailable', evidenceIds: ['evidence:method'] },
+      responses: { status: 'unavailable', evidenceIds: ['evidence:method'] },
+      semantics: { status: 'unavailable', evidenceIds: ['evidence:method'] },
+    },
+    behavioralStatements: [],
+    referencedUrls: [],
+    sourceEvidenceIds: ['evidence:method'],
+    reconciliationBasis: [],
+    unresolvedClaimGroupIds: [],
+  },
   sourceEvidenceIds: ['evidence:method'],
   reconciliationBasis: [],
   unresolvedClaimGroupIds: [],

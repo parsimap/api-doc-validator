@@ -137,14 +137,11 @@ test('treats overlapping policies as unresolved instead of using list order', ()
   assert.equal(projection.reconciliationBasis[0].ruleId, 'core:ambiguous-policy');
 });
 
-test('does not mark a planning contract executable without supporting claim groups', () => {
-  const projection = projectPlanningContract({
+test('rejects a planning candidate without supporting evidence', () => {
+  assert.throws(() => projectPlanningContract({
     id: 'operation:get:/items',
     contract: { endpoint: { method: 'GET', path: '/items' } },
     sourceEvidenceIds: [],
     confidence: 'low',
-  }, []);
-
-  assert.equal(projection.executable, false);
-  assert.deepEqual(projection.reconciliationBasis, []);
+  }, []), /supporting evidence reference/);
 });

@@ -2,7 +2,9 @@ import path from 'node:path';
 import { operationId } from '../evidence/identity.js';
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
-import type { PlanningContractProjection } from '../reconciliation/planning.js';
+import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../reconciliation/planning.js';
+import { RESOLVED_CONTRACT_SCHEMA_VERSION } from '../reconciliation/resolved.js';
+import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson } from '../util.js';
@@ -197,6 +199,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       evidenceLedger: EVIDENCE_LEDGER_ARTIFACT_VERSION,
       claimGroups: CLAIM_GROUPS_ARTIFACT_VERSION,
       sourceConflicts: SOURCE_CONFLICTS_ARTIFACT_VERSION,
+      endpointContract: ENDPOINT_CONTRACT_SCHEMA_VERSION,
+      planningContract: PLANNING_CONTRACT_SCHEMA_VERSION,
+      resolvedContract: RESOLVED_CONTRACT_SCHEMA_VERSION,
       compatibilityIndex: 6,
     },
     statistics: {

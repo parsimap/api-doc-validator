@@ -40,11 +40,16 @@ test('writes versioned core artifacts through the shared redaction boundary', as
   const references = await writeCoreArtifacts({ config: config(outputDir), ledger: snapshot, claimGroups, sourceConflicts, planningContracts });
 
   assert.deepEqual(references.planningContracts, [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }]);
-  for (const file of ['sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json', 'endpoints/get-items/planning-contract.json']) {
+  for (const file of ['sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json']) {
     const contents = await fs.readFile(path.join(outputDir, ...file.split('/')), 'utf8');
     assert.ok(!contents.includes('runtime-secret'));
     assert.equal(JSON.parse(contents).schemaVersion, '1.0.0');
   }
+  const planningText = await fs.readFile(path.join(outputDir, 'endpoints/get-items/planning-contract.json'), 'utf8');
+  assert.ok(!planningText.includes('runtime-secret'));
+  const planning = JSON.parse(planningText);
+  assert.equal(planning.schemaVersion, '2.0.0');
+  assert.equal(planning.contract.schemaVersion, '1.0.0');
   const ledgerArtifact = JSON.parse(await fs.readFile(path.join(outputDir, 'evidence-ledger.json'), 'utf8'));
   assert.ok(ledgerArtifact.evidence.length > 0);
   assert.ok(!('sources' in ledgerArtifact));
