@@ -15,6 +15,9 @@ import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
+import { EvidenceLedger } from './evidence/ledger.js';
+import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
+import { projectPlanningContract } from './reconciliation/planning.js';
 import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 type MergeRecord = Record<string, ConfigValue>;
@@ -177,8 +180,16 @@ async function main(): Promise<void> {
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
   const providerRegistry = createDefaultProviderRegistry();
-  const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page))));
-  let contracts = extractionResults.flatMap((result) => result.operationCandidates.map((candidate) => candidate.contract));
+  const extractionCapturedAt = nowIso();
+  const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page), extractionCapturedAt)));
+  const evidenceLedger = new EvidenceLedger();
+  for (const result of extractionResults) evidenceLedger.addProviderResult(result);
+  const ledgerSnapshot = evidenceLedger.snapshot();
+  const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
+  const sourceConflicts = findSourceConflicts(claimGroups);
+  const operationCandidates = extractionResults.flatMap((result) => result.operationCandidates);
+  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups));
+  let contracts = operationCandidates.map((candidate) => candidate.contract);
   contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
   const deduped = dedupeContracts(contracts);
   contracts = deduped.unique;
@@ -199,6 +210,20 @@ async function main(): Promise<void> {
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,
     })),
+    reconciliation: {
+      ledgerSchemaVersion: ledgerSnapshot.schemaVersion,
+      sources: ledgerSnapshot.sources.length,
+      evidenceItems: ledgerSnapshot.evidence.length,
+      claimGroups: claimGroups.length,
+      conflicts: sourceConflicts.length,
+      planningContracts: planningContracts.map((projection) => ({
+        schemaVersion: projection.schemaVersion,
+        operationId: projection.operationId,
+        executable: projection.executable,
+        selectedClaims: projection.reconciliationBasis.filter((resolution) => resolution.status === 'selected').length,
+        unresolvedClaimGroupIds: projection.unresolvedClaimGroupIds,
+      })),
+    },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
     duplicateEndpointPages: deduped.duplicates,
     nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0).length,

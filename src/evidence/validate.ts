@@ -68,8 +68,7 @@ export function validateEvidenceItem(item: EvidenceItem, knownEvidenceIds?: Read
 
 export function assertValidExtractionBoundary(source: SourceDescriptor, evidence: EvidenceItem[]): void {
   const sourceIssues = validateSourceDescriptor(source);
-  const evidenceIds = new Set(evidence.map((item) => item.id));
-  const evidenceIssues = evidence.flatMap((item, index) => validateEvidenceItem(item, evidenceIds).map((issue) => ({ ...issue, path: `evidence.${index}.${issue.path}` })));
+  const evidenceIssues = evidence.flatMap((item, index) => validateEvidenceItem(item).map((issue) => ({ ...issue, path: `evidence.${index}.${issue.path}` })));
   const duplicateIds = evidence.filter((item, index) => evidence.findIndex((candidate) => candidate.id === item.id) !== index);
   for (const item of duplicateIds) evidenceIssues.push({ path: 'evidence.id', message: `Duplicate evidence ID: ${item.id}` });
   for (const [index, item] of evidence.entries()) {

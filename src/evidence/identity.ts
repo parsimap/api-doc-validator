@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { JsonValue } from '../types.js';
 
-function canonicalize(value: JsonValue): string {
+export function canonicalJson(value: unknown): string {
+  if (value === undefined) return 'undefined';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
-  return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(',')}}`;
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
 }
 
 export function sha256(value: string): string {
@@ -12,7 +14,7 @@ export function sha256(value: string): string {
 }
 
 export function stableId(prefix: string, value: JsonValue): string {
-  return `${prefix}:${sha256(canonicalize(value)).slice(0, 24)}`;
+  return `${prefix}:${sha256(canonicalJson(value)).slice(0, 24)}`;
 }
 
 export function operationId(method: string, path: string): string {
