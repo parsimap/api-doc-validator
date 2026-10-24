@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDefaultProviderRegistry, htmlDocumentationSource } from '../src/sources/default-registry.js';
+import { DeterministicHandlerRegistry } from '../src/sources/registry.js';
+
+interface TestHandler {
+  name: string;
+  canHandle(input: string): boolean | { score: number; reason: string };
+}
+
+test('selects an explicitly named handler and records the reason', () => {
+  const registry = new DeterministicHandlerRegistry<string, TestHandler>()
+    .register({ name: 'fallback', canHandle: () => true }, 'fallback')
+    .register({ name: 'custom', canHandle: () => true }, 'registered');
+  const selected = registry.select('input', 'fallback', 'adapter');
+  assert.equal(selected.handler?.name, 'fallback');
+  assert.equal(selected.diagnostic.code, 'HANDLER_SELECTED');
+  assert.equal(selected.diagnostic.details?.reason, 'explicit user selection');
+});
+
+test('reports equal-precedence handlers as ambiguous instead of selecting by registration order', () => {
+  const registry = new DeterministicHandlerRegistry<string, TestHandler>()
+    .register({ name: 'first', canHandle: () => ({ score: 1, reason: 'same' }) }, 'registered')
+    .register({ name: 'second', canHandle: () => ({ score: 1, reason: 'same' }) }, 'registered');
+  const selected = registry.select('input', undefined, 'adapter');
+  assert.equal(selected.handler, undefined);
+  assert.equal(selected.diagnostic.code, 'AMBIGUOUS_HANDLER');
+});
+
+test('wraps the legacy semantic extractor in a versioned provider result', async () => {
+  const registry = createDefaultProviderRegistry();
+  const page = {
+    url: 'https://docs.example.test/items',
+    contentType: 'text/html',
+    html: `<main><h1>Items</h1><h2>Request</h2>
+      <code>GET https://api.example.test/items?limit=2</code>
+      <h3>Optional Parameters</h3><ul><li><code>limit</code><code>integer</code></li></ul>
+      <h2>Response Structure</h2><ul><li><code>items</code><code>array</code></li></ul>
+      <p>This documentation describes the item listing endpoint and its bounded response.</p></main>`,
+  };
+  const first = await registry.extract(htmlDocumentationSource(page), '2026-10-24T10:00:00.000Z');
+  const second = await registry.extract(htmlDocumentationSource(page), '2026-10-24T11:00:00.000Z');
+
+  assert.equal(first.source.schemaVersion, '1.0.0');
+  assert.equal(first.source.kind, 'documentation/html');
+  assert.equal(first.operationCandidates.length, 1);
+  assert.equal(first.operationCandidates[0].contract.endpoint?.path, '/items');
+  assert.ok(first.evidence.some((entry) => entry.subject.property === 'method' && entry.value === 'GET'));
+  assert.ok(first.diagnostics.filter((entry) => entry.code === 'HANDLER_SELECTED').length === 2);
+  assert.equal(first.source.id, second.source.id);
+  assert.deepEqual(first.evidence.map((entry) => entry.id), second.evidence.map((entry) => entry.id));
+});
+
+test('returns a structured unavailable result when no endpoint can be identified', async () => {
+  const result = await createDefaultProviderRegistry().extract(htmlDocumentationSource({
+    url: 'https://docs.example.test/about',
+    html: '<main><h1>About this API</h1><p>General documentation without an operation.</p></main>',
+  }), '2026-10-24T10:00:00.000Z');
+
+  assert.equal(result.completeness, 'unavailable');
+  assert.deepEqual(result.operationCandidates, []);
+  assert.ok(result.diagnostics.some((entry) => entry.code === 'NO_ENDPOINT_IDENTITY'));
+});

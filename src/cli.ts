@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { loadDocumentation } from './crawl.js';
-import { extractDocumentationPage } from './extract.js';
+import { createDefaultProviderRegistry, htmlDocumentationSource } from './sources/default-registry.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
 import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
@@ -176,7 +176,9 @@ async function main(): Promise<void> {
   });
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
-  let contracts = crawl.pages.map(extractDocumentationPage).filter((x) => x.isEndpointPage);
+  const providerRegistry = createDefaultProviderRegistry();
+  const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page))));
+  let contracts = extractionResults.flatMap((result) => result.operationCandidates.map((candidate) => candidate.contract));
   contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
   const deduped = dedupeContracts(contracts);
   contracts = deduped.unique;
@@ -189,9 +191,17 @@ async function main(): Promise<void> {
     stats: crawl.stats,
     truncated: crawl.truncated,
     failures: crawl.failures,
+    extraction: extractionResults.map((result) => ({
+      sourceId: result.source.id,
+      sourceKind: result.source.kind,
+      provider: result.source.provider,
+      completeness: result.completeness,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: result.diagnostics,
+    })),
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
     duplicateEndpointPages: deduped.duplicates,
-    nonEndpointPages: crawl.pages.length - contracts.length - deduped.duplicates.length,
+    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0).length,
   }, collectSecrets(config));
 
   const postman = await loadPostmanCollection(config.postmanCollection);
