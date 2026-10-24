@@ -40,6 +40,8 @@ export interface InventoryEntry {
   artifacts: {
     planningContract?: string;
     planningContractCandidates?: string[];
+    resolvedContract?: string;
+    resolvedContractCandidates?: string[];
     openapiInput: string;
     report: string;
     review: string;
@@ -75,11 +77,11 @@ function executionOverall(entry: ReportEntry): InventoryValidationResult {
   return 'pass';
 }
 
-function sourceIdsForOperation(operation: string, planningContracts: PlanningContractProjection[], ledger: EvidenceLedgerSnapshot): string[] {
+function sourceIdsForOperation(operation: string, ledger: EvidenceLedgerSnapshot): string[] {
   const evidenceToSource = new Map(ledger.evidence.map((item) => [item.id, item.source.sourceId]));
-  return [...new Set(planningContracts
-    .filter((projection) => projection.operationId === operation)
-    .flatMap((projection) => projection.sourceEvidenceIds)
+  return [...new Set(ledger.evidence
+    .filter((item) => item.subject.operationId === operation)
+    .map((item) => item.id)
     .map((evidenceId) => evidenceToSource.get(evidenceId))
     .filter((sourceId): sourceId is string => Boolean(sourceId)))].sort();
 }
@@ -97,6 +99,7 @@ export function buildInventory(
       const endpointPath = entry.report.operation?.path;
       const id = method && endpointPath ? operationId(method, endpointPath) : `operation:unknown:${entry.slug}`;
       const planningReferences = coreArtifacts?.planningContracts.filter((reference) => reference.operationId === id) ?? [];
+      const resolvedReferences = coreArtifacts?.resolvedContracts.filter((reference) => reference.operationId === id) ?? [];
       return {
         operationId: id,
         slug: entry.slug,
@@ -104,7 +107,7 @@ export function buildInventory(
         documentationUrl: entry.report.documentationUrl,
         method,
         path: endpointPath,
-        contributingSourceIds: sourceIdsForOperation(id, planningContracts, ledger),
+        contributingSourceIds: sourceIdsForOperation(id, ledger),
         validationResult: executionOverall(entry),
         responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
         findingCount: entry.report.findings?.length ?? 0,
@@ -114,6 +117,8 @@ export function buildInventory(
         artifacts: {
           planningContract: planningReferences.find((reference) => reference.canonical)?.artifact,
           planningContractCandidates: planningReferences.some((reference) => !reference.canonical) ? planningReferences.map((reference) => reference.artifact) : undefined,
+          resolvedContract: resolvedReferences.find((reference) => reference.canonical)?.artifact,
+          resolvedContractCandidates: resolvedReferences.some((reference) => !reference.canonical) ? resolvedReferences.map((reference) => reference.artifact) : undefined,
           openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
@@ -221,6 +226,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       claimGroups: input.coreArtifacts.claimGroups,
       sourceConflicts: input.coreArtifacts.sourceConflicts,
       planningContracts: input.coreArtifacts.planningContracts,
+      resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
   };
 }

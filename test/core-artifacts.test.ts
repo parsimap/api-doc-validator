@@ -7,6 +7,7 @@ import { buildClaimGroups, findSourceConflicts } from '../src/evidence/claim-gro
 import { EvidenceLedger } from '../src/evidence/ledger.js';
 import { writeCoreArtifacts, validateCoreArtifactReferences } from '../src/output/core-artifacts.js';
 import { projectPlanningContract } from '../src/reconciliation/planning.js';
+import { projectResolvedContract } from '../src/reconciliation/resolved.js';
 import { createDefaultProviderRegistry, htmlDocumentationSource } from '../src/sources/default-registry.js';
 import type { ValidatorConfig } from '../src/types.js';
 
@@ -37,9 +38,11 @@ test('writes versioned core artifacts through the shared redaction boundary', as
   const claimGroups = buildClaimGroups(snapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
   const planningContracts = result.operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups));
-  const references = await writeCoreArtifacts({ config: config(outputDir), ledger: snapshot, claimGroups, sourceConflicts, planningContracts });
+  const resolvedContracts = result.operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, snapshot.evidence));
+  const references = await writeCoreArtifacts({ config: config(outputDir), ledger: snapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
 
   assert.deepEqual(references.planningContracts, [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }]);
+  assert.deepEqual(references.resolvedContracts, [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }]);
   for (const file of ['sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json']) {
     const contents = await fs.readFile(path.join(outputDir, ...file.split('/')), 'utf8');
     assert.ok(!contents.includes('runtime-secret'));
@@ -50,6 +53,9 @@ test('writes versioned core artifacts through the shared redaction boundary', as
   const planning = JSON.parse(planningText);
   assert.equal(planning.schemaVersion, '2.0.0');
   assert.equal(planning.contract.schemaVersion, '1.0.0');
+  const resolved = JSON.parse(await fs.readFile(path.join(outputDir, 'endpoints/get-items/resolved-contract.json'), 'utf8'));
+  assert.equal(resolved.schemaVersion, '1.0.0');
+  assert.equal(resolved.stage, 'resolved');
   const ledgerArtifact = JSON.parse(await fs.readFile(path.join(outputDir, 'evidence-ledger.json'), 'utf8'));
   assert.ok(ledgerArtifact.evidence.length > 0);
   assert.ok(!('sources' in ledgerArtifact));

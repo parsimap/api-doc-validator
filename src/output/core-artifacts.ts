@@ -4,6 +4,7 @@ import { sha256 } from '../evidence/identity.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
+import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import type { ValidatorConfig } from '../types.js';
 import { writeJson } from '../util.js';
 import { endpointArtifactSlug } from './paths.js';
@@ -23,6 +24,11 @@ export interface CoreArtifactReferences {
     artifact: string;
     canonical: boolean;
   }>;
+  resolvedContracts: Array<{
+    operationId: string;
+    artifact: string;
+    canonical: boolean;
+  }>;
 }
 
 export interface CoreArtifactInput {
@@ -31,6 +37,7 @@ export interface CoreArtifactInput {
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
   planningContracts: PlanningContractProjection[];
+  resolvedContracts?: ResolvedContractProjection[];
 }
 
 export interface ReferenceIntegrityIssue {
@@ -78,6 +85,20 @@ export function validateCoreArtifactReferences(input: Omit<CoreArtifactInput, 'c
       if (!groupIds.has(claimGroupId)) issues.push({ artifact: 'planning-contract.json', reference: claimGroupId, message: `Planning contract ${projection.operationId} has an unknown unresolved claim group` });
     }
   }
+  for (const projection of input.resolvedContracts ?? []) {
+    for (const evidenceId of projection.sourceEvidenceIds) {
+      if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'resolved-contract.json', reference: evidenceId, message: `Resolved contract ${projection.operationId} references missing evidence` });
+    }
+    for (const resolution of projection.reconciliationBasis) {
+      if (!groupIds.has(resolution.claimGroupId)) issues.push({ artifact: 'resolved-contract.json', reference: resolution.claimGroupId, message: `Resolved contract ${projection.operationId} references a missing claim group` });
+      for (const evidenceId of resolution.evidenceIds) {
+        if (!evidenceIds.has(evidenceId)) issues.push({ artifact: 'resolved-contract.json', reference: evidenceId, message: `Reconciliation rule ${resolution.ruleId} references missing evidence` });
+      }
+    }
+    for (const claimGroupId of projection.unresolvedClaimGroupIds) {
+      if (!groupIds.has(claimGroupId)) issues.push({ artifact: 'resolved-contract.json', reference: claimGroupId, message: `Resolved contract ${projection.operationId} has an unknown unresolved claim group` });
+    }
+  }
   return issues;
 }
 
@@ -96,6 +117,21 @@ function planningArtifactReferences(projections: PlanningContractProjection[]): 
   });
 }
 
+function resolvedArtifactReferences(projections: ResolvedContractProjection[]): CoreArtifactReferences['resolvedContracts'] {
+  const counts = new Map<string, number>();
+  for (const projection of projections) counts.set(projection.operationId, (counts.get(projection.operationId) ?? 0) + 1);
+  return projections.map((projection) => {
+    const slug = endpointArtifactSlug(projection.contract);
+    const canonical = counts.get(projection.operationId) === 1;
+    const suffix = canonical ? '' : `.candidate-${sha256(projection.sourceEvidenceIds.join('\n')).slice(0, 12)}`;
+    return {
+      operationId: projection.operationId,
+      artifact: `endpoints/${slug}/resolved-contract${suffix}.json`,
+      canonical,
+    };
+  });
+}
+
 export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<CoreArtifactReferences> {
   const issues = validateCoreArtifactReferences(input);
   if (issues.length) throw new Error(`Core artifact reference integrity failed:\n${issues.map((issue) => `- ${issue.artifact}: ${issue.message} (${issue.reference})`).join('\n')}`);
@@ -107,6 +143,7 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
     claimGroups: 'claim-groups.json',
     sourceConflicts: 'source-conflicts.json',
     planningContracts: planningArtifactReferences(input.planningContracts),
+    resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
   };
   await Promise.all([
     writeJson(path.join(input.config.outputDir, references.sources), { schemaVersion: SOURCE_REGISTRY_ARTIFACT_VERSION, sources: input.ledger.sources }, secrets),
@@ -116,6 +153,11 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
     ...references.planningContracts.map((reference, index) => writeJson(
       path.join(input.config.outputDir, ...reference.artifact.split('/')),
       input.planningContracts[index],
+      secrets,
+    )),
+    ...references.resolvedContracts.map((reference, index) => writeJson(
+      path.join(input.config.outputDir, ...reference.artifact.split('/')),
+      input.resolvedContracts?.[index],
       secrets,
     )),
   ]);

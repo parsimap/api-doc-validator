@@ -17,8 +17,10 @@ import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
+import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { projectPlanningContract } from './reconciliation/planning.js';
+import { projectResolvedContract } from './reconciliation/resolved.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import type { ConfigValue, DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
@@ -188,12 +190,12 @@ async function main(): Promise<void> {
   const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
-  const ledgerSnapshot = evidenceLedger.snapshot();
-  const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
-  const sourceConflicts = findSourceConflicts(claimGroups);
+  let ledgerSnapshot = evidenceLedger.snapshot();
+  let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
+  let sourceConflicts = findSourceConflicts(claimGroups);
   const operationCandidates = extractionResults.flatMap((result) => result.operationCandidates);
   const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, undefined, ledgerSnapshot.evidence));
-  const coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
+  let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
   let contracts = operationCandidates.map((candidate) => candidate.contract);
   contracts = contracts.map((c) => applyAcceptancePolicy(normalizeDocumentedContractValues(applyManualOverride(c, config)), config));
   const deduped = dedupeContracts(contracts);
@@ -240,6 +242,7 @@ async function main(): Promise<void> {
 
   const executor = createHttpExecutor(config);
   const entries = [];
+  const operationRunEvidence: OperationRunEvidence[] = [];
 
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
@@ -280,7 +283,27 @@ async function main(): Promise<void> {
       },
     });
     entries.push(entry);
+    operationRunEvidence.push({
+      contract,
+      executions,
+      observedShape,
+      decisions: entry.report.decisions ?? [],
+    });
   }
+
+  const evidenceCapturedAt = nowIso();
+  const evidenceContext = { runId: run.id, capturedAt: evidenceCapturedAt, environment: config.apiBaseUrl };
+  for (const result of [
+    normalizeRuntimeEvidence(evidenceContext, operationRunEvidence),
+    normalizeDecisionEvidence(evidenceContext, operationRunEvidence),
+  ]) {
+    if (result.evidence.length) evidenceLedger.addProviderResult(result);
+  }
+  ledgerSnapshot = evidenceLedger.snapshot();
+  claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
+  sourceConflicts = findSourceConflicts(claimGroups);
+  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence));
+  coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
 
   const runArtifacts = await writeRunArtifacts({
     config,
