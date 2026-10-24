@@ -6,6 +6,11 @@ import {
   foundationalArtifactSchemas,
   sourceDescriptorSchema,
   sourceRegistrySchema,
+  claimGroupSchema,
+  sourceConflictSchema,
+  endpointContractSchema,
+  planningContractSchema,
+  resolvedContractSchema,
 } from '../src/output/artifact-schemas.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
@@ -18,7 +23,23 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/evidence-item.schema.json',
     'schemas/source-registry.schema.json',
     'schemas/evidence-ledger.schema.json',
+    'schemas/claim-group.schema.json',
+    'schemas/claim-groups.schema.json',
+    'schemas/source-conflict.schema.json',
+    'schemas/source-conflicts.schema.json',
+    'schemas/endpoint-contract.schema.json',
+    'schemas/planning-contract.schema.json',
+    'schemas/resolved-contract.schema.json',
   ]);
+});
+
+test('publishes reconciliation and contract projections with independent versions', () => {
+  assert.equal((claimGroupSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.equal((sourceConflictSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.equal((endpointContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.equal((planningContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '2.0.0');
+  assert.equal((resolvedContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.notEqual((planningContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, (resolvedContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const);
 });
 
 test('keeps extensible source kinds and namespaced evidence metadata in the public schemas', () => {

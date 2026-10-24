@@ -11,6 +11,15 @@ import { endpointArtifactSlug } from './paths.js';
 import {
   EVIDENCE_ITEM_SCHEMA_PATH,
   EVIDENCE_LEDGER_SCHEMA_PATH,
+  CLAIM_GROUP_SCHEMA_PATH,
+  CLAIM_GROUPS_SCHEMA_PATH,
+  SOURCE_CONFLICT_SCHEMA_PATH,
+  SOURCE_CONFLICTS_SCHEMA_PATH,
+  ENDPOINT_CONTRACT_SCHEMA_PATH,
+  PLANNING_CONTRACT_SCHEMA_PATH,
+  RESOLVED_CONTRACT_SCHEMA_PATH,
+  CLAIM_GROUPS_ARTIFACT_VERSION,
+  SOURCE_CONFLICTS_ARTIFACT_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
   SOURCE_REGISTRY_ARTIFACT_VERSION,
   SOURCE_REGISTRY_SCHEMA_PATH,
@@ -19,8 +28,7 @@ import {
 
 export { SOURCE_REGISTRY_ARTIFACT_VERSION } from './artifact-schemas.js';
 export const EVIDENCE_LEDGER_ARTIFACT_VERSION = '1.0.0' as const;
-export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
-export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
+export { CLAIM_GROUPS_ARTIFACT_VERSION, SOURCE_CONFLICTS_ARTIFACT_VERSION } from './artifact-schemas.js';
 
 export interface CoreArtifactReferences {
   sources: 'sources.json';
@@ -32,6 +40,13 @@ export interface CoreArtifactReferences {
     evidenceItem: typeof EVIDENCE_ITEM_SCHEMA_PATH;
     sourceRegistry: typeof SOURCE_REGISTRY_SCHEMA_PATH;
     evidenceLedger: typeof EVIDENCE_LEDGER_SCHEMA_PATH;
+    claimGroup: typeof CLAIM_GROUP_SCHEMA_PATH;
+    claimGroups: typeof CLAIM_GROUPS_SCHEMA_PATH;
+    sourceConflict: typeof SOURCE_CONFLICT_SCHEMA_PATH;
+    sourceConflicts: typeof SOURCE_CONFLICTS_SCHEMA_PATH;
+    endpointContract: typeof ENDPOINT_CONTRACT_SCHEMA_PATH;
+    planningContract: typeof PLANNING_CONTRACT_SCHEMA_PATH;
+    resolvedContract: typeof RESOLVED_CONTRACT_SCHEMA_PATH;
   };
   planningContracts: Array<{
     operationId: string;
@@ -161,6 +176,13 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
       evidenceItem: EVIDENCE_ITEM_SCHEMA_PATH,
       sourceRegistry: SOURCE_REGISTRY_SCHEMA_PATH,
       evidenceLedger: EVIDENCE_LEDGER_SCHEMA_PATH,
+      claimGroup: CLAIM_GROUP_SCHEMA_PATH,
+      claimGroups: CLAIM_GROUPS_SCHEMA_PATH,
+      sourceConflict: SOURCE_CONFLICT_SCHEMA_PATH,
+      sourceConflicts: SOURCE_CONFLICTS_SCHEMA_PATH,
+      endpointContract: ENDPOINT_CONTRACT_SCHEMA_PATH,
+      planningContract: PLANNING_CONTRACT_SCHEMA_PATH,
+      resolvedContract: RESOLVED_CONTRACT_SCHEMA_PATH,
     },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
