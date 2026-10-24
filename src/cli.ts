@@ -310,6 +310,7 @@ async function main(): Promise<void> {
     ledger: ledgerSnapshot,
     sourceConflicts,
     planningContracts,
+    resolvedContracts,
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
   });

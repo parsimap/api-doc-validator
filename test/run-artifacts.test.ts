@@ -6,6 +6,7 @@ import path from 'node:path';
 import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION } from '../src/evidence/model.js';
 import { EVIDENCE_LEDGER_SCHEMA_VERSION, type EvidenceLedgerSnapshot } from '../src/evidence/ledger.js';
 import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../src/reconciliation/planning.js';
+import { RESOLVED_CONTRACT_SCHEMA_VERSION, type ResolvedContractProjection } from '../src/reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../src/contracts/model.js';
 import { writeRunArtifacts, type RunArtifactInput } from '../src/output/run-artifacts.js';
 import type { CoreArtifactReferences } from '../src/output/core-artifacts.js';
@@ -84,6 +85,17 @@ const planningContract: PlanningContractProjection = {
   unresolvedClaimGroupIds: [],
 };
 
+const resolvedContract: ResolvedContractProjection = {
+  schemaVersion: RESOLVED_CONTRACT_SCHEMA_VERSION,
+  stage: 'resolved',
+  operationId: planningContract.operationId,
+  publicationCandidate: true,
+  contract: { ...structuredClone(planningContract.contract), stage: 'resolved', resolutionStatus: 'resolved' },
+  sourceEvidenceIds: [...planningContract.sourceEvidenceIds],
+  reconciliationBasis: [],
+  unresolvedClaimGroupIds: [],
+};
+
 const coreArtifacts: CoreArtifactReferences = {
   sources: 'sources.json',
   evidenceLedger: 'evidence-ledger.json',
@@ -123,6 +135,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
     ledger,
     sourceConflicts: [],
     planningContracts: [planningContract],
+    resolvedContracts: [resolvedContract],
     coreArtifacts,
     run: { id: 'run:test', startedAt: '2026-10-24T10:00:00.000Z', completedAt: '2026-10-24T10:01:00.000Z' },
   };
@@ -132,7 +145,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(result.inventory.operations[0].operationId, 'operation:get:/items');
   assert.deepEqual(result.inventory.operations[0].contributingSourceIds, ['source:docs']);
   assert.equal(result.inventory.operations[0].validationResult, 'pass');
-  assert.equal(result.inventory.operations[0].readiness, 'not-evaluated');
+  assert.equal(result.inventory.operations[0].readiness, 'blocked');
   assert.equal(result.inventory.operations[0].artifacts.planningContract, 'endpoints/get-items/planning-contract.json');
   assert.equal(result.inventory.operations[0].artifacts.resolvedContract, 'endpoints/get-items/resolved-contract.json');
   assert.equal(result.inventory.operations[0].artifacts.evidenceIndex, 'endpoints/get-items/evidence/index.json');
@@ -144,15 +157,17 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.ok(!manifestText.includes('runtime-secret'));
   const manifest = JSON.parse(manifestText);
   assert.equal(manifest.schemaVersion, '1.0.0');
-  assert.equal(manifest.run.status, 'completed');
+  assert.equal(manifest.run.status, 'completed-with-warnings');
   assert.deepEqual(manifest.adapters, ['html-semantic']);
   assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
   assert.equal(manifest.artifacts.inventory, 'inventory.json');
   assert.equal(manifest.schemaVersions.evidenceIndex, '1.0.0');
   assert.equal(manifest.schemaVersions.findings, '1.0.0');
   assert.equal(manifest.schemaVersions.decisions, '1.0.0');
+  assert.equal(manifest.schemaVersions.releaseReadiness, '1.0.0');
   assert.equal(manifest.artifacts.findings, 'findings.json');
   assert.equal(manifest.artifacts.decisions, 'decisions.json');
+  assert.equal(manifest.artifacts.releaseReadiness, 'release-readiness.json');
   assert.equal(manifest.statistics.findings, 1);
   assert.equal(manifest.statistics.pendingDecisions, 1);
   assert.deepEqual(manifest.artifacts.resolvedContracts, coreArtifacts.resolvedContracts);
@@ -163,6 +178,8 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(findings.findings[0].operationId, 'operation:get:/items');
   assert.equal(findings.findings[0].endpointReport, 'endpoints/get-items/report.json');
   assert.equal(decisions.decisions[0].operationId, 'operation:get:/items');
+  assert.equal(result.readiness.outcome, 'blocked');
+  assert.ok(result.readiness.operations[0].gates.some((gate) => gate.id === 'high-severity-findings' && gate.outcome === 'blocked'));
 });
 
 test('writes structurally valid empty-run entry points with explicit warnings', async (t) => {
@@ -175,6 +192,7 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
     ledger: { schemaVersion: EVIDENCE_LEDGER_SCHEMA_VERSION, sources: [], evidence: [] },
     sourceConflicts: [],
     planningContracts: [],
+    resolvedContracts: [],
     coreArtifacts: { ...coreArtifacts, planningContracts: [] },
     run: { id: 'run:empty', startedAt: '2026-10-24T10:00:00.000Z', completedAt: '2026-10-24T10:01:00.000Z' },
   });
@@ -183,6 +201,7 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
   assert.deepEqual(result.index.endpoints, []);
   assert.equal(result.manifest.run.status, 'completed-with-warnings');
   assert.equal(result.manifest.execution.mode, 'dry-run');
+  assert.equal(result.readiness.outcome, 'blocked');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'findings.json'), 'utf8')).findings, []);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'decisions.json'), 'utf8')).decisions, []);
 });

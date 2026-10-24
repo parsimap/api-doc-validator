@@ -3,10 +3,11 @@ import { operationId } from '../evidence/identity.js';
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../reconciliation/planning.js';
-import { RESOLVED_CONTRACT_SCHEMA_VERSION } from '../reconciliation/resolved.js';
+import { RESOLVED_CONTRACT_SCHEMA_VERSION, type ResolvedContractProjection } from '../reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
 import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
+import { applyReleaseReadiness, buildReleaseReadiness, RELEASE_READINESS_SCHEMA_VERSION, type ReleaseReadinessArtifact } from './release-readiness.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson } from '../util.js';
@@ -63,6 +64,7 @@ export interface RunArtifactInput {
   ledger: EvidenceLedgerSnapshot;
   sourceConflicts: SourceConflict[];
   planningContracts: PlanningContractProjection[];
+  resolvedContracts: ResolvedContractProjection[];
   coreArtifacts: CoreArtifactReferences;
   run: { id: string; startedAt: string; completedAt: string };
 }
@@ -161,7 +163,7 @@ export function buildCompatibilityIndex(config: ValidatorConfig, inventory: Inve
   };
 }
 
-function manifestWarnings(input: RunArtifactInput): Array<{ code: string; count: number }> {
+function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessArtifact): Array<{ code: string; count: number }> {
   return [
     input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
     input.crawl.failures.length ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length } : null,
@@ -169,11 +171,13 @@ function manifestWarnings(input: RunArtifactInput): Array<{ code: string; count:
     input.coreArtifacts.planningContracts.some((reference) => !reference.canonical)
       ? { code: 'AMBIGUOUS_PLANNING_CANDIDATES', count: input.coreArtifacts.planningContracts.filter((reference) => !reference.canonical).length }
       : null,
+    readiness.outcome === 'blocked' ? { code: 'RELEASE_BLOCKED', count: readiness.operations.filter((operation) => operation.outcome === 'blocked').length || 1 } : null,
+    readiness.outcome === 'review-required' ? { code: 'RELEASE_REVIEW_REQUIRED', count: readiness.operations.filter((operation) => operation.outcome === 'review-required').length } : null,
   ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
 }
 
-function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
-  const warnings = manifestWarnings(input);
+function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readiness: ReleaseReadinessArtifact) {
+  const warnings = manifestWarnings(input, readiness);
   const providers = [...new Map(input.ledger.sources.map((source) => [`${source.provider.name}@${source.provider.version}`, source.provider])).values()];
   const adapters = [...new Set(input.ledger.evidence.map((item) => item.provenance.adapter).filter((adapter): adapter is string => Boolean(adapter)))].sort();
   return {
@@ -214,6 +218,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
+      releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
       compatibilityIndex: 6,
     },
     statistics: {
@@ -224,6 +229,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       findings: inventory.operations.reduce((total, operation) => total + operation.findingCount, 0),
       decisions: input.entries.reduce((total, entry) => total + (entry.report.decisions?.length ?? 0), 0),
       pendingDecisions: inventory.operations.reduce((total, operation) => total + operation.pendingDecisionCount, 0),
+      readiness: Object.fromEntries(['candidate-ready', 'review-required', 'blocked'].map((outcome) => [outcome, inventory.operations.filter((operation) => operation.readiness === outcome).length])),
       crawl: input.crawl.stats,
     },
     warnings,
@@ -237,6 +243,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       sourceConflicts: input.coreArtifacts.sourceConflicts,
       findings: 'findings.json',
       decisions: 'decisions.json',
+      releaseReadiness: 'release-readiness.json',
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
@@ -250,11 +257,13 @@ export async function writeCompatibilityIndex(config: ValidatorConfig, entries: 
   return index;
 }
 
-export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex }> {
-  const inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
+export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex; readiness: ReleaseReadinessArtifact }> {
+  let inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
+  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts);
+  inventory = applyReleaseReadiness(inventory, readiness);
   const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
   const catalogs = buildRunCatalogs(input.entries);
-  const runManifest = manifest(input, inventory);
+  const runManifest = manifest(input, inventory, readiness);
   const secrets = collectSecrets(input.config);
   await Promise.all([
     writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
@@ -262,7 +271,8 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
     writeJson(path.join(input.config.outputDir, 'index.json'), index, secrets),
     writeJson(path.join(input.config.outputDir, 'findings.json'), catalogs.findings, secrets),
     writeJson(path.join(input.config.outputDir, 'decisions.json'), catalogs.decisions, secrets),
+    writeJson(path.join(input.config.outputDir, 'release-readiness.json'), readiness, secrets),
   ]);
-  return { manifest: runManifest, inventory, index };
+  return { manifest: runManifest, inventory, index, readiness };
 }
 
