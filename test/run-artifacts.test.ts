@@ -135,6 +135,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(result.inventory.operations[0].readiness, 'not-evaluated');
   assert.equal(result.inventory.operations[0].artifacts.planningContract, 'endpoints/get-items/planning-contract.json');
   assert.equal(result.inventory.operations[0].artifacts.resolvedContract, 'endpoints/get-items/resolved-contract.json');
+  assert.equal(result.inventory.operations[0].artifacts.evidenceIndex, 'endpoints/get-items/evidence/index.json');
   assert.equal(result.index.endpoints[0].report, result.inventory.operations[0].artifacts.report);
   assert.equal(result.index.endpoints[0].findingCount, result.inventory.operations[0].findingCount);
   assert.equal(result.index.generatedAt, input.run.completedAt);
@@ -147,6 +148,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(manifest.adapters, ['html-semantic']);
   assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
   assert.equal(manifest.artifacts.inventory, 'inventory.json');
+  assert.equal(manifest.schemaVersions.evidenceIndex, '1.0.0');
   assert.deepEqual(manifest.artifacts.resolvedContracts, coreArtifacts.resolvedContracts);
   await fs.access(path.join(outputDir, 'inventory.json'));
   await fs.access(path.join(outputDir, 'index.json'));

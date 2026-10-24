@@ -1,6 +1,7 @@
 import { isHttpSuccess, sha256, slugify, unique } from './util.js';
 import { normalizeDocumentedValue } from './semantic.js';
 import { responseSnapshot } from './response-diff.js';
+import { executionEvidenceArtifact } from './output/evidence-index.js';
 import type { ApplicationStatusPolicy, BuildOutputModelsInput, Decision, DocumentationContract, EvidenceComparison, Execution, ExecutionResponse, Finding, JsonValue, OptionalJsonValue, OutputModels, ParameterContract, PostmanRequestEvidence, ResponseField, ResponseShape, SemanticAssertion, SemanticValidation, ShapeField, StructuralComparison, UnknownRecord } from './types.js';
 
 interface CompactParameter {
@@ -121,7 +122,7 @@ export function compactExecution(execution: import('./types.js').Execution) {
     arrayLengths: Object.keys(execution.responseObservations?.arrayLengths ?? {}).length
       ? execution.responseObservations.arrayLengths
       : undefined,
-    evidenceRef: `evidence/${slugify(execution.id)}.json`,
+    evidenceRef: executionEvidenceArtifact(String(execution.id ?? 'execution')),
   });
 }
 

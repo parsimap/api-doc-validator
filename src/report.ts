@@ -3,6 +3,7 @@ import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeT
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import { buildEvidenceIndex, executionEvidenceArtifact } from './output/evidence-index.js';
 import { writeCompatibilityIndex } from './output/run-artifacts.js';
 import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
 
@@ -269,12 +270,14 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
 
   await writeCompactJson(path.join(dir, 'openapi-input.json'), models.openapiInput, secrets);
   await writeJson(path.join(dir, 'report.json'), report, secrets);
+  await writeJson(path.join(dir, 'evidence', 'index.json'), buildEvidenceIndex(safeExecutions), secrets);
   await writeJson(path.join(dir, 'debug', 'source.json'), debugSource(safeContract), secrets);
   await writeText(path.join(dir, 'review.md'), reviewMarkdown(models.openapiInput as ReviewOpenApiInput, report as ReviewReport), secrets);
 
   for (const execution of safeExecutions) {
+    const evidenceArtifact = executionEvidenceArtifact(String(execution.id ?? 'execution'));
     await writeJson(
-      path.join(dir, 'evidence', `${slugify(execution.id)}.json`),
+      path.join(dir, ...evidenceArtifact.split('/')),
       buildEvidenceArtifact(execution),
       secrets,
     );

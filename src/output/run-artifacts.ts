@@ -5,6 +5,7 @@ import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../reconciliation/planning.js';
 import { RESOLVED_CONTRACT_SCHEMA_VERSION } from '../reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
+import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson } from '../util.js';
@@ -42,6 +43,7 @@ export interface InventoryEntry {
     planningContractCandidates?: string[];
     resolvedContract?: string;
     resolvedContractCandidates?: string[];
+    evidenceIndex: string;
     openapiInput: string;
     report: string;
     review: string;
@@ -119,6 +121,7 @@ export function buildInventory(
           planningContractCandidates: planningReferences.some((reference) => !reference.canonical) ? planningReferences.map((reference) => reference.artifact) : undefined,
           resolvedContract: resolvedReferences.find((reference) => reference.canonical)?.artifact,
           resolvedContractCandidates: resolvedReferences.some((reference) => !reference.canonical) ? resolvedReferences.map((reference) => reference.artifact) : undefined,
+          evidenceIndex: `endpoints/${entry.slug}/evidence/index.json`,
           openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
@@ -207,6 +210,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       endpointContract: ENDPOINT_CONTRACT_SCHEMA_VERSION,
       planningContract: PLANNING_CONTRACT_SCHEMA_VERSION,
       resolvedContract: RESOLVED_CONTRACT_SCHEMA_VERSION,
+      evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
       compatibilityIndex: 6,
     },
     statistics: {
