@@ -168,6 +168,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(manifest.artifacts.findings, 'findings.json');
   assert.equal(manifest.artifacts.decisions, 'decisions.json');
   assert.equal(manifest.artifacts.releaseReadiness, 'release-readiness.json');
+  assert.equal(manifest.artifacts.runReview, 'run-review.md');
   assert.equal(manifest.statistics.findings, 1);
   assert.equal(manifest.statistics.pendingDecisions, 1);
   assert.deepEqual(manifest.artifacts.resolvedContracts, coreArtifacts.resolvedContracts);
@@ -180,6 +181,11 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(decisions.decisions[0].operationId, 'operation:get:/items');
   assert.equal(result.readiness.outcome, 'blocked');
   assert.ok(result.readiness.operations[0].gates.some((gate) => gate.id === 'high-severity-findings' && gate.outcome === 'blocked'));
+  const runReview = await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8');
+  assert.match(runReview, /Release readiness: \*\*blocked\*\*/);
+  assert.match(runReview, /GET \/items/);
+  assert.match(runReview, /\[open\]\(endpoints\/get-items\/review\.md\)/);
+  assert.ok(!runReview.includes('runtime-secret'));
 });
 
 test('writes structurally valid empty-run entry points with explicit warnings', async (t) => {
@@ -204,4 +210,5 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
   assert.equal(result.readiness.outcome, 'blocked');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'findings.json'), 'utf8')).findings, []);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'decisions.json'), 'utf8')).decisions, []);
+  assert.match(await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8'), /No operations were discovered/);
 });

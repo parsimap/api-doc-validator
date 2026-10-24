@@ -8,9 +8,10 @@ import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
 import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
 import { applyReleaseReadiness, buildReleaseReadiness, RELEASE_READINESS_SCHEMA_VERSION, type ReleaseReadinessArtifact } from './release-readiness.js';
+import { buildRunReview } from './run-review.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
-import { nowIso, writeJson } from '../util.js';
+import { nowIso, writeJson, writeText } from '../util.js';
 import {
   CLAIM_GROUPS_ARTIFACT_VERSION,
   EVIDENCE_LEDGER_ARTIFACT_VERSION,
@@ -244,6 +245,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       findings: 'findings.json',
       decisions: 'decisions.json',
       releaseReadiness: 'release-readiness.json',
+      runReview: 'run-review.md',
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
@@ -263,6 +265,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
   inventory = applyReleaseReadiness(inventory, readiness);
   const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
   const catalogs = buildRunCatalogs(input.entries);
+  const runReview = buildRunReview({ inventory, readiness, findings: catalogs.findings, decisions: catalogs.decisions, crawl: input.crawl });
   const runManifest = manifest(input, inventory, readiness);
   const secrets = collectSecrets(input.config);
   await Promise.all([
@@ -272,6 +275,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
     writeJson(path.join(input.config.outputDir, 'findings.json'), catalogs.findings, secrets),
     writeJson(path.join(input.config.outputDir, 'decisions.json'), catalogs.decisions, secrets),
     writeJson(path.join(input.config.outputDir, 'release-readiness.json'), readiness, secrets),
+    writeText(path.join(input.config.outputDir, 'run-review.md'), runReview, secrets),
   ]);
   return { manifest: runManifest, inventory, index, readiness };
 }
