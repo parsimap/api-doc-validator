@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildClaimGroups } from '../src/evidence/claim-groups.js';
 import { EvidenceLedger } from '../src/evidence/ledger.js';
-import { applyManualOverrideEvidence } from '../src/evidence/manual-overrides.js';
+import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from '../src/evidence/manual-overrides.js';
 import { EVIDENCE_ITEM_SCHEMA_VERSION, type EvidenceItem, type OperationCandidate } from '../src/evidence/model.js';
 import { configuredOverridePolicy, projectPlanningContract } from '../src/reconciliation/planning.js';
 import { projectResolvedContract } from '../src/reconciliation/resolved.js';
+import { createDefaultProviderRegistry, htmlDocumentationSource } from '../src/sources/default-registry.js';
 
 const capturedAt = '2026-10-24T12:00:00.000Z';
 
@@ -76,4 +77,45 @@ test('leaves unmatched candidates unchanged and emits no source', () => {
   const applied = applyManualOverrideEvidence(original, { '/other': { service: 'Other' } }, capturedAt);
   assert.equal(applied.candidate, original);
   assert.equal(applied.result, undefined);
+});
+
+test('rescues an unrecognized page only from an exact URL override with endpoint identity', async () => {
+  const url = 'https://docs.example.test/custom-page';
+  const extraction = await createDefaultProviderRegistry().extract(htmlDocumentationSource({
+    url,
+    contentType: 'text/html',
+    html: '<main><h1>Custom integration notes</h1><p>No machine-readable endpoint is present.</p></main>',
+  }), capturedAt);
+  assert.equal(extraction.operationCandidates.length, 0);
+
+  const rescued = rescueOperationWithManualOverride(extraction, {
+    '/rescued': { endpoint: { method: 'POST', path: '/ignored' } },
+    [url]: {
+      service: 'Rescued items',
+      endpoint: { method: 'GET', path: '/rescued' },
+      parameters: [{ name: 'limit', location: 'query', type: 'integer', required: false }],
+    },
+  }, capturedAt);
+  assert.ok(rescued?.result);
+  assert.equal(rescued.candidate.id, 'operation:get:/rescued');
+  assert.equal(rescued.candidate.contract.documentationUrl, url);
+  assert.equal(rescued.result.operationCandidates.length, 1);
+  assert.equal(rescued.result.diagnostics[0].code, 'MANUAL_OVERRIDE_RESCUED_OPERATION');
+  assert.ok(rescued.result.evidence.some((item) => item.subject.property === 'method' && item.value === 'GET'));
+  assert.ok(rescued.result.evidence.some((item) => item.subject.property === 'path' && item.value === '/rescued'));
+
+  const ledger = new EvidenceLedger();
+  ledger.addProviderResult(extraction);
+  ledger.addProviderResult(rescued.result);
+  const snapshot = ledger.snapshot();
+  const groups = buildClaimGroups(snapshot.evidence);
+  const planning = projectPlanningContract(rescued.candidate, groups, [configuredOverridePolicy(snapshot.evidence)], snapshot.evidence);
+  assert.equal(planning.executable, true);
+
+  assert.equal(rescueOperationWithManualOverride(extraction, {
+    [url]: { service: 'Still missing identity' },
+  }, capturedAt), undefined);
+  assert.equal(rescueOperationWithManualOverride(extraction, {
+    [url]: { endpoint: { method: 'INVALID', path: 'missing-leading-slash' } },
+  }, capturedAt), undefined);
 });

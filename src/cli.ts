@@ -17,7 +17,7 @@ import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
-import { applyManualOverrideEvidence } from './evidence/manual-overrides.js';
+import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
@@ -169,7 +169,12 @@ async function main(): Promise<void> {
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
   const extractedCandidates = extractionResults.flatMap((result) => result.operationCandidates);
-  const overrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
+  const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
+  const rescuedOverrideApplications = extractionResults.flatMap((result) => {
+    const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
+    return rescued ? [rescued] : [];
+  });
+  const overrideApplications = [...candidateOverrideApplications, ...rescuedOverrideApplications];
   for (const application of overrideApplications) {
     if (application.result) evidenceLedger.addProviderResult(application.result);
   }
@@ -185,6 +190,7 @@ async function main(): Promise<void> {
   let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
   const deduped = dedupeContracts(contracts);
   contracts = deduped.unique;
+  const rescuedDocumentationUrls = new Set(rescuedOverrideApplications.map((application) => application.matchedKey));
 
   await writeJson(path.join(config.outputDir, 'discovery.json'), {
     generatedAt: nowIso(),
@@ -226,7 +232,7 @@ async function main(): Promise<void> {
     },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
     duplicateEndpointPages: deduped.duplicates,
-    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0).length,
+    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator)).length,
   }, collectSecrets(config));
 
   const postman = await loadPostmanCollection(config.postmanCollection);

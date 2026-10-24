@@ -12,6 +12,7 @@ import type { ConfigValue, DocumentationContract, JsonValue } from '../types.js'
 import { normalizeDocumentedContractValues } from '../semantic.js';
 
 type MergeRecord = Record<string, ConfigValue>;
+const SUPPORTED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
 interface ContractFact {
   subject: EvidenceSubject;
@@ -102,17 +103,16 @@ function evidenceItem(source: SourceDescriptor, entry: ContractFact, matchedKey:
   };
 }
 
-export function applyManualOverrideEvidence(
+function buildApplication(
   candidate: OperationCandidate,
-  overrides: Record<string, unknown>,
+  matched: { key: string; value: MergeRecord },
   capturedAt: string,
+  original: DocumentationContract,
+  diagnosticCode: 'MANUAL_OVERRIDE_APPLIED' | 'MANUAL_OVERRIDE_RESCUED_OPERATION',
 ): AppliedManualOverride {
-  const matched = matchOverride(candidate.contract, overrides);
-  if (!matched) return { candidate };
-  const normalizedOriginal = normalizeDocumentedContractValues(candidate.contract);
-  const overridden = normalizeDocumentedContractValues(deepMerge(candidate.contract as MergeRecord, matched.value) as DocumentationContract);
+  const overridden = normalizeDocumentedContractValues(deepMerge(original as MergeRecord, matched.value) as DocumentationContract);
   if (!overridden.endpoint) return { candidate: { ...candidate, contract: overridden }, matchedKey: matched.key };
-  const originalFacts = facts(normalizedOriginal);
+  const originalFacts = facts(normalizeDocumentedContractValues(original));
   const changedFacts = [...facts(overridden).values()].filter((entry) => canonicalJson(originalFacts.get(entry.subject.id)?.value) !== canonicalJson(entry.value));
   const revision = sha256(canonicalJson(matched.value));
   const source: SourceDescriptor = {
@@ -126,26 +126,69 @@ export function applyManualOverrideEvidence(
   };
   const evidence = changedFacts.map((entry) => evidenceItem(source, entry, matched.key));
   const id = operationId(overridden.endpoint.method, overridden.endpoint.path);
+  const updatedCandidate: OperationCandidate = {
+    ...candidate,
+    id,
+    contract: overridden,
+    sourceEvidenceIds: [...new Set([...candidate.sourceEvidenceIds, ...evidence.map((item) => item.id)])].sort(),
+  };
   return {
     matchedKey: matched.key,
-    candidate: {
-      ...candidate,
-      id,
-      contract: overridden,
-      sourceEvidenceIds: [...new Set([...candidate.sourceEvidenceIds, ...evidence.map((item) => item.id)])].sort(),
-    },
+    candidate: updatedCandidate,
     result: {
       source,
-      operationCandidates: [],
+      operationCandidates: diagnosticCode === 'MANUAL_OVERRIDE_RESCUED_OPERATION' ? [updatedCandidate] : [],
       evidence,
       diagnostics: [{
-        code: 'MANUAL_OVERRIDE_APPLIED',
+        code: diagnosticCode,
         severity: 'info',
-        message: `Configured override ${matched.key} changed ${evidence.length} normalized contract facts.`,
+        message: diagnosticCode === 'MANUAL_OVERRIDE_RESCUED_OPERATION'
+          ? `Configured URL override ${matched.key} supplied endpoint identity and rescued the operation.`
+          : `Configured override ${matched.key} changed ${evidence.length} normalized contract facts.`,
         sourceId: source.id,
         operationId: id,
       }],
       completeness: evidence.length ? 'partial' : 'unavailable',
     },
   };
+}
+
+export function applyManualOverrideEvidence(
+  candidate: OperationCandidate,
+  overrides: Record<string, unknown>,
+  capturedAt: string,
+): AppliedManualOverride {
+  const matched = matchOverride(candidate.contract, overrides);
+  if (!matched) return { candidate };
+  return buildApplication(candidate, matched, capturedAt, candidate.contract, 'MANUAL_OVERRIDE_APPLIED');
+}
+
+export function rescueOperationWithManualOverride(
+  extraction: ExtractionResult,
+  overrides: Record<string, unknown>,
+  capturedAt: string,
+): AppliedManualOverride | undefined {
+  if (extraction.operationCandidates.length) return undefined;
+  const value = overrides[extraction.source.locator];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const manual = value as MergeRecord;
+  const endpoint = manual.endpoint;
+  if (!endpoint || typeof endpoint !== 'object' || Array.isArray(endpoint)) return undefined;
+  const method = String((endpoint as MergeRecord).method ?? '').trim();
+  const endpointPath = String((endpoint as MergeRecord).path ?? '').trim();
+  if (!SUPPORTED_METHODS.has(method.toUpperCase()) || !endpointPath.startsWith('/')) return undefined;
+  const base: DocumentationContract = {
+    documentationUrl: extraction.source.locator,
+    isEndpointPage: true,
+    endpoint: null,
+    parameters: [],
+    documentedResponseFields: [],
+  };
+  const candidate: OperationCandidate = {
+    id: operationId(method, endpointPath),
+    contract: base,
+    sourceEvidenceIds: [],
+    confidence: 'high',
+  };
+  return buildApplication(candidate, { key: extraction.source.locator, value: manual }, capturedAt, base, 'MANUAL_OVERRIDE_RESCUED_OPERATION');
 }
