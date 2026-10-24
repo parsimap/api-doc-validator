@@ -17,6 +17,8 @@ import {
   decisionsCatalogSchema,
   releaseReadinessSchema,
   evidenceIndexSchema,
+  endpointReportSchema,
+  executionEvidenceSchema,
 } from '../src/output/artifact-schemas.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
@@ -42,7 +44,16 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/decisions.schema.json',
     'schemas/release-readiness.schema.json',
     'schemas/evidence-index.schema.json',
+    'schemas/endpoint-report.schema.json',
+    'schemas/execution-evidence.schema.json',
   ]);
+});
+
+test('publishes endpoint report and execution evidence schemas', () => {
+  assert.equal((endpointReportSchema.properties as Record<string, { const?: number }>).schemaVersion.const, 6);
+  assert.equal((executionEvidenceSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.ok((endpointReportSchema.required as string[]).includes('generatedAt'));
+  assert.ok((executionEvidenceSchema.required as string[]).includes('response'));
 });
 
 test('publishes run-level schemas from their independent artifact versions', () => {

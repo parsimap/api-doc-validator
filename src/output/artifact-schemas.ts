@@ -17,6 +17,8 @@ export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.0.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
+export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
+export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -47,6 +49,8 @@ export const FINDINGS_CATALOG_SCHEMA_PATH = 'schemas/findings.schema.json' as co
 export const DECISIONS_CATALOG_SCHEMA_PATH = 'schemas/decisions.schema.json' as const;
 export const RELEASE_READINESS_SCHEMA_PATH = 'schemas/release-readiness.schema.json' as const;
 export const EVIDENCE_INDEX_SCHEMA_PATH = 'schemas/evidence-index.schema.json' as const;
+export const ENDPOINT_REPORT_SCHEMA_PATH = 'schemas/endpoint-report.schema.json' as const;
+export const EXECUTION_EVIDENCE_SCHEMA_PATH = 'schemas/execution-evidence.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -575,6 +579,59 @@ export const manifestSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+export const endpointReportSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: ENDPOINT_REPORT_SCHEMA_PATH,
+  title: 'EndpointValidationReport',
+  type: 'object',
+  required: ['schemaVersion', 'generatedAt', 'operation', 'openapiInputRef'],
+  properties: {
+    schemaVersion: { const: ENDPOINT_REPORT_SCHEMA_VERSION },
+    generatedAt: { type: 'string', format: 'date-time' },
+    service: { type: 'string' },
+    documentationUrl: { type: 'string' },
+    operation: { type: 'object', properties: { service: { type: 'string' }, method: { type: 'string' }, path: { type: 'string' } }, additionalProperties: false },
+    sourceCompleteness: { type: 'object', additionalProperties: { type: 'object' } },
+    applicationStatus: { type: 'object' },
+    openapiInputRef: { const: 'openapi-input.json' },
+    postman: { type: 'object' },
+    probeSummary: { type: 'object' },
+    executions: { type: 'array', items: { type: 'object' } },
+    findings: { type: 'array', items: { type: 'object' } },
+    sourceConflicts: { type: 'array', items: { type: 'object' } },
+    decisions: { type: 'array', items: { type: 'object' } },
+    responseObservations: { type: 'object' },
+    responseVariants: { type: 'object' },
+    evidenceIndex: { type: 'object', additionalProperties: artifactPath },
+  },
+  additionalProperties: false,
+};
+
+export const executionEvidenceSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: EXECUTION_EVIDENCE_SCHEMA_PATH,
+  title: 'ExecutionEvidenceArtifact',
+  type: 'object',
+  required: ['schemaVersion', 'response'],
+  properties: {
+    schemaVersion: { const: EXECUTION_EVIDENCE_SCHEMA_VERSION },
+    id: { type: 'string' },
+    rule: { type: 'string' },
+    source: { type: 'object' },
+    probe: { type: 'object' },
+    expectation: { type: 'object' },
+    expectedAcceptance: { type: 'string' },
+    request: { type: 'object' },
+    attempts: { type: 'array', items: { type: 'object' } },
+    response: { type: 'object' },
+    validation: { type: 'object' },
+    responseObservations: { type: 'object' },
+    structuralComparison: { type: 'object' },
+    semanticValidation: { type: 'object' },
+  },
+  additionalProperties: false,
+};
+
 export const foundationalArtifactSchemas = {
   sourceDescriptor: { path: SOURCE_DESCRIPTOR_SCHEMA_PATH, schema: sourceDescriptorSchema },
   evidenceItem: { path: EVIDENCE_ITEM_SCHEMA_PATH, schema: evidenceItemSchema },
@@ -593,6 +650,8 @@ export const foundationalArtifactSchemas = {
   decisions: { path: DECISIONS_CATALOG_SCHEMA_PATH, schema: decisionsCatalogSchema },
   releaseReadiness: { path: RELEASE_READINESS_SCHEMA_PATH, schema: releaseReadinessSchema },
   evidenceIndex: { path: EVIDENCE_INDEX_SCHEMA_PATH, schema: evidenceIndexSchema },
+  endpointReport: { path: ENDPOINT_REPORT_SCHEMA_PATH, schema: endpointReportSchema },
+  executionEvidence: { path: EXECUTION_EVIDENCE_SCHEMA_PATH, schema: executionEvidenceSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

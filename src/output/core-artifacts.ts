@@ -24,6 +24,8 @@ import {
   DECISIONS_CATALOG_SCHEMA_PATH,
   RELEASE_READINESS_SCHEMA_PATH,
   EVIDENCE_INDEX_SCHEMA_PATH,
+  ENDPOINT_REPORT_SCHEMA_PATH,
+  EXECUTION_EVIDENCE_SCHEMA_PATH,
   CLAIM_GROUPS_ARTIFACT_VERSION,
   SOURCE_CONFLICTS_ARTIFACT_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
@@ -59,6 +61,8 @@ export interface CoreArtifactReferences {
     decisions: typeof DECISIONS_CATALOG_SCHEMA_PATH;
     releaseReadiness: typeof RELEASE_READINESS_SCHEMA_PATH;
     evidenceIndex: typeof EVIDENCE_INDEX_SCHEMA_PATH;
+    endpointReport: typeof ENDPOINT_REPORT_SCHEMA_PATH;
+    executionEvidence: typeof EXECUTION_EVIDENCE_SCHEMA_PATH;
   };
   planningContracts: Array<{
     operationId: string;
@@ -201,6 +205,8 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
       decisions: DECISIONS_CATALOG_SCHEMA_PATH,
       releaseReadiness: RELEASE_READINESS_SCHEMA_PATH,
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_PATH,
+      endpointReport: ENDPOINT_REPORT_SCHEMA_PATH,
+      executionEvidence: EXECUTION_EVIDENCE_SCHEMA_PATH,
     },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),

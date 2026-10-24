@@ -2,6 +2,7 @@ import { isHttpSuccess, sha256, slugify, unique } from './util.js';
 import { normalizeDocumentedValue } from './semantic.js';
 import { responseSnapshot } from './response-diff.js';
 import { executionEvidenceArtifact } from './output/evidence-index.js';
+import { ENDPOINT_REPORT_SCHEMA_VERSION, EXECUTION_EVIDENCE_SCHEMA_VERSION } from './output/artifact-schemas.js';
 import type { ApplicationStatusPolicy, BuildOutputModelsInput, Decision, DocumentationContract, EvidenceComparison, Execution, ExecutionResponse, Finding, JsonValue, OptionalJsonValue, OutputModels, ParameterContract, PostmanRequestEvidence, ResponseField, ResponseShape, SemanticAssertion, SemanticValidation, ShapeField, StructuralComparison, UnknownRecord } from './types.js';
 
 interface CompactParameter {
@@ -519,7 +520,7 @@ export function buildOutputModels({ contract, postmanMatches, postmanAvailable, 
     evidenceIndex,
   });
   const report = compactObject({
-    schemaVersion: 6,
+    schemaVersion: ENDPOINT_REPORT_SCHEMA_VERSION,
     service: contract.service,
     documentationUrl: contract.documentationUrl,
     operation: openapiInput.operation,
@@ -558,6 +559,7 @@ function responseWithoutDuplicatePayload(response: ExecutionResponse): Execution
 
 export function buildEvidenceArtifact(execution: import('./types.js').Execution) {
   return compactObject({
+    schemaVersion: EXECUTION_EVIDENCE_SCHEMA_VERSION,
     id: execution.id,
     rule: execution.rule,
     source: execution.source,

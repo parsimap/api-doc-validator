@@ -133,6 +133,7 @@ test('writes compact AI input, combined evidence, concise report, and debug sour
   assert.ok(!JSON.stringify(report).includes('"items":[]'));
 
   const evidence = JSON.parse(await fs.readFile(path.join(dir, 'evidence', 'boolean-details-false.json'), 'utf8'));
+  assert.equal(evidence.schemaVersion, '1.0.0');
   assert.deepEqual(evidence.response.json, { items: [], status: 'OK' });
   assert.ok(!('bodyText' in evidence.response));
   assert.ok(!('attempts' in evidence));

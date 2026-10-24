@@ -119,6 +119,8 @@ const coreArtifacts: CoreArtifactReferences = {
     decisions: 'schemas/decisions.schema.json',
     releaseReadiness: 'schemas/release-readiness.schema.json',
     evidenceIndex: 'schemas/evidence-index.schema.json',
+    endpointReport: 'schemas/endpoint-report.schema.json',
+    executionEvidence: 'schemas/execution-evidence.schema.json',
   },
   planningContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }],
   resolvedContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }],
