@@ -4,6 +4,8 @@ import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import { buildEvidenceIndex, executionEvidenceArtifact } from './output/evidence-index.js';
+import { ENDPOINT_REPORT_SCHEMA_PATH, EVIDENCE_INDEX_SCHEMA_PATH, EXECUTION_EVIDENCE_SCHEMA_PATH } from './output/artifact-schemas.js';
+import { assertValidArtifact } from './output/artifact-validation.js';
 import { writeCompatibilityIndex } from './output/run-artifacts.js';
 import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
 
@@ -267,18 +269,25 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
     probeSummary: redactDeep(probeSummary, secrets),
   });
   const report = { generatedAt: nowIso(), ...models.report };
+  const evidenceIndex = buildEvidenceIndex(safeExecutions);
+  const executionArtifacts = safeExecutions.map((execution) => ({
+    path: executionEvidenceArtifact(String(execution.id ?? 'execution')),
+    value: buildEvidenceArtifact(execution),
+  }));
+  assertValidArtifact(ENDPOINT_REPORT_SCHEMA_PATH, report, `endpoints/${slug}/report.json`);
+  assertValidArtifact(EVIDENCE_INDEX_SCHEMA_PATH, evidenceIndex, `endpoints/${slug}/evidence/index.json`);
+  for (const artifact of executionArtifacts) assertValidArtifact(EXECUTION_EVIDENCE_SCHEMA_PATH, artifact.value, `endpoints/${slug}/${artifact.path}`);
 
   await writeCompactJson(path.join(dir, 'openapi-input.json'), models.openapiInput, secrets);
   await writeJson(path.join(dir, 'report.json'), report, secrets);
-  await writeJson(path.join(dir, 'evidence', 'index.json'), buildEvidenceIndex(safeExecutions), secrets);
+  await writeJson(path.join(dir, 'evidence', 'index.json'), evidenceIndex, secrets);
   await writeJson(path.join(dir, 'debug', 'source.json'), debugSource(safeContract), secrets);
   await writeText(path.join(dir, 'review.md'), reviewMarkdown(models.openapiInput as ReviewOpenApiInput, report as ReviewReport), secrets);
 
-  for (const execution of safeExecutions) {
-    const evidenceArtifact = executionEvidenceArtifact(String(execution.id ?? 'execution'));
+  for (const artifact of executionArtifacts) {
     await writeJson(
-      path.join(dir, ...evidenceArtifact.split('/')),
-      buildEvidenceArtifact(execution),
+      path.join(dir, ...artifact.path.split('/')),
+      artifact.value,
       secrets,
     );
   }

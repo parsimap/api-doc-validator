@@ -1,4 +1,5 @@
 import { readJson, normalizeWhitespace, unique } from './util.js';
+import { canonicalJson, sha256 } from './evidence/identity.js';
 import type { Endpoint, JsonValue, ParameterContract, PostmanCollectionEvidence, PostmanRequestEvidence } from './types.js';
 
 interface PostmanDescription { content?: string }
@@ -173,7 +174,11 @@ export async function loadPostmanCollection(file?: string | null): Promise<Postm
       evidence: { class: 'postman', source: item.name },
     };
   });
-  return { name: collection.info?.name ?? 'Postman collection', requests };
+  return {
+    name: collection.info?.name ?? 'Postman collection',
+    requests,
+    source: { locator: file, revision: { kind: 'sha256', value: sha256(canonicalJson(collection)) } },
+  };
 }
 
 function comparableSegments(path: string): string[] {

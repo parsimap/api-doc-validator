@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { loadDocumentation } from './crawl.js';
-import { createDefaultProviderRegistry, htmlDocumentationSource } from './sources/default-registry.js';
+import { createDefaultProviderRegistry, htmlDocumentationSource, postmanCollectionSource } from './sources/default-registry.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
 import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
@@ -24,6 +24,7 @@ import { configuredOverridePolicy, projectPlanningContract } from './reconciliat
 import { projectResolvedContract } from './reconciliation/resolved.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
+import { assertOutputPackageIntegrity } from './output/package-integrity.js';
 import type { DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
@@ -178,13 +179,19 @@ async function main(): Promise<void> {
   for (const application of overrideApplications) {
     if (application.result) evidenceLedger.addProviderResult(application.result);
   }
-  let ledgerSnapshot = evidenceLedger.snapshot();
-  let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
-  let sourceConflicts = findSourceConflicts(claimGroups);
   const operationCandidates = overrideApplications.map((application) => ({
     ...application.candidate,
     contract: normalizeDocumentedContractValues(application.candidate.contract),
   }));
+  const postman = await loadPostmanCollection(config.postmanCollection);
+  if (postman) {
+    console.log(`[postman] loaded ${postman.requests.length} requests from ${postman.name}`);
+    const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
+    evidenceLedger.addProviderResult(await providerRegistry.extract(postmanCollectionSource(postman, operationTargets), extractionCapturedAt));
+  }
+  let ledgerSnapshot = evidenceLedger.snapshot();
+  let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
+  let sourceConflicts = findSourceConflicts(claimGroups);
   const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [configuredOverridePolicy(ledgerSnapshot.evidence)], ledgerSnapshot.evidence));
   let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
   let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
@@ -234,9 +241,6 @@ async function main(): Promise<void> {
     duplicateEndpointPages: deduped.duplicates,
     nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator)).length,
   }, collectSecrets(config));
-
-  const postman = await loadPostmanCollection(config.postmanCollection);
-  if (postman) console.log(`[postman] loaded ${postman.requests.length} requests from ${postman.name}`);
 
   const executor = createHttpExecutor(config);
   const entries = [];
@@ -314,6 +318,7 @@ async function main(): Promise<void> {
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
   });
+  await assertOutputPackageIntegrity(config.outputDir);
   console.log(`[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`);
 }
 

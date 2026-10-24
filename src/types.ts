@@ -347,6 +347,10 @@ export interface PostmanRequestEvidence {
 export interface PostmanCollectionEvidence {
   name?: string;
   requests: PostmanRequestEvidence[];
+  source?: {
+    locator: string;
+    revision: { kind: 'sha256'; value: string };
+  };
 }
 
 export interface Decision extends UnknownRecord {

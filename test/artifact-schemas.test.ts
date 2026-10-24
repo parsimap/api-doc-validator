@@ -20,6 +20,7 @@ import {
   endpointReportSchema,
   executionEvidenceSchema,
 } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
   assert.equal((sourceDescriptorSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
@@ -83,4 +84,10 @@ test('keeps extensible source kinds and namespaced evidence metadata in the publ
   const evidenceProperties = evidenceItemSchema.properties as Record<string, Record<string, unknown>>;
   assert.deepEqual(evidenceProperties.metadata.propertyNames, { pattern: '^[^:]+:.+$' });
   assert.ok(Array.isArray(evidenceItemSchema.allOf));
+});
+
+test('executes published schemas against representative valid and invalid artifacts', () => {
+  assert.deepEqual(validateArtifact('schemas/inventory.schema.json', { schemaVersion: '1.0.0', operations: [] }), []);
+  assert.ok(validateArtifact('schemas/inventory.schema.json', { schemaVersion: 'wrong', operations: [] }).some((issue) => issue.includes('schemaVersion')));
+  assert.ok(validateArtifact('schemas/manifest.schema.json', { schemaVersion: '1.0.0' }).length > 0);
 });
