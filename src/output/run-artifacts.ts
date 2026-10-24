@@ -9,7 +9,12 @@ import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
 import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
 import { applyReleaseReadiness, buildReleaseReadiness, RELEASE_READINESS_SCHEMA_VERSION, type ReleaseReadinessArtifact } from './release-readiness.js';
 import { buildRunReview } from './run-review.js';
-import { INVENTORY_SCHEMA_VERSION, MANIFEST_SCHEMA_VERSION } from './artifact-schemas.js';
+import {
+  ENDPOINT_REPORT_SCHEMA_VERSION,
+  EXECUTION_EVIDENCE_SCHEMA_VERSION,
+  INVENTORY_SCHEMA_VERSION,
+  MANIFEST_SCHEMA_VERSION,
+} from './artifact-schemas.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson, writeText } from '../util.js';
@@ -217,6 +222,8 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       planningContract: PLANNING_CONTRACT_SCHEMA_VERSION,
       resolvedContract: RESOLVED_CONTRACT_SCHEMA_VERSION,
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
+      endpointReport: ENDPOINT_REPORT_SCHEMA_VERSION,
+      executionEvidence: EXECUTION_EVIDENCE_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,

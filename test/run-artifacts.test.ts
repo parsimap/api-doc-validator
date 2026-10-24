@@ -183,6 +183,8 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
   assert.equal(manifest.artifacts.inventory, 'inventory.json');
   assert.equal(manifest.schemaVersions.evidenceIndex, '1.0.0');
+  assert.equal(manifest.schemaVersions.endpointReport, 6);
+  assert.equal(manifest.schemaVersions.executionEvidence, '1.0.0');
   assert.equal(manifest.schemaVersions.findings, '1.0.0');
   assert.equal(manifest.schemaVersions.decisions, '1.0.0');
   assert.equal(manifest.schemaVersions.releaseReadiness, '1.0.0');
@@ -190,6 +192,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(manifest.artifacts.decisions, 'decisions.json');
   assert.equal(manifest.artifacts.releaseReadiness, 'release-readiness.json');
   assert.equal(manifest.artifacts.runReview, 'run-review.md');
+  assert.deepEqual(manifest.artifacts.schemas, coreArtifacts.schemas);
   assert.equal(manifest.statistics.findings, 1);
   assert.equal(manifest.statistics.pendingDecisions, 1);
   assert.deepEqual(manifest.artifacts.resolvedContracts, coreArtifacts.resolvedContracts);
