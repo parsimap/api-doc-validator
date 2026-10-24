@@ -8,8 +8,16 @@ import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import type { ValidatorConfig } from '../types.js';
 import { writeJson } from '../util.js';
 import { endpointArtifactSlug } from './paths.js';
+import {
+  EVIDENCE_ITEM_SCHEMA_PATH,
+  EVIDENCE_LEDGER_SCHEMA_PATH,
+  SOURCE_DESCRIPTOR_SCHEMA_PATH,
+  SOURCE_REGISTRY_ARTIFACT_VERSION,
+  SOURCE_REGISTRY_SCHEMA_PATH,
+  writeFoundationalArtifactSchemas,
+} from './artifact-schemas.js';
 
-export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
+export { SOURCE_REGISTRY_ARTIFACT_VERSION } from './artifact-schemas.js';
 export const EVIDENCE_LEDGER_ARTIFACT_VERSION = '1.0.0' as const;
 export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
 export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
@@ -19,6 +27,12 @@ export interface CoreArtifactReferences {
   evidenceLedger: 'evidence-ledger.json';
   claimGroups: 'claim-groups.json';
   sourceConflicts: 'source-conflicts.json';
+  schemas: {
+    sourceDescriptor: typeof SOURCE_DESCRIPTOR_SCHEMA_PATH;
+    evidenceItem: typeof EVIDENCE_ITEM_SCHEMA_PATH;
+    sourceRegistry: typeof SOURCE_REGISTRY_SCHEMA_PATH;
+    evidenceLedger: typeof EVIDENCE_LEDGER_SCHEMA_PATH;
+  };
   planningContracts: Array<{
     operationId: string;
     artifact: string;
@@ -142,10 +156,17 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
     evidenceLedger: 'evidence-ledger.json',
     claimGroups: 'claim-groups.json',
     sourceConflicts: 'source-conflicts.json',
+    schemas: {
+      sourceDescriptor: SOURCE_DESCRIPTOR_SCHEMA_PATH,
+      evidenceItem: EVIDENCE_ITEM_SCHEMA_PATH,
+      sourceRegistry: SOURCE_REGISTRY_SCHEMA_PATH,
+      evidenceLedger: EVIDENCE_LEDGER_SCHEMA_PATH,
+    },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
   };
   await Promise.all([
+    writeFoundationalArtifactSchemas(input.config.outputDir, secrets),
     writeJson(path.join(input.config.outputDir, references.sources), { schemaVersion: SOURCE_REGISTRY_ARTIFACT_VERSION, sources: input.ledger.sources }, secrets),
     writeJson(path.join(input.config.outputDir, references.evidenceLedger), { schemaVersion: EVIDENCE_LEDGER_ARTIFACT_VERSION, evidence: input.ledger.evidence }, secrets),
     writeJson(path.join(input.config.outputDir, references.claimGroups), { schemaVersion: CLAIM_GROUPS_ARTIFACT_VERSION, claimGroups: input.claimGroups }, secrets),

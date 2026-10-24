@@ -242,6 +242,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       evidenceLedger: input.coreArtifacts.evidenceLedger,
       claimGroups: input.coreArtifacts.claimGroups,
       sourceConflicts: input.coreArtifacts.sourceConflicts,
+      schemas: input.coreArtifacts.schemas,
       findings: 'findings.json',
       decisions: 'decisions.json',
       releaseReadiness: 'release-readiness.json',

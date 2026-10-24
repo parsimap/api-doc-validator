@@ -43,6 +43,7 @@ test('writes versioned core artifacts through the shared redaction boundary', as
 
   assert.deepEqual(references.planningContracts, [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }]);
   assert.deepEqual(references.resolvedContracts, [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }]);
+  assert.equal(references.schemas.sourceRegistry, 'schemas/source-registry.schema.json');
   for (const file of ['sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json']) {
     const contents = await fs.readFile(path.join(outputDir, ...file.split('/')), 'utf8');
     assert.ok(!contents.includes('runtime-secret'));
@@ -59,6 +60,11 @@ test('writes versioned core artifacts through the shared redaction boundary', as
   const ledgerArtifact = JSON.parse(await fs.readFile(path.join(outputDir, 'evidence-ledger.json'), 'utf8'));
   assert.ok(ledgerArtifact.evidence.length > 0);
   assert.ok(!('sources' in ledgerArtifact));
+  for (const schemaPath of Object.values(references.schemas)) {
+    const schema = JSON.parse(await fs.readFile(path.join(outputDir, ...schemaPath.split('/')), 'utf8'));
+    assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+    assert.equal(schema.$id, schemaPath);
+  }
 });
 
 test('preserves competing planning candidates instead of overwriting by source order', async (t) => {

@@ -101,6 +101,12 @@ const coreArtifacts: CoreArtifactReferences = {
   evidenceLedger: 'evidence-ledger.json',
   claimGroups: 'claim-groups.json',
   sourceConflicts: 'source-conflicts.json',
+  schemas: {
+    sourceDescriptor: 'schemas/source-descriptor.schema.json',
+    evidenceItem: 'schemas/evidence-item.schema.json',
+    sourceRegistry: 'schemas/source-registry.schema.json',
+    evidenceLedger: 'schemas/evidence-ledger.schema.json',
+  },
   planningContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }],
   resolvedContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }],
 };
