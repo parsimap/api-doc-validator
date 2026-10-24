@@ -149,9 +149,20 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
   assert.equal(manifest.artifacts.inventory, 'inventory.json');
   assert.equal(manifest.schemaVersions.evidenceIndex, '1.0.0');
+  assert.equal(manifest.schemaVersions.findings, '1.0.0');
+  assert.equal(manifest.schemaVersions.decisions, '1.0.0');
+  assert.equal(manifest.artifacts.findings, 'findings.json');
+  assert.equal(manifest.artifacts.decisions, 'decisions.json');
+  assert.equal(manifest.statistics.findings, 1);
+  assert.equal(manifest.statistics.pendingDecisions, 1);
   assert.deepEqual(manifest.artifacts.resolvedContracts, coreArtifacts.resolvedContracts);
   await fs.access(path.join(outputDir, 'inventory.json'));
   await fs.access(path.join(outputDir, 'index.json'));
+  const findings = JSON.parse(await fs.readFile(path.join(outputDir, 'findings.json'), 'utf8'));
+  const decisions = JSON.parse(await fs.readFile(path.join(outputDir, 'decisions.json'), 'utf8'));
+  assert.equal(findings.findings[0].operationId, 'operation:get:/items');
+  assert.equal(findings.findings[0].endpointReport, 'endpoints/get-items/report.json');
+  assert.equal(decisions.decisions[0].operationId, 'operation:get:/items');
 });
 
 test('writes structurally valid empty-run entry points with explicit warnings', async (t) => {
@@ -172,4 +183,6 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
   assert.deepEqual(result.index.endpoints, []);
   assert.equal(result.manifest.run.status, 'completed-with-warnings');
   assert.equal(result.manifest.execution.mode, 'dry-run');
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'findings.json'), 'utf8')).findings, []);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(outputDir, 'decisions.json'), 'utf8')).decisions, []);
 });

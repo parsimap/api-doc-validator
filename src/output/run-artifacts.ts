@@ -6,6 +6,7 @@ import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } fro
 import { RESOLVED_CONTRACT_SCHEMA_VERSION } from '../reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
+import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson } from '../util.js';
@@ -211,6 +212,8 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       planningContract: PLANNING_CONTRACT_SCHEMA_VERSION,
       resolvedContract: RESOLVED_CONTRACT_SCHEMA_VERSION,
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
+      findings: FINDINGS_CATALOG_SCHEMA_VERSION,
+      decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       compatibilityIndex: 6,
     },
     statistics: {
@@ -218,6 +221,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       evidenceItems: input.ledger.evidence.length,
       operations: inventory.operations.length,
       sourceConflicts: input.sourceConflicts.length,
+      findings: inventory.operations.reduce((total, operation) => total + operation.findingCount, 0),
+      decisions: input.entries.reduce((total, entry) => total + (entry.report.decisions?.length ?? 0), 0),
+      pendingDecisions: inventory.operations.reduce((total, operation) => total + operation.pendingDecisionCount, 0),
       crawl: input.crawl.stats,
     },
     warnings,
@@ -229,6 +235,8 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact) {
       evidenceLedger: input.coreArtifacts.evidenceLedger,
       claimGroups: input.coreArtifacts.claimGroups,
       sourceConflicts: input.coreArtifacts.sourceConflicts,
+      findings: 'findings.json',
+      decisions: 'decisions.json',
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
@@ -245,12 +253,15 @@ export async function writeCompatibilityIndex(config: ValidatorConfig, entries: 
 export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex }> {
   const inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
   const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
+  const catalogs = buildRunCatalogs(input.entries);
   const runManifest = manifest(input, inventory);
   const secrets = collectSecrets(input.config);
   await Promise.all([
     writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
     writeJson(path.join(input.config.outputDir, 'inventory.json'), inventory, secrets),
     writeJson(path.join(input.config.outputDir, 'index.json'), index, secrets),
+    writeJson(path.join(input.config.outputDir, 'findings.json'), catalogs.findings, secrets),
+    writeJson(path.join(input.config.outputDir, 'decisions.json'), catalogs.decisions, secrets),
   ]);
   return { manifest: runManifest, inventory, index };
 }
