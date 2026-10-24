@@ -95,3 +95,22 @@ test('reports multiple endpoint identities instead of silently hiding selection'
   assert.equal(diagnostic?.details?.candidateCount, 2);
   assert.equal(diagnostic?.operationId, 'operation:get:/items');
 });
+
+test('extracts explicit operation containers as independent candidates from one source', async () => {
+  const result = await createDefaultProviderRegistry().extract(htmlDocumentationSource({
+    url: 'https://docs.example.test/items',
+    contentType: 'text/html',
+    html: `<main><h1>Items API</h1>
+      <section data-method="GET" data-path="/items"><h2>List items</h2><h3>Response Structure</h3><ul><li><code>items</code><code>array</code></li></ul></section>
+      <section data-method="POST" data-path="/items"><h2>Create item</h2><h3>Required Parameters</h3><ul><li><code>name</code><code>string</code></li></ul></section>
+    </main>`,
+  }), '2026-10-24T10:00:00.000Z');
+
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/items', 'operation:post:/items']);
+  assert.equal(result.diagnostics.find((entry) => entry.code === 'MULTIPLE_ENDPOINT_BLOCKS')?.details?.operationCount, 2);
+  assert.equal(new Set(result.operationCandidates.flatMap((candidate) => candidate.sourceEvidenceIds)).size, result.evidence.length);
+  for (const candidate of result.operationCandidates) {
+    assert.ok(candidate.sourceEvidenceIds.length > 0);
+    assert.ok(candidate.sourceEvidenceIds.every((id) => result.evidence.some((item) => item.id === id && item.subject.operationId === candidate.id)));
+  }
+});

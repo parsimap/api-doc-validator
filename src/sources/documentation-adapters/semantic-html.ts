@@ -1,3 +1,4 @@
+import * as cheerio from 'cheerio';
 import { extractDocumentationPage } from '../../extract.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
@@ -10,7 +11,7 @@ import {
 } from '../../evidence/model.js';
 import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
-import type { JsonValue, ParameterContract, ResponseField } from '../../types.js';
+import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 
 function evidenceItem(
@@ -89,6 +90,26 @@ interface ExtractionSourceSummary {
   tables?: Array<{ heading?: string; normalizedHeaders?: string[] }>;
   codeBlocks?: Array<{ index?: number; heading?: string; text?: string }>;
   staticContentLikelyIncomplete?: boolean;
+}
+
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
+
+function escapeHtml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function explicitOperationPages(input: DocumentationPage): DocumentationPage[] {
+  const $ = cheerio.load(input.html);
+  const pages = $('[data-method][data-path]').toArray().flatMap((element) => {
+    const method = String($(element).attr('data-method') ?? '').toUpperCase();
+    const endpointPath = String($(element).attr('data-path') ?? '');
+    if (!HTTP_METHODS.has(method) || !endpointPath.startsWith('/') || /[<>]/.test(endpointPath)) return [];
+    return [{
+      ...input,
+      html: `<main><p><code>${escapeHtml(method)} ${escapeHtml(endpointPath)}</code> </p> ${$(element).html() ?? ''}</main>`,
+    }];
+  });
+  return pages.length > 1 ? pages : [];
 }
 
 function structuredDiagnostics(
@@ -185,39 +206,67 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       capturedAt: context.capturedAt,
       provider: context.provider,
     };
-    const contract = extractDocumentationPage(input);
+    const wholeContract = extractDocumentationPage(input);
+    const operationPages = explicitOperationPages(input);
+    const contracts = operationPages.length ? operationPages.map((page) => extractDocumentationPage(page)) : [wholeContract];
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];
 
-    if (!contract.endpoint) {
+    if (operationPages.length) {
       diagnostics.push({
-        code: 'NO_ENDPOINT_IDENTITY',
-        severity: 'warning',
-        message: 'No endpoint method and path could be identified in the static HTML.',
+        code: 'MULTIPLE_ENDPOINT_BLOCKS',
+        severity: 'info',
+        message: `${operationPages.length} explicit endpoint blocks were extracted independently.`,
         sourceId: source.id,
-        suggestion: 'Provide explicit endpoint evidence or use a documentation adapter for this format.',
+        details: { operationCount: operationPages.length },
       });
-    } else if (!contract.isEndpointPage) {
-      diagnostics.push({
-        code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',
-        severity: 'warning',
-        message: 'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
-        sourceId: source.id,
-      });
-    } else {
-      const operation = operationId(contract.endpoint.method, contract.endpoint.path);
-      evidence.push(
-        evidenceItem(source, semanticHtmlAdapter, subject('method', 'operation', operation, 'method'), contract.endpoint.method, String(contract.endpoint.evidence?.source ?? 'endpoint')),
-        evidenceItem(source, semanticHtmlAdapter, subject('path', 'operation', operation, 'path'), contract.endpoint.path, String(contract.endpoint.evidence?.source ?? 'endpoint')),
-      );
-      if (contract.service) evidence.push(evidenceItem(source, semanticHtmlAdapter, subject('service', 'operation', operation, 'service'), contract.service, 'title'));
-      for (const [index, parameter] of (contract.parameters ?? []).entries()) evidence.push(...parameterEvidence(source, semanticHtmlAdapter, operation, parameter, index));
-      for (const [index, field] of (contract.documentedResponseFields ?? []).entries()) evidence.push(...responseFieldEvidence(source, semanticHtmlAdapter, operation, field, index));
-      candidates.push({ id: operation, contract, sourceEvidenceIds: evidence.map((item) => item.id), confidence: 'high' });
     }
 
-    if (contract.source?.staticContentLikelyIncomplete) {
+    for (const contract of contracts) {
+      if (!contract.endpoint) {
+        diagnostics.push({
+          code: 'NO_ENDPOINT_IDENTITY',
+          severity: 'warning',
+          message: 'No endpoint method and path could be identified in the static HTML.',
+          sourceId: source.id,
+          suggestion: 'Provide explicit endpoint evidence or use a documentation adapter for this format.',
+        });
+      } else if (!contract.isEndpointPage) {
+        diagnostics.push({
+          code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',
+          severity: 'warning',
+          message: 'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
+          sourceId: source.id,
+          operationId: operationId(contract.endpoint.method, contract.endpoint.path),
+        });
+      } else {
+        const operation = operationId(contract.endpoint.method, contract.endpoint.path);
+        if (candidates.some((candidate) => candidate.id === operation)) {
+          diagnostics.push({
+            code: 'DUPLICATE_OPERATION_BLOCK',
+            severity: 'warning',
+            message: 'A later endpoint block resolved to an operation identity already emitted by this source.',
+            sourceId: source.id,
+            operationId: operation,
+            suggestion: 'Give each endpoint block a unique method and path.',
+          });
+          continue;
+        }
+        const evidenceStart = evidence.length;
+        evidence.push(
+          evidenceItem(source, semanticHtmlAdapter, subject('method', 'operation', operation, 'method'), contract.endpoint.method, String(contract.endpoint.evidence?.source ?? 'endpoint')),
+          evidenceItem(source, semanticHtmlAdapter, subject('path', 'operation', operation, 'path'), contract.endpoint.path, String(contract.endpoint.evidence?.source ?? 'endpoint')),
+        );
+        if (contract.service) evidence.push(evidenceItem(source, semanticHtmlAdapter, subject('service', 'operation', operation, 'service'), contract.service, 'title'));
+        for (const [index, parameter] of (contract.parameters ?? []).entries()) evidence.push(...parameterEvidence(source, semanticHtmlAdapter, operation, parameter, index));
+        for (const [index, field] of (contract.documentedResponseFields ?? []).entries()) evidence.push(...responseFieldEvidence(source, semanticHtmlAdapter, operation, field, index));
+        candidates.push({ id: operation, contract, sourceEvidenceIds: evidence.slice(evidenceStart).map((item) => item.id), confidence: 'high' });
+      }
+      diagnostics.push(...structuredDiagnostics(contract, source.id));
+    }
+
+    if (wholeContract.source?.staticContentLikelyIncomplete) {
       diagnostics.push({
         code: 'STATIC_HTML_LIKELY_INCOMPLETE',
         severity: 'warning',
@@ -226,14 +275,18 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         suggestion: 'Check whether the documentation is rendered client-side or whether another source is available.',
       });
     }
-    diagnostics.push(...structuredDiagnostics(contract, source.id));
+
+    const completenessStates = contracts.map(completeness);
+    const resultCompleteness: ExtractionResult['completeness'] = completenessStates.every((state) => state === 'complete')
+      ? 'complete'
+      : completenessStates.every((state) => state === 'unavailable') ? 'unavailable' : 'partial';
 
     const result: ExtractionResult = {
       source,
       operationCandidates: candidates,
       evidence,
       diagnostics,
-      completeness: completeness(contract),
+      completeness: resultCompleteness,
     };
     assertValidExtractionBoundary(result.source, result.evidence);
     return result;
