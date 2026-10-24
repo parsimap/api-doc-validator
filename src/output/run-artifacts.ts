@@ -12,9 +12,15 @@ import { buildRunReview } from './run-review.js';
 import {
   ENDPOINT_REPORT_SCHEMA_VERSION,
   EXECUTION_EVIDENCE_SCHEMA_VERSION,
+  MANIFEST_SCHEMA_PATH,
+  INVENTORY_SCHEMA_PATH,
+  FINDINGS_CATALOG_SCHEMA_PATH,
+  DECISIONS_CATALOG_SCHEMA_PATH,
+  RELEASE_READINESS_SCHEMA_PATH,
   INVENTORY_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
+import { assertValidArtifact } from './artifact-validation.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson, writeText } from '../util.js';
@@ -275,6 +281,11 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
   const catalogs = buildRunCatalogs(input.entries);
   const runReview = buildRunReview({ inventory, readiness, findings: catalogs.findings, decisions: catalogs.decisions, crawl: input.crawl });
   const runManifest = manifest(input, inventory, readiness);
+  assertValidArtifact(MANIFEST_SCHEMA_PATH, runManifest, 'manifest.json');
+  assertValidArtifact(INVENTORY_SCHEMA_PATH, inventory, 'inventory.json');
+  assertValidArtifact(FINDINGS_CATALOG_SCHEMA_PATH, catalogs.findings, 'findings.json');
+  assertValidArtifact(DECISIONS_CATALOG_SCHEMA_PATH, catalogs.decisions, 'decisions.json');
+  assertValidArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness, 'release-readiness.json');
   const secrets = collectSecrets(input.config);
   await Promise.all([
     writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),

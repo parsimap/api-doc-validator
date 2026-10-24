@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDefaultProviderRegistry, htmlDocumentationSource } from '../src/sources/default-registry.js';
+import { createDefaultProviderRegistry, htmlDocumentationSource, postmanCollectionSource } from '../src/sources/default-registry.js';
 import { DeterministicHandlerRegistry } from '../src/sources/registry.js';
 
 interface TestHandler {
@@ -113,4 +113,35 @@ test('extracts explicit operation containers as independent candidates from one 
     assert.ok(candidate.sourceEvidenceIds.length > 0);
     assert.ok(candidate.sourceEvidenceIds.every((id) => result.evidence.some((item) => item.id === id && item.subject.operationId === candidate.id)));
   }
+});
+
+test('normalizes Postman collections through the provider boundary without creating operations', async () => {
+  const result = await createDefaultProviderRegistry().extract(postmanCollectionSource({
+    name: 'Supporting examples',
+    source: { locator: 'fixtures/supporting.postman.json', revision: { kind: 'sha256', value: 'a'.repeat(64) } },
+    requests: [{
+      method: 'GET', path: '/items', rawUrl: 'https://api.example.test/items?limit=2&key=secret',
+      parameters: [
+        { name: 'limit', location: 'query', example: '2', allowedValues: ['1', '2'] },
+        { name: 'key', location: 'query', example: 'secret' },
+      ],
+    }],
+  }), '2026-10-24T10:00:00.000Z');
+
+  assert.equal(result.source.kind, 'collection/postman');
+  assert.equal(result.source.revision.value, 'a'.repeat(64));
+  assert.deepEqual(result.operationCandidates, []);
+  assert.ok(result.evidence.some((item) => item.subject.id === 'operation:get:/items#parameter:query:limit:enum'));
+  assert.ok(result.evidence.some((item) => item.subject.id === 'operation:get:/items#parameter:query:key:example' && item.value === '[REDACTED]'));
+  assert.ok(result.diagnostics.some((diagnostic) => diagnostic.code === 'POSTMAN_COLLECTION_NORMALIZED'));
+});
+
+test('aligns concrete Postman paths with discovered template operation identities', async () => {
+  const result = await createDefaultProviderRegistry().extract(postmanCollectionSource({
+    name: 'Concrete examples',
+    requests: [{ method: 'GET', path: '/assets/image/2/logo/dark', parameters: [{ name: 'kind', location: 'query', example: 'image' }] }],
+  }, [{ method: 'GET', path: '/assets/{kind}/{version}/{name}/{variant}' }]), '2026-10-24T10:00:00.000Z');
+
+  assert.ok(result.evidence.length > 0);
+  assert.ok(result.evidence.every((item) => item.subject.operationId === 'operation:get:/assets/{kind}/{version}/{name}/{variant}'));
 });

@@ -33,6 +33,7 @@ import {
   SOURCE_REGISTRY_SCHEMA_PATH,
   writeFoundationalArtifactSchemas,
 } from './artifact-schemas.js';
+import { assertValidArtifact } from './artifact-validation.js';
 
 export { SOURCE_REGISTRY_ARTIFACT_VERSION } from './artifact-schemas.js';
 export const EVIDENCE_LEDGER_ARTIFACT_VERSION = '1.0.0' as const;
@@ -211,12 +212,22 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
   };
+  const sourceRegistry = { schemaVersion: SOURCE_REGISTRY_ARTIFACT_VERSION, sources: input.ledger.sources };
+  const evidenceLedger = { schemaVersion: EVIDENCE_LEDGER_ARTIFACT_VERSION, evidence: input.ledger.evidence };
+  const claimGroups = { schemaVersion: CLAIM_GROUPS_ARTIFACT_VERSION, claimGroups: input.claimGroups };
+  const sourceConflicts = { schemaVersion: SOURCE_CONFLICTS_ARTIFACT_VERSION, sourceConflicts: input.sourceConflicts };
+  assertValidArtifact(SOURCE_REGISTRY_SCHEMA_PATH, sourceRegistry, references.sources);
+  assertValidArtifact(EVIDENCE_LEDGER_SCHEMA_PATH, evidenceLedger, references.evidenceLedger);
+  assertValidArtifact(CLAIM_GROUPS_SCHEMA_PATH, claimGroups, references.claimGroups);
+  assertValidArtifact(SOURCE_CONFLICTS_SCHEMA_PATH, sourceConflicts, references.sourceConflicts);
+  input.planningContracts.forEach((projection, index) => assertValidArtifact(PLANNING_CONTRACT_SCHEMA_PATH, projection, references.planningContracts[index].artifact));
+  (input.resolvedContracts ?? []).forEach((projection, index) => assertValidArtifact(RESOLVED_CONTRACT_SCHEMA_PATH, projection, references.resolvedContracts[index].artifact));
   await Promise.all([
     writeFoundationalArtifactSchemas(input.config.outputDir, secrets),
-    writeJson(path.join(input.config.outputDir, references.sources), { schemaVersion: SOURCE_REGISTRY_ARTIFACT_VERSION, sources: input.ledger.sources }, secrets),
-    writeJson(path.join(input.config.outputDir, references.evidenceLedger), { schemaVersion: EVIDENCE_LEDGER_ARTIFACT_VERSION, evidence: input.ledger.evidence }, secrets),
-    writeJson(path.join(input.config.outputDir, references.claimGroups), { schemaVersion: CLAIM_GROUPS_ARTIFACT_VERSION, claimGroups: input.claimGroups }, secrets),
-    writeJson(path.join(input.config.outputDir, references.sourceConflicts), { schemaVersion: SOURCE_CONFLICTS_ARTIFACT_VERSION, sourceConflicts: input.sourceConflicts }, secrets),
+    writeJson(path.join(input.config.outputDir, references.sources), sourceRegistry, secrets),
+    writeJson(path.join(input.config.outputDir, references.evidenceLedger), evidenceLedger, secrets),
+    writeJson(path.join(input.config.outputDir, references.claimGroups), claimGroups, secrets),
+    writeJson(path.join(input.config.outputDir, references.sourceConflicts), sourceConflicts, secrets),
     ...references.planningContracts.map((reference, index) => writeJson(
       path.join(input.config.outputDir, ...reference.artifact.split('/')),
       input.planningContracts[index],

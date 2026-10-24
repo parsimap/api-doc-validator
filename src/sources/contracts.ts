@@ -1,4 +1,4 @@
-import type { DocumentationPage } from '../types.js';
+import type { DocumentationPage, Endpoint, PostmanCollectionEvidence } from '../types.js';
 import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.js';
 
 export interface Confidence {
@@ -23,6 +23,8 @@ export type HandlerTier = 'registered' | 'built-in-format' | 'fallback';
 export interface SourceInput {
   kind: string;
   documentationPage?: DocumentationPage;
+  postmanCollection?: PostmanCollectionEvidence;
+  operationTargets?: Endpoint[];
   selectedProvider?: string;
   selectedAdapter?: string;
 }
