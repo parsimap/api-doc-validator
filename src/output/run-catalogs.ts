@@ -1,8 +1,8 @@
 import { operationId } from '../evidence/identity.js';
 import type { Decision, Finding, ReportEntry } from '../types.js';
+import { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
-export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
+export { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
 
 export interface RunFinding extends Finding {
   operationId: string;

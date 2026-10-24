@@ -11,6 +11,12 @@ export type JsonSchema = Readonly<Record<string, unknown>>;
 export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
 export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
 export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
+export const MANIFEST_SCHEMA_VERSION = '1.0.0' as const;
+export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
+export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
+export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
+export const RELEASE_READINESS_SCHEMA_VERSION = '1.0.0' as const;
+export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -35,6 +41,12 @@ export const SOURCE_CONFLICTS_SCHEMA_PATH = 'schemas/source-conflicts.schema.jso
 export const ENDPOINT_CONTRACT_SCHEMA_PATH = 'schemas/endpoint-contract.schema.json' as const;
 export const PLANNING_CONTRACT_SCHEMA_PATH = 'schemas/planning-contract.schema.json' as const;
 export const RESOLVED_CONTRACT_SCHEMA_PATH = 'schemas/resolved-contract.schema.json' as const;
+export const MANIFEST_SCHEMA_PATH = 'schemas/manifest.schema.json' as const;
+export const INVENTORY_SCHEMA_PATH = 'schemas/inventory.schema.json' as const;
+export const FINDINGS_CATALOG_SCHEMA_PATH = 'schemas/findings.schema.json' as const;
+export const DECISIONS_CATALOG_SCHEMA_PATH = 'schemas/decisions.schema.json' as const;
+export const RELEASE_READINESS_SCHEMA_PATH = 'schemas/release-readiness.schema.json' as const;
+export const EVIDENCE_INDEX_SCHEMA_PATH = 'schemas/evidence-index.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -362,6 +374,207 @@ function contractProjectionSchema(
 export const planningContractSchema = contractProjectionSchema(PLANNING_CONTRACT_SCHEMA_PATH, 'PlanningContractProjection', PLANNING_CONTRACT_SCHEMA_VERSION, 'planning');
 export const resolvedContractSchema = contractProjectionSchema(RESOLVED_CONTRACT_SCHEMA_PATH, 'ResolvedContractProjection', RESOLVED_CONTRACT_SCHEMA_VERSION, 'resolved');
 
+const artifactPath = { type: 'string', minLength: 1 } as const;
+const readinessOutcome = { enum: ['candidate-ready', 'review-required', 'blocked'] } as const;
+
+export const inventorySchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: INVENTORY_SCHEMA_PATH,
+  title: 'InventoryArtifact',
+  type: 'object',
+  required: ['schemaVersion', 'operations'],
+  properties: {
+    schemaVersion: { const: INVENTORY_SCHEMA_VERSION },
+    operations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['operationId', 'slug', 'contributingSourceIds', 'validationResult', 'responseExtractionCompleteness', 'findingCount', 'highSeverityFindingCount', 'pendingDecisionCount', 'readiness', 'artifacts'],
+        properties: {
+          operationId: nonEmptyString,
+          slug: nonEmptyString,
+          service: { type: 'string' },
+          documentationUrl: { type: 'string' },
+          method: { type: 'string' },
+          path: { type: 'string' },
+          contributingSourceIds: { type: 'array', uniqueItems: true, items: nonEmptyString },
+          validationResult: { enum: ['pass', 'fail', 'indeterminate', 'execution-error', 'not-run'] },
+          responseExtractionCompleteness: { type: 'string' },
+          findingCount: { type: 'integer', minimum: 0 },
+          highSeverityFindingCount: { type: 'integer', minimum: 0 },
+          pendingDecisionCount: { type: 'integer', minimum: 0 },
+          readiness: { enum: ['candidate-ready', 'review-required', 'blocked', 'not-evaluated'] },
+          artifacts: {
+            type: 'object',
+            required: ['evidenceIndex', 'openapiInput', 'report', 'review'],
+            properties: {
+              planningContract: artifactPath,
+              planningContractCandidates: { type: 'array', items: artifactPath },
+              resolvedContract: artifactPath,
+              resolvedContractCandidates: { type: 'array', items: artifactPath },
+              evidenceIndex: artifactPath,
+              openapiInput: artifactPath,
+              report: artifactPath,
+              review: artifactPath,
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
+const runFindingSchema = {
+  type: 'object',
+  required: ['id', 'category', 'evidence', 'operationId', 'endpointSlug', 'endpointReport'],
+  properties: {
+    id: nonEmptyString,
+    severity: { type: 'string' },
+    category: nonEmptyString,
+    summary: { type: 'string' },
+    evidenceClass: { type: 'string' },
+    evidence: { type: 'array', items: { type: 'string' } },
+    details: { type: 'object' },
+    operationId: nonEmptyString,
+    endpointSlug: nonEmptyString,
+    endpointReport: artifactPath,
+  },
+  additionalProperties: false,
+} as const;
+
+export const findingsCatalogSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: FINDINGS_CATALOG_SCHEMA_PATH,
+  title: 'FindingsCatalog',
+  type: 'object',
+  required: ['schemaVersion', 'findings'],
+  properties: { schemaVersion: { const: FINDINGS_CATALOG_SCHEMA_VERSION }, findings: { type: 'array', items: runFindingSchema } },
+  additionalProperties: false,
+};
+
+export const decisionsCatalogSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: DECISIONS_CATALOG_SCHEMA_PATH,
+  title: 'DecisionsCatalog',
+  type: 'object',
+  required: ['schemaVersion', 'decisions'],
+  properties: {
+    schemaVersion: { const: DECISIONS_CATALOG_SCHEMA_VERSION },
+    decisions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'operationId', 'endpointSlug', 'endpointReport'],
+        properties: {
+          id: nonEmptyString,
+          status: { type: 'string' },
+          question: { type: 'string' },
+          parameter: { type: 'string' },
+          resolution: { anyOf: [{ $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, { type: 'null' }] },
+          evidence: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' },
+          operationId: nonEmptyString,
+          endpointSlug: nonEmptyString,
+          endpointReport: artifactPath,
+        },
+        additionalProperties: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' },
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
+export const releaseReadinessSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: RELEASE_READINESS_SCHEMA_PATH,
+  title: 'ReleaseReadinessArtifact',
+  type: 'object',
+  required: ['schemaVersion', 'outcome', 'summary', 'operations'],
+  properties: {
+    schemaVersion: { const: RELEASE_READINESS_SCHEMA_VERSION },
+    outcome: readinessOutcome,
+    summary: { type: 'string' },
+    operations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['operationId', 'slug', 'outcome', 'gates'],
+        properties: {
+          operationId: nonEmptyString,
+          slug: nonEmptyString,
+          outcome: readinessOutcome,
+          gates: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'outcome', 'summary', 'references'],
+              properties: { id: nonEmptyString, outcome: { enum: ['pass', 'review-required', 'blocked'] }, summary: { type: 'string' }, references: { type: 'array', items: artifactPath } },
+              additionalProperties: false,
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
+export const evidenceIndexSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: EVIDENCE_INDEX_SCHEMA_PATH,
+  title: 'EvidenceIndexArtifact',
+  type: 'object',
+  required: ['schemaVersion', 'executions'],
+  properties: {
+    schemaVersion: { const: EVIDENCE_INDEX_SCHEMA_VERSION },
+    executions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['executionId', 'payloadKind', 'observations', 'artifact'],
+        properties: {
+          executionId: nonEmptyString,
+          probeFamily: { type: 'string' },
+          result: { type: 'string' },
+          httpStatus: { type: 'integer' },
+          acceptance: { type: 'string' },
+          latencyMs: { type: 'number', minimum: 0 },
+          payloadKind: { enum: ['json', 'binary', 'text', 'empty', 'unavailable'] },
+          observations: { type: 'object', required: ['structuralComparison', 'semanticAssertionResults'], properties: { structuralComparison: { type: 'boolean' }, semanticAssertionResults: { type: 'array', items: { type: 'string' } } }, additionalProperties: false },
+          artifact: artifactPath,
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
+export const manifestSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: MANIFEST_SCHEMA_PATH,
+  title: 'RunManifest',
+  type: 'object',
+  required: ['schemaVersion', 'tool', 'run', 'execution', 'configuration', 'providers', 'adapters', 'schemaVersions', 'statistics', 'warnings', 'artifacts'],
+  properties: {
+    schemaVersion: { const: MANIFEST_SCHEMA_VERSION },
+    tool: { type: 'object', required: ['name', 'version'], properties: { name: nonEmptyString, version: nonEmptyString }, additionalProperties: false },
+    run: { type: 'object', required: ['id', 'startedAt', 'completedAt', 'status'], properties: { id: nonEmptyString, startedAt: { type: 'string', format: 'date-time' }, completedAt: { type: 'string', format: 'date-time' }, status: { enum: ['completed', 'completed-with-warnings'] } }, additionalProperties: false },
+    execution: { type: 'object', required: ['mode', 'allowWriteMethods'], properties: { mode: { enum: ['dry-run', 'live'] }, allowWriteMethods: { type: 'boolean' } }, additionalProperties: false },
+    configuration: { type: 'object' },
+    providers: { type: 'array', items: { type: 'object', required: ['name', 'version'], properties: { name: nonEmptyString, version: nonEmptyString }, additionalProperties: false } },
+    adapters: { type: 'array', uniqueItems: true, items: nonEmptyString },
+    schemaVersions: { type: 'object', additionalProperties: { anyOf: [{ type: 'string' }, { type: 'integer' }] } },
+    statistics: { type: 'object' },
+    warnings: { type: 'array', items: { type: 'object', required: ['code', 'count'], properties: { code: nonEmptyString, count: { type: 'integer', minimum: 1 } }, additionalProperties: false } },
+    artifacts: { type: 'object', additionalProperties: true },
+  },
+  additionalProperties: false,
+};
+
 export const foundationalArtifactSchemas = {
   sourceDescriptor: { path: SOURCE_DESCRIPTOR_SCHEMA_PATH, schema: sourceDescriptorSchema },
   evidenceItem: { path: EVIDENCE_ITEM_SCHEMA_PATH, schema: evidenceItemSchema },
@@ -374,6 +587,12 @@ export const foundationalArtifactSchemas = {
   endpointContract: { path: ENDPOINT_CONTRACT_SCHEMA_PATH, schema: endpointContractSchema },
   planningContract: { path: PLANNING_CONTRACT_SCHEMA_PATH, schema: planningContractSchema },
   resolvedContract: { path: RESOLVED_CONTRACT_SCHEMA_PATH, schema: resolvedContractSchema },
+  manifest: { path: MANIFEST_SCHEMA_PATH, schema: manifestSchema },
+  inventory: { path: INVENTORY_SCHEMA_PATH, schema: inventorySchema },
+  findings: { path: FINDINGS_CATALOG_SCHEMA_PATH, schema: findingsCatalogSchema },
+  decisions: { path: DECISIONS_CATALOG_SCHEMA_PATH, schema: decisionsCatalogSchema },
+  releaseReadiness: { path: RELEASE_READINESS_SCHEMA_PATH, schema: releaseReadinessSchema },
+  evidenceIndex: { path: EVIDENCE_INDEX_SCHEMA_PATH, schema: evidenceIndexSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

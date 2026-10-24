@@ -11,6 +11,12 @@ import {
   endpointContractSchema,
   planningContractSchema,
   resolvedContractSchema,
+  manifestSchema,
+  inventorySchema,
+  findingsCatalogSchema,
+  decisionsCatalogSchema,
+  releaseReadinessSchema,
+  evidenceIndexSchema,
 } from '../src/output/artifact-schemas.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
@@ -30,7 +36,23 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/endpoint-contract.schema.json',
     'schemas/planning-contract.schema.json',
     'schemas/resolved-contract.schema.json',
+    'schemas/manifest.schema.json',
+    'schemas/inventory.schema.json',
+    'schemas/findings.schema.json',
+    'schemas/decisions.schema.json',
+    'schemas/release-readiness.schema.json',
+    'schemas/evidence-index.schema.json',
   ]);
+});
+
+test('publishes run-level schemas from their independent artifact versions', () => {
+  for (const schema of [manifestSchema, inventorySchema, findingsCatalogSchema, decisionsCatalogSchema, releaseReadinessSchema, evidenceIndexSchema]) {
+    assert.equal((schema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  }
+  const inventoryProperties = inventorySchema.properties as Record<string, Record<string, unknown>>;
+  assert.equal(inventoryProperties.operations.type, 'array');
+  const readinessProperties = releaseReadinessSchema.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(readinessProperties.outcome.enum, ['candidate-ready', 'review-required', 'blocked']);
 });
 
 test('publishes reconciliation and contract projections with independent versions', () => {

@@ -1,7 +1,8 @@
 import type { Execution, UnknownRecord } from '../types.js';
 import { slugify } from '../util.js';
+import { EVIDENCE_INDEX_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
+export { EVIDENCE_INDEX_SCHEMA_VERSION } from './artifact-schemas.js';
 
 export type EvidencePayloadKind = 'json' | 'binary' | 'text' | 'empty' | 'unavailable';
 

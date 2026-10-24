@@ -1,8 +1,9 @@
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import type { InventoryArtifact, InventoryEntry, InventoryReadiness } from './run-artifacts.js';
+import { RELEASE_READINESS_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export const RELEASE_READINESS_SCHEMA_VERSION = '1.0.0' as const;
+export { RELEASE_READINESS_SCHEMA_VERSION } from './artifact-schemas.js';
 
 export type ReadinessGateOutcome = 'pass' | 'review-required' | 'blocked';
 
