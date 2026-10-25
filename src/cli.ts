@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { ConfigurationError } from './configuration/model.js';
+import { runInspection } from './inspect.js';
 import { acquireDocumentation, combineCrawls, documentationSourceInput, registerConfiguredSources } from './acquisition.js';
 import { createDefaultProviderRegistry, postmanCollectionSource } from './sources/default-registry.js';
 import { configuredSourceReference } from './sources/configured.js';
@@ -154,6 +155,14 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(HELP);
+    return;
+  }
+
+  if (args.command === 'inspect') {
+    // Inspection is read-only: it reads documentation and local source files and never calls the API.
+    const config = await loadConfig(args.configPath, { ...args, dryRun: true });
+    const { text } = await runInspection(config, { reportPath: args.reportPath, fixturesDir: args.fixturesDir });
+    process.stdout.write(text);
     return;
   }
 

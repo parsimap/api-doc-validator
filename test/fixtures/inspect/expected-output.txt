@@ -1,0 +1,112 @@
+Inspection (read-only; 0 runtime API requests)
+
+Source ID: docs
+Input: ORIGIN/docs/no-identity
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: generic
+Extraction completeness: unavailable
+Endpoint identity: not detected
+Diagnostics:
+  - [warning] NO_ENDPOINT_IDENTITY: No endpoint method and path could be identified in the static HTML.
+Suggested actions:
+  - NO_ENDPOINT_IDENTITY: Declare endpoint method/path attributes (html.attributes), add an explicit contract file, or configure a URL-targeted manual override.
+
+Source ID: docs
+Input: ORIGIN/docs/unparsed
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: generic
+Extraction completeness: partial
+Operation: POST /v1/exports
+  Endpoint identity: detected
+  Request examples: 2 detected, 1 parsed
+  Parameters: 0 detected (unavailable)
+  Response schema: unavailable
+Diagnostics:
+  - [warning] REQUEST_EXAMPLE_UNPARSED: 1 request-like code block(s) could not be parsed as executable examples.
+  - [warning] UNSUPPORTED_PARAMETER_TABLE_HEADERS: 1 parameter-like table(s) did not expose a recognized name column.
+  - [warning] RESPONSE_HIERARCHY_UNAVAILABLE: A response-structure section was found, but no response field hierarchy could be reconstructed.
+Suggested actions:
+  - REQUEST_EXAMPLE_UNPARSED: Provide a complete cURL or METHOD URL example, restrict html.requestExampleSelector, or create an adapter for the request format.
+  - RESPONSE_HIERARCHY_UNAVAILABLE: Document explicit field paths or nested lists, configure response table aliases, or create an adapter.
+  - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
+  - UNSUPPORTED_PARAMETER_TABLE_HEADERS: Configure html.tableColumns aliases for the parameter table headers.
+
+Source ID: docs
+Input: ORIGIN/docs/ambiguous
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: generic
+Extraction completeness: partial
+Operation: GET /v1/reports
+  Endpoint identity: detected
+  Request examples: 2 detected, 2 parsed
+  Parameters: 1 detected (partial)
+  Response schema: unavailable
+Diagnostics:
+  - [warning] MULTIPLE_ENDPOINT_CANDIDATES: Multiple endpoint identities were detected; one candidate was selected deterministically.
+Suggested actions:
+  - MULTIPLE_ENDPOINT_CANDIDATES: Split the page with html.endpointSelector and method/path attributes, or add an explicit contract file.
+  - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
+
+Source ID: docs
+Input: ORIGIN/docs/client-rendered
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: generic
+Extraction completeness: unavailable
+Endpoint identity: not detected
+Diagnostics:
+  - [warning] NO_ENDPOINT_IDENTITY: No endpoint method and path could be identified in the static HTML.
+  - [warning] STATIC_HTML_LIKELY_INCOMPLETE: The static HTML contains very little readable content.
+Suggested actions:
+  - NO_ENDPOINT_IDENTITY: Declare endpoint method/path attributes (html.attributes), add an explicit contract file, or configure a URL-targeted manual override.
+  - STATIC_HTML_LIKELY_INCOMPLETE: The page may be rendered client-side; check the static HTML or register another source such as an explicit contract.
+
+Source ID: docs
+Input: ORIGIN/docs/secret-link
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: generic
+Extraction completeness: partial
+Operation: GET /v1/status
+  Endpoint identity: detected
+  Request examples: 1 detected, 1 parsed
+  Parameters: 1 detected (partial)
+  Response schema: unavailable
+Suggested actions:
+  - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
+
+Source ID: docs
+Input: ORIGIN/docs/widgets
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: docusaurus (generator meta tag mentions "docusaurus")
+Extraction completeness: partial
+Operation: GET /v1/widgets
+  Endpoint identity: detected
+  Request examples: 2 detected, 1 parsed
+  Parameters: 4 detected (complete)
+  Response schema: unavailable
+Diagnostics:
+  - [warning] REQUEST_EXAMPLE_UNPARSED: 1 request-like code block(s) could not be parsed as executable examples.
+Suggested actions:
+  - PROFILE_AVAILABLE: Set "profile": "docusaurus" on source docs (generator meta tag mentions "docusaurus").
+  - REQUEST_EXAMPLE_UNPARSED: Provide a complete cURL or METHOD URL example, restrict html.requestExampleSelector, or create an adapter for the request format.
+  - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
+
+Fetch failed: ORIGIN/docs/missing (source docs, status 404)
+Summary: 4 operations from 4 of 6 inputs; 1 fetch failures.

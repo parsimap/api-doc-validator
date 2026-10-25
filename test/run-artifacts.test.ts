@@ -126,6 +126,7 @@ const coreArtifacts: CoreArtifactReferences = {
     probePlan: 'schemas/probe-plan.schema.json',
     extractionCoverage: 'schemas/extraction-coverage.schema.json',
     sourceMap: 'schemas/source-map.schema.json',
+    inspectionReport: 'schemas/inspection-report.schema.json',
   },
   planningContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }],
   resolvedContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }],

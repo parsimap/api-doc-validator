@@ -123,20 +123,31 @@ function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSe
   return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
 }
 
+function unparsedRequestCodeBlocks(contract: ReturnType<typeof extractPreparedDocumentationPage>): NonNullable<ExtractionSourceSummary['codeBlocks']> {
+  const source = (contract.source ?? {}) as ExtractionSourceSummary;
+  const parsedRequestBlocks = new Set((contract.sampleRequests ?? [])
+    .map((request) => String(request.evidence?.source ?? ''))
+    .filter((reference) => reference.startsWith('code:')));
+  return (source.codeBlocks ?? []).filter((block) => {
+    const reference = `code:${block.index}`;
+    const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
+    return looksLikeRequest && !parsedRequestBlocks.has(reference);
+  });
+}
+
+/** Counts request examples found on a page versus those parsed into executable requests. */
+export function requestExampleSummary(contract: ReturnType<typeof extractPreparedDocumentationPage>): { detected: number; parsed: number } {
+  const parsed = contract.sampleRequests?.length ?? 0;
+  return { detected: parsed + unparsedRequestCodeBlocks(contract).length, parsed };
+}
+
 function structuredDiagnostics(
   contract: ReturnType<typeof extractPreparedDocumentationPage>,
   sourceId: string,
 ): ExtractionDiagnostic[] {
   const diagnostics: ExtractionDiagnostic[] = [];
   const source = (contract.source ?? {}) as ExtractionSourceSummary;
-  const parsedRequestBlocks = new Set((contract.sampleRequests ?? [])
-    .map((request) => String(request.evidence?.source ?? ''))
-    .filter((reference) => reference.startsWith('code:')));
-  const unparsedRequestBlocks = (source.codeBlocks ?? []).filter((block) => {
-    const reference = `code:${block.index}`;
-    const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
-    return looksLikeRequest && !parsedRequestBlocks.has(reference);
-  });
+  const unparsedRequestBlocks = unparsedRequestCodeBlocks(contract);
   if (unparsedRequestBlocks.length) {
     diagnostics.push({
       code: 'REQUEST_EXAMPLE_UNPARSED',

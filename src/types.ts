@@ -175,6 +175,9 @@ export interface CliArgs {
   dryRun?: boolean;
   help?: boolean;
   sourceIds?: string[];
+  command?: 'validate' | 'inspect';
+  reportPath?: string;
+  fixturesDir?: string;
 }
 
 export interface RequestInput {

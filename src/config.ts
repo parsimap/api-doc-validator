@@ -184,7 +184,12 @@ export function parseArgs(argv: string[]): CliArgs {
     return argv[i + 1];
   };
 
-  for (let i = 0; i < argv.length; i++) {
+  let start = 0;
+  if (argv[0] === 'inspect' || argv[0] === 'validate') {
+    out.command = argv[0];
+    start = 1;
+  }
+  for (let i = start; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
       case '--config': out.configPath = take(i++); break;
@@ -197,11 +202,14 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--page': (out.pages ??= []).push(take(i++)); break;
       case '--all': out.allSite = true; out.pages = []; break;
       case '--source': (out.sourceIds ??= []).push(take(i++)); break;
+      case '--report': out.reportPath = take(i++); break;
+      case '--save-fixtures': out.fixturesDir = take(i++); break;
       case '--dry-run': out.dryRun = true; break;
       case '--help': out.help = true; break;
       default: throw new Error(`Unknown argument: ${arg}`);
     }
   }
+  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw new Error('--report and --save-fixtures are only available with the inspect command');
   return out;
 }
 
@@ -211,6 +219,11 @@ API Documentation Validator
 Usage:
   npm start -- --config validator.config.json
   npm start -- --docs https://docs.example.test/ --api https://api.example.test/
+  npm start -- inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
+
+Commands:
+  validate (default)    Extract, plan, execute, and write the validation package
+  inspect               Read-only: explain what extraction recognized; never calls the API
 
 Options:
   --config <file>       JSON config file
@@ -224,5 +237,7 @@ Options:
   --all                  Force whole-site crawl even if config contains pages
   --source <id>          Use only this configured source; repeatable
   --dry-run             Crawl/extract only; do not call API endpoints
+  --report <file>       inspect: write the machine-readable inspection report
+  --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
   --help                Show this help
 `;

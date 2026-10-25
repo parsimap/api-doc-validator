@@ -30,6 +30,7 @@ import {
   PROBE_PLAN_SCHEMA_PATH,
   EXTRACTION_COVERAGE_SCHEMA_PATH,
   SOURCE_MAP_SCHEMA_PATH,
+  INSPECTION_REPORT_SCHEMA_PATH,
   CLAIM_GROUPS_ARTIFACT_VERSION,
   SOURCE_CONFLICTS_ARTIFACT_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
@@ -72,6 +73,7 @@ export interface CoreArtifactReferences {
     probePlan: typeof PROBE_PLAN_SCHEMA_PATH;
     extractionCoverage: typeof EXTRACTION_COVERAGE_SCHEMA_PATH;
     sourceMap: typeof SOURCE_MAP_SCHEMA_PATH;
+    inspectionReport: typeof INSPECTION_REPORT_SCHEMA_PATH;
   };
   planningContracts: Array<{
     operationId: string;
@@ -220,6 +222,7 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
       probePlan: PROBE_PLAN_SCHEMA_PATH,
       extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_PATH,
       sourceMap: SOURCE_MAP_SCHEMA_PATH,
+      inspectionReport: INSPECTION_REPORT_SCHEMA_PATH,
     },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
