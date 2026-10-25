@@ -1,10 +1,10 @@
 import { operationId } from '../evidence/identity.js';
-import type { Decision, Finding, ReportEntry } from '../types.js';
+import type { CompactFinding, Decision, ReportEntry } from '../types.js';
 import { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
 
 export { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export interface RunFinding extends Finding {
+export interface RunFinding extends CompactFinding {
   operationId: string;
   endpointSlug: string;
   endpointReport: string;

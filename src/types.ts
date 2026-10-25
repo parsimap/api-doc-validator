@@ -295,6 +295,14 @@ export interface Finding {
   details?: UnknownRecord;
 }
 
+export interface CompactFinding extends Finding {
+  parameter?: string;
+  probeValue?: JsonValue;
+  requestAccepted?: boolean;
+  behaviorRelativeToBaseline?: string;
+  interpretation?: string;
+}
+
 export interface EvidenceComparison {
   findings: Finding[];
   unknowns: Array<string | Decision>;
@@ -413,7 +421,7 @@ export interface ReportModel extends UnknownRecord {
   operation?: { method?: string; path?: string };
   sourceCompleteness?: DocumentationContract['sourceCompleteness'];
   executions?: Array<UnknownRecord & { structuralChanges?: { removedSubtrees?: string[] } }>;
-  findings?: Finding[];
+  findings?: CompactFinding[];
   decisions?: Decision[];
 }
 

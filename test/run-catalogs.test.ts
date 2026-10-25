@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRunCatalogs } from '../src/output/run-catalogs.js';
+import { FINDINGS_CATALOG_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
 import type { ReportEntry } from '../src/types.js';
 
 function reportEntry(slug: string, endpointPath: string): ReportEntry {
@@ -34,4 +36,23 @@ test('writes structurally valid empty catalogs', () => {
     findings: { schemaVersion: '1.0.0', findings: [] },
     decisions: { schemaVersion: '1.0.0', decisions: [] },
   });
+});
+
+test('validates catalogs projected from compact probe findings', () => {
+  const entry = reportEntry('get-items', '/items');
+  entry.report.findings = [{
+    id: 'enum-limit-7',
+    severity: 'medium',
+    category: 'enum-validation',
+    parameter: 'limit',
+    probeValue: 7,
+    requestAccepted: true,
+    behaviorRelativeToBaseline: 'same-as-baseline',
+    summary: 'Undocumented value was accepted.',
+    interpretation: 'unknown',
+    evidence: ['invalid-enum-limit-7'],
+  }];
+  const catalogs = buildRunCatalogs([entry]);
+
+  assert.deepEqual(validateArtifact(FINDINGS_CATALOG_SCHEMA_PATH, catalogs.findings), []);
 });
