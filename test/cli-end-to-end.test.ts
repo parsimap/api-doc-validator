@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { validateOutputPackageReferences } from '../src/output/package-integrity.js';
+import { FINDINGS_CATALOG_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
+
+const execFileAsync = promisify(execFile);
+const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+const secret = 'fixture-secret-7f3a91';
+
+function documentationPages(origin: string): Record<string, string> {
+  return {
+    '/docs/': '<html><body><a href="/docs/item">Item</a><a href="/docs/multi">Multi</a><a href="/docs/rescue">Rescue</a><a href="/docs/about">About</a></body></html>',
+    '/docs/item': `<html><body><main><h1>Item</h1><pre>GET ${origin}/api/item?details=true&amp;limit=1</pre>
+      <table><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th></tr>
+      <tr><td>details</td><td>boolean</td><td>false</td><td><code>true</code>, <code>false</code></td></tr>
+      <tr><td>limit</td><td>integer</td><td>0</td><td><code>0</code>, <code>1</code>, <code>2</code>, <code>3</code></td></tr></table>
+      <h2>Response</h2><ul><li><code>id</code><code>integer</code></li><li><code>name</code><code>string</code></li></ul></main></body></html>`,
+    '/docs/multi': `<html><body><main><h1>Multi</h1>
+      <section data-method="GET" data-path="/api/a"><h2>A</h2><pre>GET ${origin}/api/a?x=1</pre><table><tr><th>Parameter</th><th>Type</th></tr><tr><td>x</td><td>integer</td></tr></table></section>
+      <section data-method="GET" data-path="/api/b"><h2>B</h2><pre>GET ${origin}/api/b?y=z</pre><table><tr><th>Parameter</th><th>Type</th></tr><tr><td>y</td><td>string</td></tr></table></section>
+      </main></body></html>`,
+    '/docs/rescue': '<html><body><main><h1>Mystery</h1><p>Call our thing with a q.</p></main></body></html>',
+    '/docs/about': '<html><body><main><h1>About</h1><p>Hello</p></main></body></html>',
+  };
+}
+
+async function startFixtureServer(): Promise<{ origin: string; close: () => Promise<void> }> {
+  let pages: Record<string, string> = {};
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture.invalid');
+    if (pages[url.pathname]) {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(pages[url.pathname]);
+      return;
+    }
+    if (url.pathname.startsWith('/api/')) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok' }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  pages = documentationPages(origin);
+  return { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+}
+
+async function runCli(origin: string, workDir: string, dryRun: boolean): Promise<string> {
+  const outputDir = path.join(workDir, dryRun ? 'dry' : 'live');
+  const postmanCollection = path.join(workDir, 'collection.json');
+  await fs.writeFile(postmanCollection, JSON.stringify({
+    info: { name: 'Fixture', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+    item: [{
+      name: 'Item',
+      request: { method: 'GET', url: { raw: `${origin}/api/item?details=false&limit=7`, path: ['api', 'item'], query: [{ key: 'details', value: 'false' }, { key: 'limit', value: '7' }] } },
+    }],
+  }));
+  const configPath = path.join(workDir, `${dryRun ? 'dry' : 'live'}.config.json`);
+  await fs.writeFile(configPath, JSON.stringify({
+    docsRoot: `${origin}/docs/`,
+    apiBaseUrl: `${origin}/`,
+    outputDir,
+    postmanCollection,
+    dryRun,
+    maxPages: 10,
+    request: { timeoutMs: 3000, retries: 0, concurrency: 1, minIntervalMsPerHost: 0 },
+    auth: { headers: {}, query: { key: secret } },
+    manualOverrides: {
+      [`${origin}/docs/rescue`]: {
+        endpoint: { method: 'GET', path: '/api/rescue' },
+        parameters: [{ name: 'q', location: 'query', type: 'string', required: true, example: 'hi' }],
+      },
+    },
+  }));
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+  return outputDir;
+}
+
+async function readJson(file: string): Promise<Record<string, any>> {
+  return JSON.parse(await fs.readFile(file, 'utf8'));
+}
+
+async function filesUnder(directory: string): Promise<string[]> {
+  const entries = await fs.readdir(directory, { withFileTypes: true, recursive: true });
+  return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+async function assertCorePackage(outputDir: string): Promise<void> {
+  for (const artifact of ['manifest.json', 'inventory.json', 'index.json', 'sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json', 'findings.json', 'decisions.json', 'release-readiness.json', 'run-review.md']) {
+    await fs.access(path.join(outputDir, artifact));
+  }
+  assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  const index = await readJson(path.join(outputDir, 'index.json'));
+  assert.deepEqual(
+    inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(),
+    ['operation:get:/api/a', 'operation:get:/api/b', 'operation:get:/api/item', 'operation:get:/api/rescue'],
+  );
+  assert.deepEqual(
+    index.endpoints.map((endpoint: { slug: string }) => endpoint.slug),
+    inventory.operations.map((operation: { slug: string }) => operation.slug),
+  );
+  for (const operation of inventory.operations) {
+    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'planning-contract.json'));
+    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'resolved-contract.json'));
+    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'evidence', 'index.json'));
+  }
+
+  const discovery = await readJson(path.join(outputDir, 'discovery.json'));
+  assert.ok(discovery.configuredOverrides.some((override: { diagnostics: Array<{ code: string }> }) => override.diagnostics.some((diagnostic) => diagnostic.code === 'MANUAL_OVERRIDE_RESCUED_OPERATION')));
+  const sources = await readJson(path.join(outputDir, 'sources.json'));
+  const kinds = new Set(sources.sources.map((source: { kind: string }) => source.kind));
+  for (const kind of ['documentation/html', 'collection/postman', 'manual/override']) assert.ok(kinds.has(kind), `missing source kind ${kind}`);
+
+  for (const file of await filesUnder(outputDir)) {
+    assert.equal((await fs.readFile(file, 'utf8')).includes(secret), false, `secret leaked into ${path.relative(outputDir, file)}`);
+  }
+}
+
+test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {
+  const server = await startFixtureServer();
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));
+  t.after(async () => {
+    await server.close();
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+
+  const dryOutput = await runCli(server.origin, workDir, true);
+  await assertCorePackage(dryOutput);
+  assert.equal((await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode, 'dry-run');
+
+  const liveOutput = await runCli(server.origin, workDir, false);
+  await assertCorePackage(liveOutput);
+  assert.equal((await readJson(path.join(liveOutput, 'manifest.json'))).execution.mode, 'live');
+  const findings = await readJson(path.join(liveOutput, 'findings.json'));
+  assert.ok(findings.findings.length > 0, 'live fixture run should produce probe findings');
+  assert.deepEqual(validateArtifact(FINDINGS_CATALOG_SCHEMA_PATH, findings), []);
+  const ledger = await readJson(path.join(liveOutput, 'evidence-ledger.json'));
+  assert.ok(ledger.evidence.some((item: { modality: string }) => item.modality === 'observed'));
+});
