@@ -192,7 +192,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(manifest.schemaVersions.executionEvidence, '1.0.0');
   assert.equal(manifest.schemaVersions.findings, '1.0.0');
   assert.equal(manifest.schemaVersions.decisions, '1.0.0');
-  assert.equal(manifest.schemaVersions.releaseReadiness, '1.0.0');
+  assert.equal(manifest.schemaVersions.releaseReadiness, '1.1.0');
   assert.equal(manifest.artifacts.findings, 'findings.json');
   assert.equal(manifest.artifacts.decisions, 'decisions.json');
   assert.equal(manifest.artifacts.releaseReadiness, 'release-readiness.json');

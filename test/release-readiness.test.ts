@@ -5,6 +5,9 @@ import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../src/contracts/model.js';
 import { RESOLVED_CONTRACT_SCHEMA_VERSION, type ResolvedContractProjection } from '../src/reconciliation/resolved.js';
 import { applyReleaseReadiness, buildReleaseReadiness } from '../src/output/release-readiness.js';
 import type { InventoryArtifact, InventoryEntry } from '../src/output/run-artifacts.js';
+import { RELEASE_READINESS_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
+import { validateConfigurationShape } from '../src/configuration/schema.js';
 
 function operation(overrides: Partial<InventoryEntry> = {}): InventoryEntry {
   return {
@@ -94,4 +97,71 @@ test('keeps reconciled conflicts visible without preventing candidate readiness'
   }]);
   assert.equal(readiness.outcome, 'candidate-ready');
   assert.match(readiness.operations[0].gates.find((gate) => gate.id === 'source-conflicts').summary, /explicit reconciliation/);
+});
+
+test('successful execution does not imply publication readiness', () => {
+  const readiness = buildReleaseReadiness(inventory(operation({ validationResult: 'pass', responseExtractionCompleteness: 'partial' })), [resolved()], []);
+  assert.equal(readiness.operations[0].gates.find((gate) => gate.id === 'runtime-validation')?.outcome, 'pass');
+  assert.equal(readiness.outcome, 'review-required');
+  assert.deepEqual(validateArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness), []);
+});
+
+test('configured gates can be disabled or change their unmet outcome, and the configuration is recorded', () => {
+  const readiness = buildReleaseReadiness(inventory(operation({ highSeverityFindingCount: 2, responseExtractionCompleteness: 'partial' })), [resolved()], [], {
+    configuration: { gates: { 'response-extraction': { enabled: false }, 'high-severity-findings': { unmet: 'review-required' } } },
+  });
+  const gates = readiness.operations[0].gates;
+  assert.equal(gates.some((gate) => gate.id === 'response-extraction'), false);
+  assert.equal(gates.find((gate) => gate.id === 'high-severity-findings')?.outcome, 'review-required');
+  assert.equal(readiness.outcome, 'review-required');
+  assert.deepEqual(readiness.configuration.gates.find((gate) => gate.id === 'response-extraction'), { id: 'response-extraction', enabled: false, unmet: 'review-required', configured: true });
+  assert.deepEqual(readiness.configuration.gates.find((gate) => gate.id === 'pending-decisions'), { id: 'pending-decisions', enabled: true, unmet: 'review-required', configured: false });
+});
+
+test('missing runtime proof always needs review even when failures are configured to block', () => {
+  const readiness = buildReleaseReadiness(inventory(operation({ validationResult: 'not-run' })), [resolved()], [], {
+    configuration: { gates: { 'runtime-validation': { unmet: 'blocked' } } },
+  });
+  assert.equal(readiness.operations[0].gates.find((gate) => gate.id === 'runtime-validation')?.outcome, 'review-required');
+});
+
+test('approved exceptions stay explicit, attributed, and evidence-linked', () => {
+  const exception = { operation: 'GET /items', gate: 'response-extraction' as const, reason: 'Binary schema documented elsewhere.', approvedBy: 'api-review-board', references: ['https://tracker.example.test/API-12'] };
+  const unused = { operation: 'operation:get:/other', gate: 'pending-decisions' as const, reason: 'Not applicable.', approvedBy: 'api-review-board', references: ['decision:7'] };
+  const readiness = buildReleaseReadiness(inventory(operation({ responseExtractionCompleteness: 'partial' })), [resolved()], [], {
+    configuration: { exceptions: [exception, unused] },
+  });
+  const gate = readiness.operations[0].gates.find((candidate) => candidate.id === 'response-extraction');
+  assert.equal(gate?.outcome, 'excepted');
+  assert.deepEqual(gate?.exception, { reason: exception.reason, approvedBy: exception.approvedBy, references: exception.references, unmetOutcome: 'review-required' });
+  assert.deepEqual(gate?.references, ['endpoints/get-items/report.json']);
+  assert.equal(readiness.outcome, 'candidate-ready');
+  assert.match(readiness.summary, /1 gate\(s\) pass only by approved exception/);
+  assert.deepEqual(readiness.unusedExceptions, [unused]);
+  assert.deepEqual(validateArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness), []);
+});
+
+test('the reproducible-baseline gate uses probe-plan evidence when it is available', () => {
+  const withPlan = operation({ artifacts: { ...operation().artifacts, probePlan: 'endpoints/get-items/probe-plan.json' } });
+  const missing = buildReleaseReadiness(inventory(withPlan), [resolved()], [], { baselines: new Map([['operation:get:/items', false]]) });
+  const gate = missing.operations[0].gates.find((candidate) => candidate.id === 'reproducible-baseline');
+  assert.equal(gate?.outcome, 'review-required');
+  assert.deepEqual(gate?.references, ['endpoints/get-items/probe-plan.json']);
+  const unknown = buildReleaseReadiness(inventory(withPlan), [resolved()], []);
+  assert.equal(unknown.operations[0].gates.some((candidate) => candidate.id === 'reproducible-baseline'), false);
+});
+
+test('readiness configuration is schema-validated', () => {
+  const issues = validateConfigurationShape({
+    readiness: {
+      gates: { 'runtime-validation': { unmet: 'ignore' }, 'made-up-gate': { enabled: false } },
+      exceptions: [{ operation: 'items', gate: 'response-extraction', reason: 'x', approvedBy: 'y', references: [] }],
+    },
+  });
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), [
+    'readiness.exceptions.0.operation',
+    'readiness.exceptions.0.references',
+    'readiness.gates.made-up-gate',
+    'readiness.gates.runtime-validation.unmet',
+  ]);
 });

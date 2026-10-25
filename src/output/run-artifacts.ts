@@ -196,6 +196,7 @@ function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessAr
       : null,
     readiness.outcome === 'blocked' ? { code: 'RELEASE_BLOCKED', count: readiness.operations.filter((operation) => operation.outcome === 'blocked').length || 1 } : null,
     readiness.outcome === 'review-required' ? { code: 'RELEASE_REVIEW_REQUIRED', count: readiness.operations.filter((operation) => operation.outcome === 'review-required').length } : null,
+    readiness.unusedExceptions.length ? { code: 'UNUSED_READINESS_EXCEPTIONS', count: readiness.unusedExceptions.length } : null,
   ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
 }
 
@@ -230,6 +231,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
         legacy: source.legacy,
       })),
       reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
+      readiness: input.config.readiness ?? {},
       selectedPages: input.config.pages,
       maxPages: input.config.maxPages,
       request: input.config.request,
@@ -321,7 +323,10 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
     ...inventory,
     operations: inventory.operations.map((operation) => ({ ...operation, artifacts: { ...operation.artifacts, sourceMap: mapByOperation.get(operation.operationId) } })),
   };
-  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts);
+  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts, {
+    configuration: input.config.readiness,
+    baselines: input.extractionCoverage ? new Map(input.extractionCoverage.operations.map((operation) => [operation.operationId, operation.reproducibleBaseline])) : undefined,
+  });
   inventory = applyReleaseReadiness(inventory, readiness);
   const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
   const catalogs = buildRunCatalogs(input.entries);

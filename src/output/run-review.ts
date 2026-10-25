@@ -39,6 +39,7 @@ export function buildRunReview(input: RunReviewInput): string {
     '# API validation run review',
     '',
     `- Release readiness: **${input.readiness.outcome}**`,
+    `- Gates passing only by approved exception: **${input.readiness.operations.reduce((total, operation) => total + operation.gates.filter((gate) => gate.outcome === 'excepted').length, 0)}**`,
     `- Operations: **${operations.length}**`,
     `- Validation failures: **${count(operations, (operation) => operation.validationResult === 'fail' || operation.validationResult === 'execution-error')}**`,
     `- Indeterminate or untested operations: **${count(operations, (operation) => operation.validationResult === 'indeterminate' || operation.validationResult === 'not-run')}**`,

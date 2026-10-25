@@ -18,7 +18,7 @@ export const MANIFEST_SCHEMA_VERSION = '1.0.0' as const;
 export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
-export const RELEASE_READINESS_SCHEMA_VERSION = '1.0.0' as const;
+export const RELEASE_READINESS_SCHEMA_VERSION = '1.1.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
 export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
@@ -507,16 +507,47 @@ export const decisionsCatalogSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+const readinessExceptionSchema = {
+  type: 'object',
+  required: ['operation', 'gate', 'reason', 'approvedBy', 'references'],
+  properties: {
+    operation: nonEmptyString,
+    gate: nonEmptyString,
+    reason: nonEmptyString,
+    approvedBy: nonEmptyString,
+    references: { type: 'array', minItems: 1, items: nonEmptyString },
+  },
+  additionalProperties: false,
+} as const;
+
 export const releaseReadinessSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: RELEASE_READINESS_SCHEMA_PATH,
   title: 'ReleaseReadinessArtifact',
   type: 'object',
-  required: ['schemaVersion', 'outcome', 'summary', 'operations'],
+  required: ['schemaVersion', 'outcome', 'summary', 'configuration', 'operations', 'unusedExceptions'],
   properties: {
     schemaVersion: { const: RELEASE_READINESS_SCHEMA_VERSION },
     outcome: readinessOutcome,
     summary: { type: 'string' },
+    configuration: {
+      type: 'object',
+      required: ['gates', 'exceptions'],
+      properties: {
+        gates: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'enabled', 'unmet', 'configured'],
+            properties: { id: nonEmptyString, enabled: { type: 'boolean' }, unmet: { enum: ['review-required', 'blocked'] }, configured: { type: 'boolean' } },
+            additionalProperties: false,
+          },
+        },
+        exceptions: { type: 'integer', minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+    unusedExceptions: { type: 'array', items: readinessExceptionSchema },
     operations: {
       type: 'array',
       items: {
@@ -531,7 +562,23 @@ export const releaseReadinessSchema: JsonSchema = {
             items: {
               type: 'object',
               required: ['id', 'outcome', 'summary', 'references'],
-              properties: { id: nonEmptyString, outcome: { enum: ['pass', 'review-required', 'blocked'] }, summary: { type: 'string' }, references: { type: 'array', items: artifactPath } },
+              properties: {
+                id: nonEmptyString,
+                outcome: { enum: ['pass', 'excepted', 'review-required', 'blocked'] },
+                summary: { type: 'string' },
+                references: { type: 'array', items: artifactPath },
+                exception: {
+                  type: 'object',
+                  required: ['reason', 'approvedBy', 'references', 'unmetOutcome'],
+                  properties: {
+                    reason: nonEmptyString,
+                    approvedBy: nonEmptyString,
+                    references: { type: 'array', minItems: 1, items: nonEmptyString },
+                    unmetOutcome: { enum: ['review-required', 'blocked'] },
+                  },
+                  additionalProperties: false,
+                },
+              },
               additionalProperties: false,
             },
           },

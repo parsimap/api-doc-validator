@@ -1,5 +1,6 @@
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
 import { HEADING_ROLES, PARAMETER_COLUMN_ROLES, RESPONSE_COLUMN_ROLES, type ConfigurationIssue } from './model.js';
+import { readinessConfigurationSchema } from './readiness.js';
 
 const stringList = { type: 'array', items: { type: 'string', minLength: 1 } } as const;
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
@@ -190,6 +191,7 @@ export const configurationFileSchema = {
     sources: { type: 'array', items: sourceSchema },
     profiles: { type: 'object', additionalProperties: profileSchema },
     reconciliation: reconciliationSchema,
+    readiness: readinessConfigurationSchema,
   },
   additionalProperties: false,
 } as const;
