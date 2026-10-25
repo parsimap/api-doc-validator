@@ -11,7 +11,85 @@ export const BUILT_IN_PROFILES: Readonly<Record<string, ProfileDefinition>> = {
     description: 'Generic semantic HTML: main/body content with the built-in heading and table vocabulary.',
     html: {},
   },
+  docusaurus: {
+    description: 'Static Docusaurus v2/v3 documentation pages.',
+    detect: { generator: ['docusaurus'], selectors: ['#__docusaurus', '.theme-doc-markdown'] },
+    html: {
+      contentSelector: 'article .theme-doc-markdown, article',
+      ignoreSelectors: [
+        'nav.navbar',
+        '.theme-doc-sidebar-container',
+        '.theme-doc-breadcrumbs',
+        '.theme-doc-toc-desktop',
+        '.theme-doc-toc-mobile',
+        '.theme-doc-footer',
+        '.pagination-nav',
+        'a.hash-link',
+        'button.clean-btn',
+        'footer',
+      ],
+    },
+  },
+  'mkdocs-material': {
+    description: 'Static MkDocs pages using the Material for MkDocs theme.',
+    detect: { generator: ['mkdocs-material', 'mkdocs'], selectors: ['.md-content', '.md-typeset'] },
+    html: {
+      contentSelector: 'article.md-content__inner, .md-content',
+      ignoreSelectors: [
+        '.md-header',
+        '.md-tabs',
+        '.md-sidebar',
+        '.md-footer',
+        '.md-source-file',
+        'a.headerlink',
+        'button.md-clipboard',
+        'nav.md-nav',
+      ],
+    },
+  },
+  gitbook: {
+    description: 'Static GitBook pages.',
+    detect: { generator: ['gitbook'], selectors: ['[data-gitbook-page]'] },
+    html: {
+      contentSelector: 'main',
+      ignoreSelectors: ['header', 'aside', 'nav', 'footer', '[aria-label="Copy"]', '[data-testid="page.outline"]'],
+    },
+  },
 };
+
+export interface ProfileMatch {
+  profile: string;
+  reason: string;
+}
+
+/**
+ * Suggests profiles whose declared generator markers or structural selectors appear in a page.
+ * Detection is advisory: it is reported by inspection and never applied implicitly.
+ */
+export function detectProfiles(html: string, registry: ProfileRegistry = BUILT_IN_PROFILES): ProfileMatch[] {
+  const $ = cheerio.load(html);
+  const generator = String($('meta[name="generator"]').attr('content') ?? '').toLowerCase();
+  const matches: ProfileMatch[] = [];
+  for (const [name, definition] of Object.entries(registry).sort(([left], [right]) => left.localeCompare(right))) {
+    const marker = definition.detect?.generator?.find((candidate) => generator.includes(candidate.toLowerCase()));
+    if (marker) {
+      matches.push({ profile: name, reason: `generator meta tag mentions "${marker}"` });
+      continue;
+    }
+    const selector = definition.detect?.selectors?.find((candidate) => {
+      try {
+        return $(candidate).length > 0;
+      } catch {
+        return false;
+      }
+    });
+    if (selector) matches.push({ profile: name, reason: `page contains "${selector}"` });
+  }
+  // A specific generator marker outranks a generic family marker ("mkdocs-material" over "mkdocs").
+  return matches.sort((a, b) => Number(b.reason.startsWith('generator')) - Number(a.reason.startsWith('generator'))
+    || (registry[b.profile].detect?.generator?.[0]?.length ?? 0) - (registry[a.profile].detect?.generator?.[0]?.length ?? 0)
+    || a.profile.localeCompare(b.profile));
+}
 
 export type ProfileRegistry = Readonly<Record<string, ProfileDefinition>>;
 
