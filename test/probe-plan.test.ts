@@ -82,3 +82,11 @@ test('probe plans explain why no request could be planned', () => {
   assert.deepEqual(blocked.counts, { planned: 0, executable: 0, blocked: 0 });
   assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, blocked), []);
 });
+
+test('percent-encoded template placeholders are still treated as unresolved', () => {
+  const templated: DocumentationContract = { ...contract, sampleRequests: [{ method: 'GET', url: 'https://api.example.test/items?token={{TOKEN}}&tenant=${TENANT}' }] };
+  const plan = generateVerificationCases(templated, config());
+  assert.match(plan.cases[0].request.url, /%7B%7BTOKEN%7D%7D/);
+  const artifact = buildProbePlanArtifact('operation:get:/items', plan, config());
+  assert.ok(artifact.cases.every((testCase) => testCase.safety.code === 'unresolved-placeholder'));
+});

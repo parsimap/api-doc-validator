@@ -10,7 +10,10 @@ export interface ExecutionSafety {
 }
 
 export function hasUnresolvedPlaceholder(request: MaterializedRequest): boolean {
-  const text = `${request.url}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
+  // Materialized URLs percent-encode template braces, so check the decoded form as well.
+  let decodedUrl = request.url;
+  try { decodedUrl = decodeURI(request.url); } catch { /* keep the encoded URL */ }
+  const text = `${request.url}\n${decodedUrl}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
   return /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(text);
 }
 
