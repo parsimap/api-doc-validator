@@ -32,6 +32,7 @@ import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunE
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
 import { projectResolvedContract } from './reconciliation/resolved.js';
+import { configuredPolicyResolver } from './reconciliation/configured.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import { assertOutputPackageIntegrity } from './output/package-integrity.js';
@@ -220,7 +221,8 @@ async function main(): Promise<void> {
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);
-  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [configuredOverridePolicy(ledgerSnapshot.evidence)], ledgerSnapshot.evidence));
+  const planningPolicy = configuredOverridePolicy(ledgerSnapshot.evidence, configuredPolicyResolver(config.reconciliation, 'planning', ledgerSnapshot.evidence, ledgerSnapshot.sources));
+  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [planningPolicy], ledgerSnapshot.evidence));
   let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
   let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
   const deduped = dedupeContracts(contracts);
@@ -364,7 +366,8 @@ async function main(): Promise<void> {
   ledgerSnapshot = evidenceLedger.snapshot();
   claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   sourceConflicts = findSourceConflicts(claimGroups);
-  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence));
+  const resolvedPolicy = configuredPolicyResolver(config.reconciliation, 'resolved', ledgerSnapshot.evidence, ledgerSnapshot.sources);
+  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence, resolvedPolicy));
   coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
 
   const runArtifacts = await writeRunArtifacts({

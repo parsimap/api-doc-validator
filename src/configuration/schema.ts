@@ -79,6 +79,48 @@ const sourceSchema = {
   additionalProperties: false,
 } as const;
 
+const subjectMatchSchema = {
+  type: 'object',
+  minProperties: 1,
+  properties: {
+    subject: nonEmptyString,
+    operation: nonEmptyString,
+    kind: nonEmptyString,
+    property: { anyOf: [nonEmptyString, stringList] },
+  },
+  additionalProperties: false,
+} as const;
+
+export const reconciliationSchema = {
+  type: 'object',
+  properties: {
+    policies: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'match', 'prefer'],
+        properties: {
+          id: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' },
+          description: { type: 'string' },
+          match: subjectMatchSchema,
+          prefer: {
+            type: 'object',
+            minProperties: 1,
+            properties: {
+              sources: { type: 'array', minItems: 1, items: nonEmptyString },
+              modalities: { type: 'array', minItems: 1, items: { enum: ['declared', 'observed', 'decided', 'derived'] } },
+            },
+            additionalProperties: false,
+          },
+          stages: { type: 'array', minItems: 1, items: { enum: ['planning', 'resolved'] } },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+} as const;
+
 export const configurationFileSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'schemas/validator-config.schema.json',
@@ -147,6 +189,7 @@ export const configurationFileSchema = {
     manualOverrides: { type: 'object', additionalProperties: { type: 'object' } },
     sources: { type: 'array', items: sourceSchema },
     profiles: { type: 'object', additionalProperties: profileSchema },
+    reconciliation: reconciliationSchema,
   },
   additionalProperties: false,
 } as const;

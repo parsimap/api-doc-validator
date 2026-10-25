@@ -4,7 +4,9 @@ import { readJson } from './util.js';
 import { ConfigurationError, type ConfigurationIssue } from './configuration/model.js';
 import { validateConfigurationShape } from './configuration/schema.js';
 import { createProfileRegistry, validateProfiles } from './configuration/profiles.js';
-import { isHtmlSource, resolveSources } from './configuration/sources.js';
+import { isHtmlSource, legacySources, resolveSources } from './configuration/sources.js';
+import { validateReconciliationConfiguration } from './reconciliation/configured.js';
+import type { SourceConfig } from './configuration/model.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -143,6 +145,9 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
     profiles: profiles.registry,
   });
   issues.push(...resolution.issues);
+  // Reconciliation policy is validated on its own; it may name any declared source, selected or not.
+  const declaredSourceIds = (Array.isArray(config.sources) ? config.sources as SourceConfig[] : legacySources(config)).map((source) => source.id);
+  issues.push(...validateReconciliationConfiguration(config.reconciliation, declaredSourceIds));
   if (issues.length) throw new ConfigurationError(issues, configPath ? `configuration file ${configPath}` : 'configuration');
   if (!config.apiBaseUrl && !config.dryRun) throw new Error('Missing apiBaseUrl. Provide --api or set apiBaseUrl, or use --dry-run.');
 

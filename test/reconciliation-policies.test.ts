@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildClaimGroups, findSourceConflicts, type ClaimGroup } from '../src/evidence/claim-groups.js';
+import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION, type EvidenceItem, type SourceDescriptor } from '../src/evidence/model.js';
+import { configuredPolicyResolver, validateReconciliationConfiguration, type ReconciliationConfiguration } from '../src/reconciliation/configured.js';
+import { configuredOverridePolicy } from '../src/reconciliation/planning.js';
+import { projectResolvedContract } from '../src/reconciliation/resolved.js';
+import { validateConfigurationShape } from '../src/configuration/schema.js';
+
+const capturedAt = '2026-01-01T00:00:00.000Z';
+const operation = 'operation:get:/items';
+
+function descriptor(id: string, kind: string, member?: string): SourceDescriptor {
+  return {
+    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+    id,
+    kind,
+    locator: `memory://${id}`,
+    revision: { kind: 'version', value: '1' },
+    capturedAt,
+    provider: { name: 'test-provider', version: '1.0.0' },
+    ...(member ? { lineage: [{ relation: 'member-of', sourceId: member }] } : {}),
+  };
+}
+
+const sources = [
+  descriptor('docs', 'documentation/html'),
+  descriptor('source:docs-page', 'documentation/html', 'docs'),
+  descriptor('manual', 'manual/contract'),
+  descriptor('source:manual-file', 'manual/contract', 'manual'),
+  descriptor('source:runtime', 'runtime/http'),
+  descriptor('source:review', 'manual/decision'),
+];
+
+function item(id: string, sourceId: string, subjectId: string, property: string, value: EvidenceItem['value'], modality: EvidenceItem['modality'] = 'declared', kind = 'operation-parameter'): EvidenceItem {
+  return {
+    schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
+    id,
+    subject: { id: `${operation}#${subjectId}`, kind, operationId: operation, property },
+    modality,
+    state: 'supports',
+    value,
+    source: { sourceId },
+    provenance: { provider: 'test-provider', capturedAt },
+  };
+}
+
+const evidence: EvidenceItem[] = [
+  item('e:description:docs', 'source:docs-page', 'parameter:query:limit:description', 'description', 'Maximum rows.'),
+  item('e:description:manual', 'source:manual-file', 'parameter:query:limit:description', 'description', 'Row limit.'),
+  item('e:required:docs', 'source:docs-page', 'parameter:query:limit:required', 'required', false),
+  item('e:required:runtime', 'source:runtime', 'parameter:query:limit:required', 'required', true, 'observed'),
+  item('e:enum:docs', 'source:docs-page', 'parameter:query:sort:enum', 'enum', ['name', 'created']),
+  item('e:enum:manual', 'source:manual-file', 'parameter:query:sort:enum', 'enum', ['name', 'created', 'updated']),
+  item('e:field:docs', 'source:docs-page', 'response-field:items[].id:type', 'type', 'integer', 'declared', 'operation-response-field'),
+  item('e:field:runtime', 'source:runtime', 'response-field:items[].id:type', 'type', 'string', 'observed', 'operation-response-field'),
+  item('e:deprecated:manual', 'source:manual-file', 'deprecated', 'deprecated', true, 'declared', 'operation'),
+  item('e:deprecated:review', 'source:review', 'deprecated', 'deprecated', false, 'decided', 'operation'),
+];
+
+const policies: ReconciliationConfiguration = {
+  policies: [
+    { id: 'descriptions-from-docs', match: { property: 'description' }, prefer: { sources: ['docs'] } },
+    { id: 'requiredness-from-runtime', match: { kind: 'operation-parameter', property: 'required' }, prefer: { modalities: ['observed'] }, stages: ['resolved'] },
+    { id: 'enums-from-contract', match: { subject: '*#parameter:*:enum' }, prefer: { sources: ['manual'] } },
+    { id: 'response-types-observed', match: { kind: 'operation-response-field', property: 'type' }, prefer: { modalities: ['observed'] } },
+    { id: 'deprecation-needs-decision', match: { property: 'deprecated' }, prefer: { modalities: ['decided'] } },
+  ],
+};
+
+function bySubject(groups: ClaimGroup[], suffix: string): ClaimGroup {
+  const group = groups.find((candidate) => candidate.subject.id === `${operation}#${suffix}`);
+  assert.ok(group, suffix);
+  return group;
+}
+
+test('subject-sensitive policies resolve different subjects differently and keep every conflict visible', () => {
+  const groups = buildClaimGroups(evidence);
+  const resolve = configuredPolicyResolver(policies, 'resolved', evidence, sources);
+  const expectations: Array<[string, string, unknown]> = [
+    ['parameter:query:limit:description', 'config:descriptions-from-docs', 'Maximum rows.'],
+    ['parameter:query:limit:required', 'config:requiredness-from-runtime', true],
+    ['parameter:query:sort:enum', 'config:enums-from-contract', ['name', 'created', 'updated']],
+    ['response-field:items[].id:type', 'config:response-types-observed', 'string'],
+    ['deprecated', 'config:deprecation-needs-decision', false],
+  ];
+  for (const [subject, ruleId, value] of expectations) {
+    const group = bySubject(groups, subject);
+    const resolution = resolve(group);
+    assert.equal(resolution?.ruleId, ruleId, subject);
+    assert.equal(resolution?.status, 'selected', subject);
+    assert.deepEqual(resolution?.selectedValue, value, subject);
+    assert.deepEqual(resolution?.evidenceIds, group.evidenceIds, `${subject} must keep every contributing claim`);
+    assert.match(resolution?.reason ?? '', /competing value/);
+  }
+  // Policies select values; they do not erase the conflicts they resolve.
+  assert.equal(findSourceConflicts(groups).length, expectations.length);
+});
+
+test('stage-scoped policies do not apply to other projections, and planning falls back to core rules', () => {
+  const groups = buildClaimGroups(evidence);
+  const planning = configuredOverridePolicy(evidence, configuredPolicyResolver(policies, 'planning', evidence, sources));
+  const required = planning.resolve(bySubject(groups, 'parameter:query:limit:required'));
+  assert.equal(required.ruleId, 'core:exact-agreement');
+  assert.equal(required.status, 'unresolved');
+  assert.equal(planning.resolve(bySubject(groups, 'parameter:query:limit:description')).ruleId, 'config:descriptions-from-docs');
+});
+
+test('without a policy no source order acts as authority', () => {
+  const forward = buildClaimGroups(evidence);
+  const reversed = buildClaimGroups([...evidence].reverse());
+  const forwardResolver = configuredOverridePolicy(evidence, configuredPolicyResolver({ policies: [] }, 'planning', evidence, sources));
+  const reversedResolver = configuredOverridePolicy([...evidence].reverse(), configuredPolicyResolver({ policies: [] }, 'planning', [...evidence].reverse(), [...sources].reverse()));
+  for (const group of forward) {
+    const left = forwardResolver.resolve(group);
+    const right = reversedResolver.resolve(reversed.find((candidate) => candidate.id === group.id));
+    assert.deepEqual(left, right);
+    assert.equal(left.status, 'unresolved', `${group.subject.id} has conflicting evidence and no policy`);
+  }
+});
+
+test('overlapping policies and disagreeing preferred evidence stay unresolved', () => {
+  const groups = buildClaimGroups(evidence);
+  const overlapping = configuredPolicyResolver({
+    policies: [
+      { id: 'a', match: { property: 'description' }, prefer: { sources: ['docs'] } },
+      { id: 'b', match: { subject: '*:description' }, prefer: { sources: ['manual'] } },
+    ],
+  }, 'resolved', evidence, sources);
+  const ambiguous = overlapping(bySubject(groups, 'parameter:query:limit:description'));
+  assert.equal(ambiguous?.ruleId, 'config:ambiguous-policy');
+  assert.equal(ambiguous?.status, 'unresolved');
+
+  const disagreeing = configuredPolicyResolver({ policies: [{ id: 'both', match: { property: 'description' }, prefer: { sources: ['docs', 'manual'] } }] }, 'resolved', evidence, sources);
+  const resolution = disagreeing(bySubject(groups, 'parameter:query:limit:description'));
+  assert.equal(resolution?.ruleId, 'config:both');
+  assert.equal(resolution?.status, 'unresolved');
+
+  const absent = configuredPolicyResolver({ policies: [{ id: 'none', match: { property: 'description' }, prefer: { modalities: ['derived'] } }] }, 'resolved', evidence, sources);
+  assert.equal(absent(bySubject(groups, 'parameter:query:limit:description')), undefined);
+});
+
+test('applied policies are visible in the resolved contract projection', () => {
+  const contractEvidence = evidence.filter((entry) => entry.subject.id.includes('limit'));
+  const groups = buildClaimGroups(contractEvidence);
+  const projection = projectResolvedContract({
+    id: operation,
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', required: false, description: 'Maximum rows.' }] },
+    sourceEvidenceIds: contractEvidence.map((entry) => entry.id),
+    confidence: 'high',
+  }, groups, contractEvidence, configuredPolicyResolver(policies, 'resolved', contractEvidence, sources));
+  assert.deepEqual(projection.reconciliationBasis.map((resolution) => resolution.ruleId).sort(), ['config:descriptions-from-docs', 'config:requiredness-from-runtime']);
+  assert.equal(projection.contract.parameters[0].required, true);
+  assert.equal(projection.publicationCandidate, true);
+});
+
+test('reconciliation policies are validated separately from source acquisition', () => {
+  assert.deepEqual(validateReconciliationConfiguration(policies, ['docs', 'manual']), []);
+  const issues = validateReconciliationConfiguration({
+    policies: [
+      { id: 'dup', match: { property: 'type' }, prefer: { sources: ['ghost', 'docs', 'docs'] } },
+      { id: 'dup', match: { property: 'type' }, prefer: { modalities: ['observed'] } },
+    ],
+  }, ['docs']);
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), ['reconciliation.policies.0.prefer.sources', 'reconciliation.policies.0.prefer.sources.0', 'reconciliation.policies.1.id']);
+  const shape = validateConfigurationShape({ reconciliation: { policies: [{ id: 'x', match: {}, prefer: { modalities: ['guessed'] }, order: 1 }] } });
+  assert.deepEqual(shape.map((issue) => issue.path).sort(), ['reconciliation.policies.0.match', 'reconciliation.policies.0.order', 'reconciliation.policies.0.prefer.modalities.0']);
+});

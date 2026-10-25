@@ -229,6 +229,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
         profiles: source.profileChain,
         legacy: source.legacy,
       })),
+      reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
       selectedPages: input.config.pages,
       maxPages: input.config.maxPages,
       request: input.config.request,

@@ -223,6 +223,9 @@ test('CLI registers arbitrary configured sources with stable identities and line
       { id: 'supporting-collection', kind: 'collection/postman', location: collection, revision: 'export-a' },
       { id: 'manual-contract-fragment', kind: 'manual/contract', location: contract, revision: 'review-draft-1' },
     ],
+    reconciliation: {
+      policies: [{ id: 'contract-parameter-types', match: { subject: 'operation:get:/api/item#parameter:*:type' }, prefer: { sources: ['manual-contract-fragment'] } }],
+    },
   }));
   await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
 
@@ -262,6 +265,14 @@ test('CLI registers arbitrary configured sources with stable identities and line
   assert.ok(itemPlanning.contract.parameters.some((parameter: { name: string }) => parameter.name === 'verbose'));
   const conflicts = await readJson(path.join(outputDir, 'source-conflicts.json'));
   assert.ok(conflicts.sourceConflicts.some((conflict: { subjectId: string }) => conflict.subjectId === 'operation:get:/api/item#parameter:query:limit:type'));
+
+  // The configured policy resolves the conflict visibly without erasing it.
+  const itemResolved = await readJson(path.join(outputDir, item.artifacts.resolvedContract));
+  const policyResolution = itemResolved.reconciliationBasis.find((resolution: { ruleId: string }) => resolution.ruleId === 'config:contract-parameter-types');
+  assert.equal(policyResolution?.status, 'selected');
+  assert.equal(policyResolution?.selectedValue, 'string');
+  assert.equal(itemResolved.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit').type, 'string');
+  assert.equal(manifest.configuration.reconciliation.policies[0].id, 'contract-parameter-types');
 });
 
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {

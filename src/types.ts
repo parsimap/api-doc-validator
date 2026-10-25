@@ -1,4 +1,5 @@
 import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
+import type { ReconciliationConfiguration } from './reconciliation/configured.js';
 
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
@@ -130,6 +131,7 @@ export interface ValidatorConfig {
   manualOverrides?: Record<string, unknown>;
   sources?: SourceConfig[];
   profiles?: Record<string, ProfileDefinition>;
+  reconciliation?: ReconciliationConfiguration;
   [key: string]: unknown;
 }
 

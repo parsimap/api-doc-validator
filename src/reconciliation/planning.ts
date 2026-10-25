@@ -80,13 +80,20 @@ export function resolveConfiguredOverride(
   };
 }
 
-export function configuredOverridePolicy(evidence: readonly EvidenceItem[]): ReconciliationPolicy {
+/**
+ * Planning precedence: an explicit configured override, then a configured subject policy, then
+ * exact agreement. None of these consult source configuration order.
+ */
+export function configuredOverridePolicy(
+  evidence: readonly EvidenceItem[],
+  configured: (group: ClaimGroup) => ReconciliationResolution | undefined = () => undefined,
+): ReconciliationPolicy {
   const evidenceById = new Map(evidence.map((item) => [item.id, item]));
   return {
     id: 'core:configured-override-or-exact-agreement',
     appliesTo: () => true,
     resolve(group) {
-      return resolveConfiguredOverride(group, evidenceById) ?? exactAgreementPolicy.resolve(group);
+      return resolveConfiguredOverride(group, evidenceById) ?? configured(group) ?? exactAgreementPolicy.resolve(group);
     },
   };
 }
