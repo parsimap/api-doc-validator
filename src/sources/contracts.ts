@@ -1,5 +1,6 @@
 import type { DocumentationPage, Endpoint, PostmanCollectionEvidence } from '../types.js';
 import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.js';
+import type { HtmlExtractionSettings } from '../configuration/model.js';
 
 export interface Confidence {
   score: number;
@@ -9,6 +10,7 @@ export interface Confidence {
 export interface AdapterContext {
   capturedAt: string;
   provider: { name: string; version: string };
+  htmlSettings?: HtmlExtractionSettings;
 }
 
 export interface DocumentationAdapter {
@@ -27,6 +29,7 @@ export interface SourceInput {
   operationTargets?: Endpoint[];
   selectedProvider?: string;
   selectedAdapter?: string;
+  htmlSettings?: HtmlExtractionSettings;
 }
 
 export interface EvidenceProviderContext {
