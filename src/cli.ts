@@ -14,7 +14,10 @@ import { aggregateDocumentedResponseShape, aggregateObservedShape } from './obse
 import { compareEvidence } from './compare.js';
 import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
-import { ensureDir, isLikelyWriteMethod, nowIso, writeJson } from './util.js';
+import { ensureDir, nowIso, writeJson } from './util.js';
+import { executionSafety } from './execution-safety.js';
+import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
+import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
@@ -86,11 +89,6 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index
   return results;
 }
 
-function hasUnresolvedPlaceholder(request: MaterializedRequest): boolean {
-  const text = `${request.url}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
-  return /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(text);
-}
-
 function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorConfig, reason: string): Execution {
   const secrets = collectSecrets(config);
   return {
@@ -113,11 +111,8 @@ function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorC
 
 async function executeCases(cases: VerificationCase[], config: ResolvedValidatorConfig, executor: ReturnType<typeof createHttpExecutor>): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
-    if (config.dryRun) return skippedExecution(testCase, config, 'dry-run');
-    if (hasUnresolvedPlaceholder(testCase.request)) return skippedExecution(testCase, config, 'unresolved credential or environment placeholder');
-    if (isLikelyWriteMethod(testCase.request.method) && !config.allowWriteMethods) {
-      return skippedExecution(testCase, config, 'write-oriented method blocked by default safety policy');
-    }
+    const safety = executionSafety(testCase.request, config);
+    if (!safety.executable) return skippedExecution(testCase, config, safety.reason ?? 'blocked');
     return executor.execute(testCase.request, testCase);
   });
 }
@@ -340,6 +335,7 @@ async function main(): Promise<void> {
         plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
       },
     });
+    entry.probePlan = await writeProbePlan(config, entry.slug, buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config));
     entries.push(entry);
     operationRunEvidence.push({
       contract,

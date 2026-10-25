@@ -48,6 +48,7 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/endpoint-report.schema.json',
     'schemas/execution-evidence.schema.json',
     'schemas/manual-contract.schema.json',
+    'schemas/probe-plan.schema.json',
   ]);
 });
 

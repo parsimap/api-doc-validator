@@ -22,6 +22,7 @@ export const RELEASE_READINESS_SCHEMA_VERSION = '1.0.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
 export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
+export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -54,6 +55,7 @@ export const RELEASE_READINESS_SCHEMA_PATH = 'schemas/release-readiness.schema.j
 export const EVIDENCE_INDEX_SCHEMA_PATH = 'schemas/evidence-index.schema.json' as const;
 export const ENDPOINT_REPORT_SCHEMA_PATH = 'schemas/endpoint-report.schema.json' as const;
 export const EXECUTION_EVIDENCE_SCHEMA_PATH = 'schemas/execution-evidence.schema.json' as const;
+export const PROBE_PLAN_SCHEMA_PATH = 'schemas/probe-plan.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -424,6 +426,7 @@ export const inventorySchema: JsonSchema = {
               openapiInput: artifactPath,
               report: artifactPath,
               review: artifactPath,
+              probePlan: artifactPath,
             },
             additionalProperties: false,
           },
@@ -641,6 +644,94 @@ export const executionEvidenceSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+const plannedRequestSchema = {
+  type: 'object',
+  required: ['method', 'url', 'headerNames', 'hasBody'],
+  properties: {
+    method: nonEmptyString,
+    url: nonEmptyString,
+    headerNames: { type: 'array', items: nonEmptyString },
+    hasBody: { type: 'boolean' },
+  },
+  additionalProperties: false,
+} as const;
+
+export const probePlanSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: PROBE_PLAN_SCHEMA_PATH,
+  title: 'ProbePlan',
+  type: 'object',
+  required: ['schemaVersion', 'operationId', 'mode', 'baseline', 'blockedReason', 'selection', 'counts', 'cases', 'omitted'],
+  properties: {
+    schemaVersion: { const: PROBE_PLAN_SCHEMA_VERSION },
+    operationId: nonEmptyString,
+    mode: { enum: ['dry-run', 'live'] },
+    baseline: { anyOf: [{ type: 'null' }, plannedRequestSchema] },
+    blockedReason: { type: ['string', 'null'] },
+    selection: {
+      type: 'object',
+      required: ['documented', 'generatedTotal', 'generatedSelected', 'omitted', 'maxGeneratedPerEndpoint', 'disabledFamilies'],
+      properties: {
+        documented: { type: 'integer', minimum: 0 },
+        generatedTotal: { type: 'integer', minimum: 0 },
+        generatedSelected: { type: 'integer', minimum: 0 },
+        omitted: { type: 'integer', minimum: 0 },
+        maxGeneratedPerEndpoint: { type: 'integer', minimum: 0 },
+        disabledFamilies: { type: 'array', items: nonEmptyString },
+      },
+      additionalProperties: false,
+    },
+    counts: {
+      type: 'object',
+      required: ['planned', 'executable', 'blocked'],
+      properties: { planned: { type: 'integer', minimum: 0 }, executable: { type: 'integer', minimum: 0 }, blocked: { type: 'integer', minimum: 0 } },
+      additionalProperties: false,
+    },
+    cases: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'rule', 'expectedAcceptance', 'request', 'safety'],
+        properties: {
+          id: nonEmptyString,
+          rule: nonEmptyString,
+          expectedAcceptance: nonEmptyString,
+          description: { type: 'string' },
+          change: {
+            type: 'object',
+            required: ['action', 'parameter'],
+            properties: { action: { enum: ['set', 'omit'] }, parameter: nonEmptyString, location: { type: 'string' }, value: {} },
+            additionalProperties: false,
+          },
+          evidence: { type: 'string' },
+          request: plannedRequestSchema,
+          safety: {
+            type: 'object',
+            required: ['classification'],
+            properties: {
+              classification: { enum: ['executable', 'blocked'] },
+              code: { enum: ['dry-run', 'unresolved-placeholder', 'write-method-blocked'] },
+              reason: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+    omitted: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'rule', 'reason'],
+        properties: { id: nonEmptyString, rule: nonEmptyString, parameter: { type: 'string' }, reason: nonEmptyString },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
 export const foundationalArtifactSchemas = {
   sourceDescriptor: { path: SOURCE_DESCRIPTOR_SCHEMA_PATH, schema: sourceDescriptorSchema },
   evidenceItem: { path: EVIDENCE_ITEM_SCHEMA_PATH, schema: evidenceItemSchema },
@@ -662,6 +753,7 @@ export const foundationalArtifactSchemas = {
   endpointReport: { path: ENDPOINT_REPORT_SCHEMA_PATH, schema: endpointReportSchema },
   executionEvidence: { path: EXECUTION_EVIDENCE_SCHEMA_PATH, schema: executionEvidenceSchema },
   manualContract: { path: MANUAL_CONTRACT_SCHEMA_PATH, schema: manualContractSchema },
+  probePlan: { path: PROBE_PLAN_SCHEMA_PATH, schema: probePlanSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

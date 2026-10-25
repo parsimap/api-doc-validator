@@ -261,6 +261,8 @@ export interface ProbePlan {
   blockedReason?: string;
   generatedTotal?: number;
   generatedSelected?: number;
+  /** Generated cases left out by bounded selection, kept so plans can explain omissions. */
+  omitted?: VerificationCase[];
 }
 
 export interface ShapeField {
@@ -463,6 +465,8 @@ export interface ReportEntry {
   dir: string;
   report: ReportModel;
   openapiInput: OpenApiInputModel;
+  /** Output-relative path of the endpoint probe plan, when one was written. */
+  probePlan?: string;
 }
 
 export interface ReportIndex extends UnknownRecord {

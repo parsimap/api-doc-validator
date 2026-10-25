@@ -116,6 +116,12 @@ async function assertCorePackage(outputDir: string): Promise<void> {
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'planning-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'resolved-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'evidence', 'index.json'));
+    assert.equal(operation.artifacts.probePlan, `endpoints/${operation.slug}/probe-plan.json`);
+    const plan = await readJson(path.join(outputDir, operation.artifacts.probePlan));
+    const evidenceIndex = await readJson(path.join(outputDir, operation.artifacts.evidenceIndex));
+    assert.equal(plan.operationId, operation.operationId);
+    assert.equal(plan.counts.planned, evidenceIndex.executions.length);
+    if (plan.mode === 'dry-run') assert.equal(plan.counts.blocked, plan.counts.planned);
   }
 
   const discovery = await readJson(path.join(outputDir, 'discovery.json'));

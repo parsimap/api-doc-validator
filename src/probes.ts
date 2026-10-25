@@ -252,5 +252,6 @@ export function generateVerificationCases(contract: DocumentationContract, confi
     blockedReason: null,
     generatedTotal: generated.length,
     generatedSelected: limited.length,
+    omitted: generated.filter((testCase) => !limited.includes(testCase)),
   };
 }

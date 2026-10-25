@@ -12,6 +12,7 @@ import { buildRunReview } from './run-review.js';
 import {
   ENDPOINT_REPORT_SCHEMA_VERSION,
   EXECUTION_EVIDENCE_SCHEMA_VERSION,
+  PROBE_PLAN_SCHEMA_VERSION,
   MANIFEST_SCHEMA_PATH,
   INVENTORY_SCHEMA_PATH,
   FINDINGS_CATALOG_SCHEMA_PATH,
@@ -61,6 +62,7 @@ export interface InventoryEntry {
     openapiInput: string;
     report: string;
     review: string;
+    probePlan?: string;
   };
 }
 
@@ -140,6 +142,7 @@ export function buildInventory(
           openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
+          probePlan: entry.probePlan,
         },
       };
     }),
@@ -242,6 +245,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
       endpointReport: ENDPOINT_REPORT_SCHEMA_VERSION,
       executionEvidence: EXECUTION_EVIDENCE_SCHEMA_VERSION,
+      probePlan: PROBE_PLAN_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
