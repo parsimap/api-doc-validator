@@ -28,6 +28,7 @@ function resolvedConfig(outputDir: string): ResolvedValidatorConfig {
     probe: { maxGeneratedPerEndpoint: 2, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
     auth: { headers: { Authorization: 'Bearer runtime-secret' }, query: { key: 'runtime-secret' } },
     manualOverrides: {},
+    sources: [],
   };
 }
 

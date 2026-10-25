@@ -14,6 +14,7 @@ import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
+import { applyConfiguredSource } from '../configured.js';
 
 function evidenceItem(
   source: SourceDescriptor,
@@ -223,15 +224,16 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
   },
   async extract(input, context) {
     const revision = sha256(input.html);
-    const source: SourceDescriptor = {
+    const configuredSourceId = context.configuredSource?.id;
+    const source: SourceDescriptor = applyConfiguredSource({
       schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-      id: stableId('source', { kind: 'documentation/html', locator: input.url, revision }),
+      id: stableId('source', { kind: 'documentation/html', locator: input.url, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
       kind: 'documentation/html',
       locator: input.url,
       revision: { kind: 'sha256', value: revision },
       capturedAt: context.capturedAt,
       provider: context.provider,
-    };
+    }, context.configuredSource);
     const settings = context.htmlSettings ?? {};
     const prepared = prepareDocumentationPage(input, settings);
     const wholeContract = extractPreparedDocumentationPage(prepared.page, settings);

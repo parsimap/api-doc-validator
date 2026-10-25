@@ -145,6 +145,8 @@ export const configurationFileSchema = {
       additionalProperties: false,
     },
     manualOverrides: { type: 'object', additionalProperties: { type: 'object' } },
+    sources: { type: 'array', items: sourceSchema },
+    profiles: { type: 'object', additionalProperties: profileSchema },
   },
   additionalProperties: false,
 } as const;

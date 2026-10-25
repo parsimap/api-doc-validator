@@ -63,6 +63,7 @@ export const sourceDescriptorSchema: JsonSchema = {
     id: nonEmptyString,
     kind: nonEmptyString,
     locator: nonEmptyString,
+    label: nonEmptyString,
     revision: {
       type: 'object',
       required: ['kind', 'value'],

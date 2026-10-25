@@ -33,6 +33,10 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
     return this;
   }
 
+  find(name: string): Handler | undefined {
+    return this.registrations.find((entry) => entry.handler.name === name)?.handler;
+  }
+
   select(input: Input, explicitName?: string, kind = 'handler'): SelectedHandler<Handler> {
     if (explicitName) {
       const explicit = this.registrations.find((entry) => entry.handler.name === explicitName);

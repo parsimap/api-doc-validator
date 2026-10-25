@@ -1,3 +1,5 @@
+import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
+
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
 export type OptionalScalar = Scalar | undefined;
@@ -126,11 +128,14 @@ export interface ValidatorConfig {
   acceptance?: { applicationStatus?: ApplicationStatusPolicy };
   auth: { headers: Record<string, string>; query: Record<string, string> };
   manualOverrides?: Record<string, unknown>;
+  sources?: SourceConfig[];
+  profiles?: Record<string, ProfileDefinition>;
   [key: string]: unknown;
 }
 
 export interface ResolvedValidatorConfig extends ValidatorConfig {
-  docsRoot: string;
+  /** Location of the first selected documentation/html source, kept for compatibility projections. */
+  docsRoot: string | null;
   apiBaseUrl: string | null;
   outputDir: string;
   postmanCollection: string | null;
@@ -143,10 +148,11 @@ export interface ResolvedValidatorConfig extends ValidatorConfig {
   request: Required<RequestSettings>;
   probe: ProbeSettings;
   manualOverrides: Record<string, unknown>;
+  sources: ResolvedSourceConfig[];
 }
 
 export interface MaterializeConfig {
-  docsRoot?: string;
+  docsRoot?: string | null;
   apiBaseUrl?: string | null;
   auth: { headers: Record<string, string>; query: Record<string, string> };
   request?: Pick<RequestSettings, 'userAgent'>;
@@ -164,6 +170,7 @@ export interface CliArgs {
   allSite?: boolean;
   dryRun?: boolean;
   help?: boolean;
+  sourceIds?: string[];
 }
 
 export interface RequestInput {

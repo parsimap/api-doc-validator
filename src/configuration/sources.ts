@@ -1,0 +1,205 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { closestName } from './schema.js';
+import { mergeHtmlSettings, resolveProfile, validateHtmlSettings, type ProfileRegistry } from './profiles.js';
+import type { ConfigurationIssue, ResolvedSourceConfig, SourceConfig } from './model.js';
+import type { CliArgs, ValidatorConfig } from '../types.js';
+
+/** Built-in providers by source kind. Kinds are namespaced strings, not a closed core enum. */
+export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> = {
+  'documentation/html': 'html-documentation',
+  'collection/postman': 'postman-collection',
+};
+export const DOCUMENTATION_ADAPTERS: readonly string[] = ['html-semantic'];
+
+export const LEGACY_DOCUMENTATION_SOURCE_ID = 'documentation';
+export const LEGACY_POSTMAN_SOURCE_ID = 'postman-collection';
+
+const HTML_ONLY_FIELDS = ['profile', 'html', 'pages', 'maxPages', 'allow', 'deny', 'adapter'] as const;
+const LEGACY_SOURCE_FIELDS = ['docsRoot', 'postmanCollection', 'pages'] as const;
+
+export function isHtmlSource(source: Pick<SourceConfig, 'kind'>): boolean {
+  return source.kind === 'documentation/html';
+}
+
+function isFileSource(source: Pick<SourceConfig, 'kind'>): boolean {
+  return !isHtmlSource(source);
+}
+
+/** Synthesizes sources from the pre-Phase 2 top-level fields so simple configurations keep working. */
+export function legacySources(config: ValidatorConfig): SourceConfig[] {
+  const sources: SourceConfig[] = [];
+  if (config.docsRoot) {
+    sources.push({
+      id: LEGACY_DOCUMENTATION_SOURCE_ID,
+      kind: 'documentation/html',
+      location: config.docsRoot,
+      pages: config.pages ?? [],
+    });
+  }
+  if (config.postmanCollection) {
+    sources.push({ id: LEGACY_POSTMAN_SOURCE_ID, kind: 'collection/postman', location: config.postmanCollection });
+  }
+  return sources;
+}
+
+export interface SourceResolutionInput {
+  /** Configuration after defaults, profiles, file values, command-line overrides, and interpolation. */
+  config: ValidatorConfig;
+  /** Raw file configuration, used to detect conflicting source modes. */
+  fileConfig: Record<string, unknown>;
+  cli: CliArgs;
+  profiles: ProfileRegistry;
+}
+
+function absoluteHttpUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function resolveSources(input: SourceResolutionInput): Promise<{ sources: ResolvedSourceConfig[]; issues: ConfigurationIssue[] }> {
+  const { config, fileConfig, cli, profiles } = input;
+  const issues: ConfigurationIssue[] = [];
+  const configured = Array.isArray(config.sources) ? config.sources as SourceConfig[] : undefined;
+
+  if (configured) {
+    for (const field of LEGACY_SOURCE_FIELDS) {
+      const value = fileConfig[field];
+      if (value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0)) {
+        issues.push({
+          path: field,
+          message: `"${field}" cannot be combined with "sources"; the two source modes conflict.`,
+          suggestion: field === 'postmanCollection' ? 'Add a collection/postman entry to "sources" instead' : 'Move this value into a documentation/html entry in "sources"',
+        });
+      }
+    }
+    if (cli.docsRoot !== undefined) issues.push({ path: '--docs', message: 'cannot be combined with configured "sources"', suggestion: 'Select configured sources with --source <id>' });
+    if (cli.postmanCollection !== undefined) issues.push({ path: '--postman', message: 'cannot be combined with configured "sources"', suggestion: 'Add a collection/postman entry to "sources" instead' });
+  }
+
+  const declared = configured ?? legacySources(config);
+  const legacy = !configured;
+  const ids = new Set<string>();
+  for (const [index, source] of declared.entries()) {
+    if (ids.has(source.id)) issues.push({ path: `sources.${index}.id`, message: `Duplicate source ID "${source.id}"` });
+    ids.add(source.id);
+  }
+
+  const selectedIds = cli.sourceIds?.length ? new Set(cli.sourceIds) : undefined;
+  for (const id of selectedIds ?? []) {
+    if (!ids.has(id)) {
+      const suggestion = closestName(id, [...ids]);
+      issues.push({ path: '--source', message: `Unknown source ID "${id}"`, suggestion: suggestion ? `Did you mean "${suggestion}"?` : `Configured sources: ${[...ids].join(', ') || 'none'}` });
+    }
+  }
+
+  const resolved: ResolvedSourceConfig[] = [];
+  for (const [index, source] of declared.entries()) {
+    const at = legacy ? (isHtmlSource(source) ? 'docsRoot' : 'postmanCollection') : `sources.${index}`;
+    const expectedProvider = SOURCE_KIND_PROVIDERS[source.kind];
+    if (!expectedProvider) {
+      issues.push({
+        path: `${at}.kind`,
+        message: `No provider is registered for source kind "${source.kind}".`,
+        suggestion: `Supported kinds: ${Object.keys(SOURCE_KIND_PROVIDERS).join(', ')}`,
+      });
+      continue;
+    }
+    if (source.provider && source.provider !== expectedProvider) {
+      const known = Object.values(SOURCE_KIND_PROVIDERS);
+      issues.push({
+        path: `${at}.provider`,
+        message: known.includes(source.provider)
+          ? `Provider "${source.provider}" cannot handle source kind "${source.kind}".`
+          : `Unknown provider "${source.provider}".`,
+        suggestion: `Use "${expectedProvider}" or omit the field`,
+      });
+    }
+    if (!isHtmlSource(source)) {
+      for (const field of HTML_ONLY_FIELDS) {
+        if (source[field] !== undefined) issues.push({ path: `${at}.${field}`, message: `"${field}" applies only to documentation/html sources.` });
+      }
+    }
+    if (source.adapter && !DOCUMENTATION_ADAPTERS.includes(source.adapter)) {
+      issues.push({ path: `${at}.adapter`, message: `Unknown documentation adapter "${source.adapter}".`, suggestion: `Available adapters: ${DOCUMENTATION_ADAPTERS.join(', ')}` });
+    }
+    for (const [lineageIndex, lineage] of (source.lineage ?? []).entries()) {
+      if (lineage.sourceId === source.id) issues.push({ path: `${at}.lineage.${lineageIndex}.sourceId`, message: 'A source cannot declare lineage to itself' });
+      else if (!ids.has(lineage.sourceId)) issues.push({ path: `${at}.lineage.${lineageIndex}.sourceId`, message: `Lineage references unknown source "${lineage.sourceId}"` });
+    }
+
+    if (selectedIds && !selectedIds.has(source.id)) continue;
+
+    if (isHtmlSource(source)) {
+      const location = absoluteHttpUrl(source.location);
+      if (!location) {
+        issues.push({ path: `${at}${legacy ? '' : '.location'}`, message: `Documentation location must be an absolute http(s) URL, received "${source.location}"` });
+        continue;
+      }
+      let htmlSettings = mergeHtmlSettings({}, {});
+      let profileChain: string[] | undefined;
+      if (source.profile) {
+        const result = resolveProfile(source.profile, profiles, `${at}.profile`);
+        issues.push(...result.issues);
+        if (result.profile) {
+          htmlSettings = result.profile.settings;
+          profileChain = result.profile.chain;
+        }
+      }
+      issues.push(...validateHtmlSettings(source.html, `${at}.html`));
+      htmlSettings = mergeHtmlSettings(htmlSettings, source.html);
+      const pages = (source.pages ?? []).flatMap((page) => {
+        try {
+          return [new URL(page, location).toString()];
+        } catch {
+          issues.push({ path: `${at}.pages`, message: `Invalid page "${page}"` });
+          return [];
+        }
+      });
+      resolved.push({
+        ...source,
+        configuredLocation: source.location,
+        location,
+        provider: expectedProvider,
+        htmlSettings: Object.keys(htmlSettings).length ? htmlSettings : undefined,
+        profileChain,
+        pages,
+        maxPages: source.maxPages ?? config.maxPages,
+        allow: source.allow ?? config.allow ?? [],
+        deny: source.deny ?? config.deny ?? [],
+        legacy: legacy || undefined,
+      });
+    } else if (isFileSource(source)) {
+      const location = path.resolve(source.location);
+      try {
+        if (!(await fs.stat(location)).isFile()) throw new Error('not a file');
+      } catch {
+        issues.push({ path: `${at}${legacy ? '' : '.location'}`, message: `Source file does not exist or is not a file: ${source.location}` });
+        continue;
+      }
+      resolved.push({ ...source, configuredLocation: source.location, location, provider: expectedProvider, legacy: legacy || undefined });
+    }
+  }
+
+  const htmlSources = resolved.filter(isHtmlSource);
+  if (cli.allSite) {
+    for (const source of htmlSources) source.pages = [];
+  } else if (cli.pages?.length && configured) {
+    if (htmlSources.length !== 1) {
+      issues.push({ path: '--page', message: `applies to exactly one documentation/html source, but ${htmlSources.length} are selected`, suggestion: 'Select one source with --source <id>' });
+    } else {
+      htmlSources[0].pages = cli.pages.map((page) => new URL(page, htmlSources[0].location).toString());
+    }
+  }
+  if (cli.maxPages !== undefined) {
+    for (const source of htmlSources) source.maxPages = cli.maxPages;
+  }
+  if (!issues.length && !resolved.length) {
+    issues.push({ path: configured ? 'sources' : 'docsRoot', message: 'No evidence source is configured.', suggestion: 'Provide --docs, set docsRoot, or add an entry to "sources"' });
+  }
+  return { sources: resolved, issues };
+}

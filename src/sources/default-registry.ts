@@ -16,6 +16,11 @@ export class EvidenceProviderRegistry {
     const result = await selection.handler.extract(input, { capturedAt });
     return { ...result, diagnostics: [selection.diagnostic, ...result.diagnostics] };
   }
+
+  provider(name: string): { name: string; version: string } | undefined {
+    const provider = this.providers.find(name);
+    return provider ? { name: provider.name, version: provider.version } : undefined;
+  }
 }
 
 export function createDefaultProviderRegistry(): EvidenceProviderRegistry {

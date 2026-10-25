@@ -129,6 +129,49 @@ async function assertCorePackage(outputDir: string): Promise<void> {
   }
 }
 
+test('CLI registers arbitrary configured sources with stable identities and lineage', async (t) => {
+  const server = await startFixtureServer();
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-sources-'));
+  t.after(async () => {
+    await server.close();
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  const collection = path.join(workDir, 'collection.json');
+  await fs.writeFile(collection, JSON.stringify({ info: { name: 'Fixture' }, item: [{ name: 'Item', request: { method: 'GET', url: `${server.origin}/api/item?limit=7` } }] }));
+  const outputDir = path.join(workDir, 'out');
+  const configPath = path.join(workDir, 'sources.config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    outputDir,
+    dryRun: true,
+    sources: [
+      { id: 'docs-release-a', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['item'], revision: 'release-a', environment: 'staging', label: 'Release A' },
+      { id: 'docs-release-b', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['multi'], revision: 'release-b', lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }] },
+      { id: 'supporting-collection', kind: 'collection/postman', location: collection, revision: 'export-a' },
+    ],
+  }));
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+
+  assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+  const sources = (await readJson(path.join(outputDir, 'sources.json'))).sources as Array<Record<string, any>>;
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  assert.deepEqual(byId.get('docs-release-a')?.revision, { kind: 'label', value: 'release-a' });
+  assert.deepEqual(byId.get('docs-release-a')?.scope, { environment: 'staging' });
+  assert.deepEqual(byId.get('docs-release-b')?.lineage, [{ relation: 'supersedes', sourceId: 'docs-release-a' }]);
+  assert.equal(byId.get('supporting-collection')?.kind, 'collection/postman');
+  const members = (id: string) => sources.filter((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === id));
+  assert.deepEqual(members('docs-release-a').map((source) => source.locator), [`${server.origin}/docs/item`]);
+  assert.deepEqual(members('docs-release-b').map((source) => source.locator), [`${server.origin}/docs/multi`]);
+  assert.equal(members('supporting-collection').length, 1);
+
+  const discovery = await readJson(path.join(outputDir, 'discovery.json'));
+  assert.deepEqual(discovery.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection']);
+  assert.equal(discovery.sources[1].operationCandidates, 2);
+  const manifest = await readJson(path.join(outputDir, 'manifest.json'));
+  assert.deepEqual(manifest.configuration.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection']);
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  assert.deepEqual(inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(), ['operation:get:/api/a', 'operation:get:/api/b', 'operation:get:/api/item']);
+});
+
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {
   const server = await startFixtureServer();
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));

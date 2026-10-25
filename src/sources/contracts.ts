@@ -1,6 +1,7 @@
 import type { DocumentationPage, Endpoint, PostmanCollectionEvidence } from '../types.js';
 import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.js';
 import type { HtmlExtractionSettings } from '../configuration/model.js';
+import type { ConfiguredSourceReference } from './configured.js';
 
 export interface Confidence {
   score: number;
@@ -11,6 +12,7 @@ export interface AdapterContext {
   capturedAt: string;
   provider: { name: string; version: string };
   htmlSettings?: HtmlExtractionSettings;
+  configuredSource?: ConfiguredSourceReference;
 }
 
 export interface DocumentationAdapter {
@@ -30,6 +32,7 @@ export interface SourceInput {
   selectedProvider?: string;
   selectedAdapter?: string;
   htmlSettings?: HtmlExtractionSettings;
+  configuredSource?: ConfiguredSourceReference;
 }
 
 export interface EvidenceProviderContext {

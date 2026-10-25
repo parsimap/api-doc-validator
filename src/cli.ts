@@ -3,8 +3,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { ConfigurationError } from './configuration/model.js';
-import { loadDocumentation } from './crawl.js';
-import { createDefaultProviderRegistry, htmlDocumentationSource, postmanCollectionSource } from './sources/default-registry.js';
+import { acquireDocumentation, combineCrawls, documentationSourceInput, registerConfiguredSources } from './acquisition.js';
+import { createDefaultProviderRegistry, postmanCollectionSource } from './sources/default-registry.js';
+import { configuredSourceReference } from './sources/configured.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
 import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
@@ -26,7 +27,7 @@ import { projectResolvedContract } from './reconciliation/resolved.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import { assertOutputPackageIntegrity } from './output/package-integrity.js';
-import type { DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
+import type { DocumentationContract, Execution, MaterializedRequest, PostmanCollectionEvidence, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
   const configured = config.acceptance?.applicationStatus;
@@ -159,15 +160,18 @@ async function main(): Promise<void> {
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
 
-  console.log(`[discover] mode=${config.pages?.length ? 'selected-pages' : 'site-crawl'} root=${config.docsRoot}`);
-  const crawl = await loadDocumentation(config, ({ visited, url }) => {
-    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] visited=${visited} ${url}`);
+  const acquisitions = await acquireDocumentation(config, (source, { visited, url }) => {
+    if (visited === 1) console.log(`[discover] source=${source.id} mode=${source.pages?.length ? 'selected-pages' : 'site-crawl'} root=${source.location}`);
+    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] source=${source.id} visited=${visited} ${url}`);
   });
+  const crawl = combineCrawls(acquisitions);
+  const documentationRootByPage = new Map(acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => [page.url, source.location] as const)));
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
   const providerRegistry = createDefaultProviderRegistry();
   const extractionCapturedAt = nowIso();
-  const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page), extractionCapturedAt)));
+  const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
+  const extractionResults = await Promise.all(extractionInputs.map(({ source, page }) => providerRegistry.extract(documentationSourceInput(source, page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
   const extractedCandidates = extractionResults.flatMap((result) => result.operationCandidates);
@@ -184,12 +188,18 @@ async function main(): Promise<void> {
     ...application.candidate,
     contract: normalizeDocumentedContractValues(application.candidate.contract),
   }));
-  const postman = await loadPostmanCollection(config.postmanCollection);
-  if (postman) {
-    console.log(`[postman] loaded ${postman.requests.length} requests from ${postman.name}`);
-    const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
-    evidenceLedger.addProviderResult(await providerRegistry.extract(postmanCollectionSource(postman, operationTargets), extractionCapturedAt));
+  const postmanCollections: PostmanCollectionEvidence[] = [];
+  const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
+  for (const source of config.sources.filter((candidate) => candidate.kind === 'collection/postman')) {
+    const collection = await loadPostmanCollection(source.location);
+    console.log(`[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`);
+    postmanCollections.push(collection);
+    evidenceLedger.addProviderResult(await providerRegistry.extract({
+      ...postmanCollectionSource(collection, operationTargets),
+      configuredSource: configuredSourceReference(source),
+    }, extractionCapturedAt));
   }
+  registerConfiguredSources(evidenceLedger, config.sources, providerRegistry, extractionCapturedAt);
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);
@@ -208,7 +218,29 @@ async function main(): Promise<void> {
     stats: crawl.stats,
     truncated: crawl.truncated,
     failures: crawl.failures,
-    extraction: extractionResults.map((result) => ({
+    sources: config.sources.map((source) => {
+      const acquisition = acquisitions.find((candidate) => candidate.source.id === source.id);
+      const results = extractionResults.filter((_, index) => extractionInputs[index].source.id === source.id);
+      return {
+        id: source.id,
+        kind: source.kind,
+        provider: source.provider,
+        adapter: source.adapter,
+        profiles: source.profileChain ?? [],
+        location: source.configuredLocation,
+        acquisition: acquisition ? {
+          mode: acquisition.crawl.mode,
+          selectedPages: source.pages ?? [],
+          stats: acquisition.crawl.stats,
+          truncated: acquisition.crawl.truncated,
+          failures: acquisition.crawl.failures,
+        } : undefined,
+        pagesWithOperations: results.filter((result) => result.operationCandidates.length > 0).length,
+        operationCandidates: results.reduce((total, result) => total + result.operationCandidates.length, 0),
+      };
+    }),
+    extraction: extractionResults.map((result, index) => ({
+      configuredSourceId: extractionInputs[index].source.id,
       sourceId: result.source.id,
       sourceKind: result.source.kind,
       provider: result.source.provider,
@@ -250,8 +282,8 @@ async function main(): Promise<void> {
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
     console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
-    const postmanMatches = matchPostman(contract.endpoint, postman);
-    const probePlan = generateVerificationCases(contract, config);
+    const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
+    const probePlan = generateVerificationCases(contract, { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot });
     let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
     executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
     executions = enrichExecutionEvidence(contract, executions);
@@ -260,7 +292,7 @@ async function main(): Promise<void> {
     const comparison = compareEvidence({
       contract,
       postmanMatches,
-      postmanAvailable: Boolean(postman),
+      postmanAvailable: postmanCollections.length > 0,
       executions,
       observedShape,
       documentedShape,
@@ -272,7 +304,7 @@ async function main(): Promise<void> {
       config,
       contract,
       postmanMatches,
-      postmanAvailable: Boolean(postman),
+      postmanAvailable: postmanCollections.length > 0,
       executions,
       observedShape,
       documentedShape,

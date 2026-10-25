@@ -23,7 +23,7 @@ import {
 import { validateArtifact } from '../src/output/artifact-validation.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
-  assert.equal((sourceDescriptorSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.equal((sourceDescriptorSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.1.0');
   assert.equal((evidenceItemSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.equal((sourceRegistrySchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.equal((evidenceLedgerSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');

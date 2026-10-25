@@ -20,6 +20,7 @@ export function createHtmlDocumentationProvider(adapters: DeterministicHandlerRe
         capturedAt: context.capturedAt,
         provider: { name: this.name, version: this.version },
         htmlSettings: input.htmlSettings,
+        configuredSource: input.configuredSource,
       });
       return { ...result, diagnostics: [selection.diagnostic, ...result.diagnostics] };
     },
