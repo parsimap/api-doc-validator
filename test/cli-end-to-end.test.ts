@@ -138,6 +138,14 @@ test('CLI registers arbitrary configured sources with stable identities and line
   });
   const collection = path.join(workDir, 'collection.json');
   await fs.writeFile(collection, JSON.stringify({ info: { name: 'Fixture' }, item: [{ name: 'Item', request: { method: 'GET', url: `${server.origin}/api/item?limit=7` } }] }));
+  const contract = path.join(workDir, 'contract.json');
+  await fs.writeFile(contract, JSON.stringify({
+    schemaVersion: '1.0.0',
+    operations: [
+      { endpoint: { method: 'GET', path: '/api/item' }, parameters: [{ name: 'limit', location: 'query', type: 'string' }, { name: 'verbose', location: 'query', type: 'boolean' }] },
+      { documentationUrl: `${server.origin}/docs/about`, service: 'About', endpoint: { method: 'GET', path: '/api/about' }, requestExamples: [{ url: `${server.origin}/api/about?lang=en` }] },
+    ],
+  }));
   const outputDir = path.join(workDir, 'out');
   const configPath = path.join(workDir, 'sources.config.json');
   await fs.writeFile(configPath, JSON.stringify({
@@ -145,8 +153,9 @@ test('CLI registers arbitrary configured sources with stable identities and line
     dryRun: true,
     sources: [
       { id: 'docs-release-a', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['item'], revision: 'release-a', environment: 'staging', label: 'Release A' },
-      { id: 'docs-release-b', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['multi'], revision: 'release-b', lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }] },
+      { id: 'docs-release-b', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['multi', 'about'], revision: 'release-b', lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }] },
       { id: 'supporting-collection', kind: 'collection/postman', location: collection, revision: 'export-a' },
+      { id: 'manual-contract-fragment', kind: 'manual/contract', location: contract, revision: 'review-draft-1' },
     ],
   }));
   await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
@@ -160,16 +169,32 @@ test('CLI registers arbitrary configured sources with stable identities and line
   assert.equal(byId.get('supporting-collection')?.kind, 'collection/postman');
   const members = (id: string) => sources.filter((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === id));
   assert.deepEqual(members('docs-release-a').map((source) => source.locator), [`${server.origin}/docs/item`]);
-  assert.deepEqual(members('docs-release-b').map((source) => source.locator), [`${server.origin}/docs/multi`]);
+  assert.deepEqual(members('docs-release-b').map((source) => source.locator).sort(), [`${server.origin}/docs/about`, `${server.origin}/docs/multi`]);
   assert.equal(members('supporting-collection').length, 1);
+  assert.deepEqual(members('manual-contract-fragment').map((source) => source.kind), ['manual/contract']);
 
   const discovery = await readJson(path.join(outputDir, 'discovery.json'));
-  assert.deepEqual(discovery.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection']);
+  assert.deepEqual(discovery.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
   assert.equal(discovery.sources[1].operationCandidates, 2);
+  assert.equal(discovery.nonEndpointPages, 0);
+  const contractCodes = discovery.manualContracts[0].diagnostics.map((diagnostic: { code: string }) => diagnostic.code);
+  assert.ok(contractCodes.includes('MANUAL_CONTRACT_ATTACHED') && contractCodes.includes('MANUAL_CONTRACT_RESCUED_PAGE'), contractCodes.join(','));
   const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-  assert.deepEqual(manifest.configuration.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection']);
+  assert.deepEqual(manifest.configuration.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
+  assert.ok(manifest.providers.some((provider: { name: string }) => provider.name === 'manual-contract'));
   const inventory = await readJson(path.join(outputDir, 'inventory.json'));
-  assert.deepEqual(inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(), ['operation:get:/api/a', 'operation:get:/api/b', 'operation:get:/api/item']);
+  assert.deepEqual(inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(), ['operation:get:/api/a', 'operation:get:/api/about', 'operation:get:/api/b', 'operation:get:/api/item']);
+
+  // The explicit contract participates in planning, conflicts, probes, and reporting.
+  const about = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/about');
+  assert.equal(about.documentationUrl, `${server.origin}/docs/about`);
+  const aboutReport = await readJson(path.join(outputDir, about.artifacts.report));
+  assert.equal(aboutReport.operation.path, '/api/about');
+  const item = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/item');
+  const itemPlanning = await readJson(path.join(outputDir, item.artifacts.planningContract));
+  assert.ok(itemPlanning.contract.parameters.some((parameter: { name: string }) => parameter.name === 'verbose'));
+  const conflicts = await readJson(path.join(outputDir, 'source-conflicts.json'));
+  assert.ok(conflicts.sourceConflicts.some((conflict: { subjectId: string }) => conflict.subjectId === 'operation:get:/api/item#parameter:query:limit:type'));
 });
 
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {

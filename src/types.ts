@@ -84,7 +84,7 @@ export interface DocumentationContract {
   semanticAssertions?: SemanticAssertion[];
   sampleRequests?: RequestInput[];
   sampleResponses?: DocumentedResponseSample[];
-  sourceCompleteness?: { responses?: { status?: string }; [key: string]: unknown };
+  sourceCompleteness?: { responses?: { status?: string; [key: string]: unknown }; [key: string]: unknown };
   successCriteria?: { applicationStatus?: ApplicationStatusPolicy; [key: string]: unknown };
   documentedResponse?: { kind?: string; type?: string; format?: string; mediaTypes?: string[]; evidence?: Evidence; [key: string]: unknown };
   source?: { staticContentLikelyIncomplete?: boolean; [key: string]: unknown };

@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { MANUAL_CONTRACT_SCHEMA_PATH } from '../contracts/manual-contract.js';
+import { validateArtifact } from '../output/artifact-validation.js';
 import { closestName } from './schema.js';
 import { mergeHtmlSettings, resolveProfile, validateHtmlSettings, type ProfileRegistry } from './profiles.js';
 import type { ConfigurationIssue, ResolvedSourceConfig, SourceConfig } from './model.js';
@@ -9,6 +11,7 @@ import type { CliArgs, ValidatorConfig } from '../types.js';
 export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> = {
   'documentation/html': 'html-documentation',
   'collection/postman': 'postman-collection',
+  'manual/contract': 'manual-contract',
 };
 export const DOCUMENTATION_ADAPTERS: readonly string[] = ['html-semantic'];
 
@@ -41,6 +44,16 @@ export function legacySources(config: ValidatorConfig): SourceConfig[] {
     sources.push({ id: LEGACY_POSTMAN_SOURCE_ID, kind: 'collection/postman', location: config.postmanCollection });
   }
   return sources;
+}
+
+async function manualContractIssues(file: string): Promise<string[]> {
+  let document: unknown;
+  try {
+    document = JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    return [`not readable JSON (${error instanceof Error ? error.message : String(error)})`];
+  }
+  return validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, document);
 }
 
 export interface SourceResolutionInput {
@@ -180,6 +193,14 @@ export async function resolveSources(input: SourceResolutionInput): Promise<{ so
       } catch {
         issues.push({ path: `${at}${legacy ? '' : '.location'}`, message: `Source file does not exist or is not a file: ${source.location}` });
         continue;
+      }
+      if (source.kind === 'manual/contract') {
+        // Contract files are validated with configuration, before any network activity.
+        const contractIssues = await manualContractIssues(location);
+        if (contractIssues.length) {
+          issues.push(...contractIssues.map((message) => ({ path: `${at}.location`, message: `Contract file ${source.location} is invalid: ${message}` })));
+          continue;
+        }
       }
       resolved.push({ ...source, configuredLocation: source.location, location, provider: expectedProvider, legacy: legacy || undefined });
     }

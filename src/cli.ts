@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
@@ -20,6 +21,9 @@ import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
+import { associateManualContracts } from './evidence/manual-contracts.js';
+import { sha256 } from './evidence/identity.js';
+import type { ExtractionResult } from './evidence/model.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
 import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
@@ -174,9 +178,22 @@ async function main(): Promise<void> {
   const extractionResults = await Promise.all(extractionInputs.map(({ source, page }) => providerRegistry.extract(documentationSourceInput(source, page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
-  const extractedCandidates = extractionResults.flatMap((result) => result.operationCandidates);
+  const manualContractResults: ExtractionResult[] = [];
+  for (const source of config.sources.filter((candidate) => candidate.kind === 'manual/contract')) {
+    const text = await fs.readFile(source.location, 'utf8');
+    const result = await providerRegistry.extract({
+      kind: 'manual/contract',
+      manualContract: { locator: source.configuredLocation, revision: sha256(text), document: JSON.parse(text) },
+      configuredSource: configuredSourceReference(source),
+    }, extractionCapturedAt);
+    console.log(`[contract] source=${source.id} loaded ${result.operationCandidates.length} explicit operations`);
+    evidenceLedger.addProviderResult(result);
+    manualContractResults.push(result);
+  }
+  const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
+  const extractedCandidates = manualContracts.candidates;
   const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
-  const rescuedOverrideApplications = extractionResults.flatMap((result) => {
+  const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
     const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
     return rescued ? [rescued] : [];
   });
@@ -248,6 +265,12 @@ async function main(): Promise<void> {
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,
     })),
+    manualContracts: manualContractResults.map((result) => ({
+      sourceId: result.source.id,
+      locator: result.source.locator,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: [...result.diagnostics, ...manualContracts.diagnostics.filter((diagnostic) => diagnostic.sourceId === result.source.id)],
+    })),
     configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
       matchedKey: application.matchedKey,
       sourceId: application.result.source.id,
@@ -272,7 +295,7 @@ async function main(): Promise<void> {
     },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
     duplicateEndpointPages: deduped.duplicates,
-    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator)).length,
+    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator) && !manualContracts.rescuedLocators.has(result.source.locator)).length,
   }, collectSecrets(config));
 
   const executor = createHttpExecutor(config);

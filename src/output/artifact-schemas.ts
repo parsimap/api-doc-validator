@@ -5,6 +5,9 @@ import { CLAIM_GROUP_SCHEMA_VERSION, SOURCE_CONFLICT_SCHEMA_VERSION } from '../e
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { PLANNING_CONTRACT_SCHEMA_VERSION } from '../reconciliation/planning.js';
 import { RESOLVED_CONTRACT_SCHEMA_VERSION } from '../reconciliation/resolved.js';
+import { MANUAL_CONTRACT_SCHEMA_PATH, manualContractSchema } from '../contracts/manual-contract.js';
+
+export { MANUAL_CONTRACT_SCHEMA_PATH } from '../contracts/manual-contract.js';
 import { writeJson } from '../util.js';
 
 export type JsonSchema = Readonly<Record<string, unknown>>;
@@ -658,6 +661,7 @@ export const foundationalArtifactSchemas = {
   evidenceIndex: { path: EVIDENCE_INDEX_SCHEMA_PATH, schema: evidenceIndexSchema },
   endpointReport: { path: ENDPOINT_REPORT_SCHEMA_PATH, schema: endpointReportSchema },
   executionEvidence: { path: EXECUTION_EVIDENCE_SCHEMA_PATH, schema: executionEvidenceSchema },
+  manualContract: { path: MANUAL_CONTRACT_SCHEMA_PATH, schema: manualContractSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

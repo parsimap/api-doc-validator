@@ -26,6 +26,7 @@ import {
   EVIDENCE_INDEX_SCHEMA_PATH,
   ENDPOINT_REPORT_SCHEMA_PATH,
   EXECUTION_EVIDENCE_SCHEMA_PATH,
+  MANUAL_CONTRACT_SCHEMA_PATH,
   CLAIM_GROUPS_ARTIFACT_VERSION,
   SOURCE_CONFLICTS_ARTIFACT_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
@@ -64,6 +65,7 @@ export interface CoreArtifactReferences {
     evidenceIndex: typeof EVIDENCE_INDEX_SCHEMA_PATH;
     endpointReport: typeof ENDPOINT_REPORT_SCHEMA_PATH;
     executionEvidence: typeof EXECUTION_EVIDENCE_SCHEMA_PATH;
+    manualContract: typeof MANUAL_CONTRACT_SCHEMA_PATH;
   };
   planningContracts: Array<{
     operationId: string;
@@ -208,6 +210,7 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_PATH,
       endpointReport: ENDPOINT_REPORT_SCHEMA_PATH,
       executionEvidence: EXECUTION_EVIDENCE_SCHEMA_PATH,
+      manualContract: MANUAL_CONTRACT_SCHEMA_PATH,
     },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
