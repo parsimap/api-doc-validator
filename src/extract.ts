@@ -136,7 +136,8 @@ function parseRequired(value?: string, headerText = ''): boolean | undefined {
 
 function extractDefault(text: string): string | undefined {
   const m = String(text).match(/default(?:\s+value)?\s*[:=]?\s*[`"']?([^,;\s`"']+)/i);
-  return m?.[1];
+  // Sentence punctuation after the value ("Default: 20.") is not part of it.
+  return m?.[1].replace(/(?<=\w)[.)]+$/, '');
 }
 
 function extractAllowedValues(text: string, codeValues: string[] = []): string[] {
@@ -365,7 +366,9 @@ function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: Code
     const first = examples[0];
     try {
       const u = new URL(first.url);
-      return { method: first.method, path: u.pathname, raw: `${u.origin}${u.pathname}`, evidence: { class: 'documented', source: first.evidence?.source ?? 'example' }, alternatives: [] };
+      let examplePath = u.pathname;
+      try { examplePath = decodeURIComponent(u.pathname); } catch { /* keep encoded path */ }
+      return { method: first.method, path: examplePath, raw: `${u.origin}${u.pathname}`, evidence: { class: 'documented', source: first.evidence?.source ?? 'example' }, alternatives: [] };
     } catch { /* fall through */ }
   }
 
