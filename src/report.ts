@@ -2,6 +2,11 @@ import path from 'node:path';
 import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
+import { endpointArtifactSlug } from './output/paths.js';
+import { buildEvidenceIndex, executionEvidenceArtifact } from './output/evidence-index.js';
+import { ENDPOINT_REPORT_SCHEMA_PATH, EVIDENCE_INDEX_SCHEMA_PATH, EXECUTION_EVIDENCE_SCHEMA_PATH } from './output/artifact-schemas.js';
+import { assertValidArtifact } from './output/artifact-validation.js';
+import { writeCompatibilityIndex } from './output/run-artifacts.js';
 import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
 
 interface ResponseVariant extends UnknownRecord {
@@ -40,12 +45,6 @@ interface ReviewReport {
   documentationUrl?: string;
   sourceCompleteness?: DocumentationContract['sourceCompleteness'];
   executions?: ReviewExecution[];
-}
-
-function endpointSlug(contract: DocumentationContract): string {
-  const method = contract.endpoint?.method?.toLowerCase() ?? 'unknown';
-  const endpointPath = contract.endpoint?.path?.replace(/[{}:]/g, '') ?? contract.service;
-  return slugify(`${method}-${endpointPath}`);
 }
 
 function displayValue(value: JsonValue | undefined): OptionalScalar {
@@ -252,7 +251,7 @@ function debugSource(contract: DocumentationContract) {
 
 export async function writeEndpointReport({ config, contract, postmanMatches, postmanAvailable, executions, observedShape, documentedShape: _documentedShape, findings, unknowns, probeSummary }: WriteEndpointReportInput): Promise<ReportEntry> {
   const secrets = collectSecrets(config);
-  const slug = endpointSlug(contract);
+  const slug = endpointArtifactSlug(contract);
   const dir = path.join(config.outputDir, 'endpoints', slug);
   await ensureDir(path.join(dir, 'evidence'));
   await ensureDir(path.join(dir, 'debug'));
@@ -270,16 +269,25 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
     probeSummary: redactDeep(probeSummary, secrets),
   });
   const report = { generatedAt: nowIso(), ...models.report };
+  const evidenceIndex = buildEvidenceIndex(safeExecutions);
+  const executionArtifacts = safeExecutions.map((execution) => ({
+    path: executionEvidenceArtifact(String(execution.id ?? 'execution')),
+    value: buildEvidenceArtifact(execution),
+  }));
+  assertValidArtifact(ENDPOINT_REPORT_SCHEMA_PATH, report, `endpoints/${slug}/report.json`);
+  assertValidArtifact(EVIDENCE_INDEX_SCHEMA_PATH, evidenceIndex, `endpoints/${slug}/evidence/index.json`);
+  for (const artifact of executionArtifacts) assertValidArtifact(EXECUTION_EVIDENCE_SCHEMA_PATH, artifact.value, `endpoints/${slug}/${artifact.path}`);
 
   await writeCompactJson(path.join(dir, 'openapi-input.json'), models.openapiInput, secrets);
   await writeJson(path.join(dir, 'report.json'), report, secrets);
+  await writeJson(path.join(dir, 'evidence', 'index.json'), evidenceIndex, secrets);
   await writeJson(path.join(dir, 'debug', 'source.json'), debugSource(safeContract), secrets);
   await writeText(path.join(dir, 'review.md'), reviewMarkdown(models.openapiInput as ReviewOpenApiInput, report as ReviewReport), secrets);
 
-  for (const execution of safeExecutions) {
+  for (const artifact of executionArtifacts) {
     await writeJson(
-      path.join(dir, 'evidence', `${slugify(execution.id)}.json`),
-      buildEvidenceArtifact(execution),
+      path.join(dir, ...artifact.path.split('/')),
+      artifact.value,
       secrets,
     );
   }
@@ -288,32 +296,5 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
 }
 
 export async function writeIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
-  const index = {
-    schemaVersion: 6,
-    generatedAt: nowIso(),
-    documentationRoot: config.docsRoot,
-    apiBaseUrl: config.apiBaseUrl,
-    dryRun: config.dryRun,
-    discoveryMode: crawl.mode,
-    selectedPages: config.pages ?? [],
-    crawl: crawl.stats,
-    crawlTruncated: crawl.truncated,
-    crawlFailures: crawl.failures,
-    endpoints: entries.map((entry) => ({
-      slug: entry.slug,
-      service: entry.report.service,
-      documentationUrl: entry.report.documentationUrl,
-      method: entry.report.operation?.method,
-      path: entry.report.operation?.path,
-      responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
-      findingCount: entry.report.findings?.length ?? 0,
-      highSeverityFindingCount: (entry.report.findings ?? []).filter((finding) => finding.severity === 'high').length,
-      pendingDecisionCount: (entry.report.decisions ?? []).filter((decision) => decision.status === 'pending').length,
-      openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
-      report: `endpoints/${entry.slug}/report.json`,
-      review: `endpoints/${entry.slug}/review.md`,
-    })),
-  };
-  await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));
-  return index;
+  return writeCompatibilityIndex(config, entries, crawl);
 }

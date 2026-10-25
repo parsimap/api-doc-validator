@@ -133,16 +133,29 @@ test('writes compact AI input, combined evidence, concise report, and debug sour
   assert.ok(!JSON.stringify(report).includes('"items":[]'));
 
   const evidence = JSON.parse(await fs.readFile(path.join(dir, 'evidence', 'boolean-details-false.json'), 'utf8'));
+  assert.equal(evidence.schemaVersion, '1.0.0');
   assert.deepEqual(evidence.response.json, { items: [], status: 'OK' });
   assert.ok(!('bodyText' in evidence.response));
   assert.ok(!('attempts' in evidence));
+  const evidenceIndex = JSON.parse(await fs.readFile(path.join(dir, 'evidence', 'index.json'), 'utf8'));
+  assert.equal(evidenceIndex.schemaVersion, '1.0.0');
+  assert.deepEqual(evidenceIndex.executions[0], {
+    executionId: 'boolean-details-false',
+    probeFamily: 'boolean-toggle',
+    result: 'pass',
+    httpStatus: 200,
+    acceptance: 'accepted',
+    payloadKind: 'json',
+    observations: { structuralComparison: true, semanticAssertionResults: ['confirmed'] },
+    artifact: 'evidence/boolean-details-false.json',
+  });
   const debug = JSON.parse(await fs.readFile(path.join(dir, 'debug', 'source.json'), 'utf8'));
   assert.ok(debug.documentedResponseFields[0].pathSegments);
   await assert.rejects(fs.access(path.join(dir, 'source.json')));
   await assert.rejects(fs.access(path.join(dir, 'requests')));
   await assert.rejects(fs.access(path.join(dir, 'responses')));
 
-  for (const file of ['openapi-input.json', 'report.json', 'review.md', path.join('evidence', 'boolean-details-false.json')]) {
+  for (const file of ['openapi-input.json', 'report.json', 'review.md', path.join('evidence', 'index.json'), path.join('evidence', 'boolean-details-false.json')]) {
     const contents = await fs.readFile(path.join(dir, file), 'utf8');
     assert.ok(!contents.includes('runtime-secret'));
     assert.ok(!contents.includes('postman-secret'));

@@ -1,0 +1,178 @@
+import type { ClaimGroup } from '../evidence/claim-groups.js';
+import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
+import { operationId } from '../evidence/identity.js';
+import type { ReconciliationResolution } from '../reconciliation/planning.js';
+import type { DocumentationContract, JsonValue, ResponseField } from '../types.js';
+import {
+  ENDPOINT_CONTRACT_SCHEMA_VERSION,
+  type CompletenessStatus,
+  type ContractParameter,
+  type ContractResponseField,
+  type ContractStage,
+  type EndpointContractProjection,
+  type ParameterLocation,
+  type PathConfidence,
+} from './model.js';
+
+const LOCATIONS = new Set<ParameterLocation>(['path', 'query', 'header', 'cookie', 'body', 'unknown']);
+const PATH_CONFIDENCE = new Set<PathConfidence>(['explicit', 'structural-root', 'structural-parent', 'synthetic-array-item', 'unresolved']);
+
+function evidenceFor(
+  evidence: readonly EvidenceItem[],
+  operation: string,
+  predicate: (item: EvidenceItem) => boolean,
+  fallback: readonly string[],
+): string[] {
+  const ids = evidence.filter((item) => item.subject.operationId === operation && predicate(item)).map((item) => item.id);
+  return ids.length ? [...new Set(ids)].sort() : [...fallback];
+}
+
+function completenessStatus(value: unknown): CompletenessStatus {
+  return value === 'complete' || value === 'partial' || value === 'unavailable' ? value : 'unavailable';
+}
+
+function responseField(
+  field: ResponseField,
+  evidenceIds: string[],
+): ContractResponseField {
+  return {
+    name: field.name,
+    path: field.path ?? null,
+    pathSegments: field.pathSegments ? structuredClone(field.pathSegments) : undefined,
+    pathConfidence: PATH_CONFIDENCE.has(field.pathConfidence as PathConfidence) ? field.pathConfidence as PathConfidence : 'unresolved',
+    type: field.type,
+    itemsType: field.itemsType,
+    required: field.required,
+    description: field.description,
+    example: field.example,
+    enum: field.allowedValues ? structuredClone(field.allowedValues) : undefined,
+    synthetic: field.synthetic,
+    evidenceIds,
+  };
+}
+
+function sourceStatus(contract: DocumentationContract, key: 'parameters' | 'responses' | 'semantics'): CompletenessStatus {
+  const section = contract.sourceCompleteness?.[key];
+  return completenessStatus(section && typeof section === 'object' && 'status' in section ? section.status : undefined);
+}
+
+export function projectEndpointContract(
+  candidate: OperationCandidate,
+  groups: readonly ClaimGroup[],
+  resolutions: readonly ReconciliationResolution[],
+  stage: ContractStage,
+  evidence: readonly EvidenceItem[] = [],
+): EndpointContractProjection {
+  const legacy = candidate.contract;
+  if (!legacy.endpoint) throw new Error(`Operation candidate ${candidate.id} has no endpoint identity`);
+  const operation = operationId(legacy.endpoint.method, legacy.endpoint.path);
+  const fallback = candidate.sourceEvidenceIds;
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const resolutionBySubject = new Map(resolutions.flatMap((resolution) => {
+    const group = groupById.get(resolution.claimGroupId);
+    return group ? [[group.subject.id, resolution] as const] : [];
+  }));
+  const projectedValue = <T extends JsonValue>(subjectId: string, value: T | undefined): T | undefined => {
+    const resolution = resolutionBySubject.get(subjectId);
+    if (!resolution) return value;
+    return resolution.status === 'selected' ? resolution.selectedValue as T : undefined;
+  };
+  const parameterEvidence = (location: string, name: string) => evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation-parameter' && item.subject.path?.[0] === location && item.subject.path?.[1] === name, fallback);
+  const fieldEvidence = (field: ResponseField) => evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation-response-field' && item.subject.path?.[0] === (field.path ?? field.name), fallback);
+  const generalEvidence = (kind: string) => evidenceFor(evidence, operation, (item) => item.subject.kind === kind, fallback);
+  const unresolvedClaimGroupIds = resolutions.filter((resolution) => resolution.status === 'unresolved').map((resolution) => resolution.claimGroupId);
+  const sourceEvidenceIds = [...new Set([...fallback, ...resolutions.flatMap((resolution) => resolution.evidenceIds)])].sort();
+
+  const parameters: ContractParameter[] = (legacy.parameters ?? []).map((parameter) => {
+    const legacyLocation = LOCATIONS.has(parameter.location as ParameterLocation) ? parameter.location as ParameterLocation : 'unknown';
+    const base = `${operation}#parameter:${legacyLocation}:${parameter.name}`;
+    const selectedLocation = projectedValue(`${base}:location`, legacyLocation);
+    const location = (selectedLocation ?? 'unknown') as ParameterLocation;
+    return {
+      name: parameter.name,
+      location,
+      type: projectedValue(`${base}:type`, parameter.type),
+      itemsType: parameter.itemsType,
+      required: projectedValue(`${base}:required`, parameter.required),
+      description: parameter.description,
+      example: projectedValue(`${base}:example`, parameter.example),
+      default: projectedValue(`${base}:default`, parameter.default),
+      minimum: projectedValue(`${base}:minimum`, parameter.min),
+      maximum: projectedValue(`${base}:maximum`, parameter.max),
+      enum: projectedValue(`${base}:enum`, parameter.allowedValues ? structuredClone(parameter.allowedValues) : undefined),
+      evidenceIds: parameterEvidence(location, parameter.name),
+    };
+  });
+  const applicationStatus = legacy.successCriteria?.applicationStatus;
+
+  return {
+    schemaVersion: ENDPOINT_CONTRACT_SCHEMA_VERSION,
+    stage,
+    operation: {
+      id: operation,
+      method: legacy.endpoint.method.toUpperCase(),
+      path: legacy.endpoint.path,
+      evidenceIds: evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation' && ['method', 'path'].includes(item.subject.property), fallback),
+    },
+    service: projectedValue(`${operation}#service`, legacy.service),
+    documentationUrl: legacy.documentationUrl,
+    authentication: Array.isArray(legacy.authentication) ? { statements: legacy.authentication.map(String), evidenceIds: generalEvidence('operation-authentication') } : undefined,
+    parameters,
+    requestExamples: (legacy.sampleRequests ?? []).map((request) => ({
+      method: request.method,
+      url: request.url,
+      headers: request.headers ? structuredClone(request.headers) : undefined,
+      body: request.body,
+      evidenceIds: generalEvidence('operation-request-example'),
+    })),
+    response: {
+      examples: (legacy.sampleResponses ?? []).map((example) => ({ value: structuredClone(example.value), evidenceIds: generalEvidence('operation-response-example') })),
+      fields: (legacy.documentedResponseFields ?? []).map((field) => {
+        const fieldPath = field.path ?? field.name;
+        const base = `${operation}#response-field:${fieldPath}`;
+        const projected = responseField(field, fieldEvidence(field));
+        projected.path = projectedValue(`${base}:path`, projected.path ?? undefined) ?? null;
+        projected.pathConfidence = projectedValue(`${base}:pathConfidence`, projected.pathConfidence) ?? 'unresolved';
+        projected.type = projectedValue(`${base}:type`, projected.type);
+        projected.required = projectedValue(`${base}:required`, projected.required);
+        return projected;
+      }),
+      binary: legacy.documentedResponse ? {
+        kind: String(legacy.documentedResponse.kind ?? 'binary'),
+        type: legacy.documentedResponse.type,
+        format: legacy.documentedResponse.format,
+        mediaTypes: legacy.documentedResponse.mediaTypes ? [...legacy.documentedResponse.mediaTypes] : undefined,
+        evidenceIds: generalEvidence('operation-binary-response'),
+      } : undefined,
+    },
+    applicationStatus: applicationStatus ? {
+      path: applicationStatus.path ?? null,
+      name: applicationStatus.name,
+      pathConfidence: PATH_CONFIDENCE.has(applicationStatus.pathConfidence as PathConfidence) ? applicationStatus.pathConfidence as PathConfidence : 'unresolved',
+      successValues: structuredClone(applicationStatus.successValues ?? applicationStatus.acceptedValues),
+      failureValues: structuredClone(applicationStatus.failureValues),
+      evidenceIds: generalEvidence('operation-application-status'),
+    } : undefined,
+    semanticAssertions: (legacy.semanticAssertions ?? []).map((assertion) => ({
+      id: assertion.id,
+      when: assertion.when ? structuredClone(assertion.when) : undefined,
+      assert: assertion.assert ? structuredClone(assertion.assert) : undefined,
+      confidence: assertion.confidence,
+      evidenceIds: generalEvidence('operation-semantic-assertion'),
+    })),
+    completeness: {
+      parameters: { status: sourceStatus(legacy, 'parameters'), evidenceIds: generalEvidence('operation-completeness') },
+      responses: { status: sourceStatus(legacy, 'responses'), evidenceIds: generalEvidence('operation-completeness') },
+      semantics: { status: sourceStatus(legacy, 'semantics'), evidenceIds: generalEvidence('operation-completeness') },
+    },
+    behavioralStatements: (Array.isArray(legacy.behavioralStatements) ? legacy.behavioralStatements : []).flatMap((statement) => {
+      if (!statement || typeof statement !== 'object' || !('text' in statement)) return [];
+      return [{ text: String(statement.text), evidenceIds: generalEvidence('operation-behavioral-statement') }];
+    }),
+    referencedUrls: (Array.isArray(legacy.referencedUrls) ? legacy.referencedUrls : []).map((url) => ({ url: String(url), evidenceIds: generalEvidence('operation-referenced-url') })),
+    sourceEvidenceIds,
+    reconciliationBasis: resolutions.map((resolution) => structuredClone(resolution)),
+    unresolvedClaimGroupIds,
+    resolutionStatus: stage === 'resolved' ? (unresolvedClaimGroupIds.length ? 'review-required' : 'resolved') : undefined,
+  };
+}

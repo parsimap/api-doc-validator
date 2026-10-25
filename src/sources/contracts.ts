@@ -1,0 +1,46 @@
+import type { DocumentationPage, Endpoint, PostmanCollectionEvidence } from '../types.js';
+import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.js';
+
+export interface Confidence {
+  score: number;
+  reason: string;
+}
+
+export interface AdapterContext {
+  capturedAt: string;
+  provider: { name: string; version: string };
+}
+
+export interface DocumentationAdapter {
+  name: string;
+  version: string;
+  canHandle(input: DocumentationPage): boolean | Confidence;
+  extract(input: DocumentationPage, context: AdapterContext): Promise<ExtractionResult>;
+}
+
+export type HandlerTier = 'registered' | 'built-in-format' | 'fallback';
+
+export interface SourceInput {
+  kind: string;
+  documentationPage?: DocumentationPage;
+  postmanCollection?: PostmanCollectionEvidence;
+  operationTargets?: Endpoint[];
+  selectedProvider?: string;
+  selectedAdapter?: string;
+}
+
+export interface EvidenceProviderContext {
+  capturedAt: string;
+}
+
+export interface EvidenceProvider {
+  name: string;
+  version: string;
+  canHandle(input: SourceInput): boolean | Confidence;
+  extract(input: SourceInput, context: EvidenceProviderContext): Promise<ExtractionResult>;
+}
+
+export interface SelectedHandler<T> {
+  handler?: T;
+  diagnostic: ExtractionDiagnostic;
+}
