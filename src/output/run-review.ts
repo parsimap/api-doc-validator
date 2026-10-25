@@ -3,6 +3,7 @@ import { escapeMarkdown } from '../util.js';
 import type { InventoryArtifact, InventoryEntry } from './run-artifacts.js';
 import type { DecisionsCatalog, FindingsCatalog } from './run-catalogs.js';
 import type { ReleaseReadinessArtifact } from './release-readiness.js';
+import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 
 export interface RunReviewInput {
   inventory: InventoryArtifact;
@@ -10,6 +11,7 @@ export interface RunReviewInput {
   findings: FindingsCatalog;
   decisions: DecisionsCatalog;
   crawl: CrawlResult;
+  coverage?: ExtractionCoverageArtifact;
 }
 
 function count(operations: readonly InventoryEntry[], predicate: (operation: InventoryEntry) => boolean): number {
@@ -51,7 +53,7 @@ export function buildRunReview(input: RunReviewInput): string {
 
   if (operations.length) {
     lines.push(...table(
-      ['Endpoint', 'Validation', 'Response extraction', 'Findings', 'Pending decisions', 'Readiness', 'Review'],
+      ['Endpoint', 'Validation', 'Response extraction', 'Findings', 'Pending decisions', 'Readiness', 'Review', 'Probe plan', 'Source map'],
       operations.map((operation) => [
         operationLabel(operation),
         operation.validationResult,
@@ -60,6 +62,8 @@ export function buildRunReview(input: RunReviewInput): string {
         String(operation.pendingDecisionCount),
         operation.readiness,
         `[open](${operation.artifacts.review})`,
+        operation.artifacts.probePlan ? `[plan](${operation.artifacts.probePlan})` : '—',
+        operation.artifacts.sourceMap ? `[map](${operation.artifacts.sourceMap})` : '—',
       ]),
     ));
   } else {
@@ -87,6 +91,27 @@ export function buildRunReview(input: RunReviewInput): string {
     lines.push('_No response extraction gaps._');
   }
 
-  lines.push('', '## Machine-readable artifacts', '', '- [Manifest](manifest.json)', '- [Inventory](inventory.json)', '- [Release readiness](release-readiness.json)', '- [Findings](findings.json)', '- [Decisions](decisions.json)', '- [Discovery](discovery.json)', '');
+  if (input.coverage) {
+    const totals = input.coverage.totals;
+    lines.push(
+      '',
+      '## Extraction coverage',
+      '',
+      `- Inputs with operations: **${totals.inputsWithOperations} of ${totals.inputs}** (${totals.inputsNeedingAttention} need attention)`,
+      `- Parameters: **${totals.parameters.complete}** complete, **${totals.parameters.partial}** partial, **${totals.parameters.unavailable}** unavailable`,
+      `- Responses: **${totals.responses.complete}** complete, **${totals.responses.partial}** partial, **${totals.responses.unavailable}** unavailable`,
+      `- Response field paths: **${totals.responseFields.explicit}** explicit, **${totals.responseFields.structural}** structural, **${totals.responseFields.unresolved}** unresolved`,
+      `- Reproducible baselines: **${totals.reproducibleBaselines} of ${totals.operations}**`,
+      '',
+    );
+    const needing = input.coverage.operations.filter((operation) => operation.needs.length);
+    if (needing.length) {
+      for (const operation of needing) lines.push(`- **${escapeMarkdown(operation.operationId)}:** ${operation.needs.map((need) => escapeMarkdown(need.code)).join(', ')}`);
+    } else {
+      lines.push('_No operation needs extraction configuration._');
+    }
+  }
+
+  lines.push('', '## Machine-readable artifacts', '', '- [Manifest](manifest.json)', '- [Inventory](inventory.json)', '- [Release readiness](release-readiness.json)', '- [Findings](findings.json)', '- [Decisions](decisions.json)', '- [Discovery](discovery.json)', ...(input.coverage ? ['- [Extraction coverage](extraction-coverage.json)'] : []), '');
   return lines.join('\n');
 }

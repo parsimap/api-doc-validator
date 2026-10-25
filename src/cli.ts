@@ -17,6 +17,7 @@ import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
+import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
 import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
@@ -173,6 +174,7 @@ async function main(): Promise<void> {
   const extractionResults = await Promise.all(extractionInputs.map(({ source, page }) => providerRegistry.extract(documentationSourceInput(source, page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
+  const providerResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = extractionResults.map((result, index) => ({ configuredSourceId: extractionInputs[index].source.id, result }));
   const manualContractResults: ExtractionResult[] = [];
   for (const source of config.sources.filter((candidate) => candidate.kind === 'manual/contract')) {
     const text = await fs.readFile(source.location, 'utf8');
@@ -184,6 +186,7 @@ async function main(): Promise<void> {
     console.log(`[contract] source=${source.id} loaded ${result.operationCandidates.length} explicit operations`);
     evidenceLedger.addProviderResult(result);
     manualContractResults.push(result);
+    providerResults.push({ configuredSourceId: source.id, result });
   }
   const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
   const extractedCandidates = manualContracts.candidates;
@@ -206,10 +209,12 @@ async function main(): Promise<void> {
     const collection = await loadPostmanCollection(source.location);
     console.log(`[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`);
     postmanCollections.push(collection);
-    evidenceLedger.addProviderResult(await providerRegistry.extract({
+    const result = await providerRegistry.extract({
       ...postmanCollectionSource(collection, operationTargets),
       configuredSource: configuredSourceReference(source),
-    }, extractionCapturedAt));
+    }, extractionCapturedAt);
+    evidenceLedger.addProviderResult(result);
+    providerResults.push({ configuredSourceId: source.id, result });
   }
   registerConfiguredSources(evidenceLedger, config.sources, providerRegistry, extractionCapturedAt);
   let ledgerSnapshot = evidenceLedger.snapshot();
@@ -296,6 +301,7 @@ async function main(): Promise<void> {
   const executor = createHttpExecutor(config);
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
+  const coverageOperations: CoverageOperation[] = [];
 
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
@@ -335,7 +341,9 @@ async function main(): Promise<void> {
         plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
       },
     });
-    entry.probePlan = await writeProbePlan(config, entry.slug, buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config));
+    const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
+    entry.probePlan = await writeProbePlan(config, entry.slug, probePlanArtifact);
+    coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
     entries.push(entry);
     operationRunEvidence.push({
       contract,
@@ -369,6 +377,11 @@ async function main(): Promise<void> {
     resolvedContracts,
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
+    extractionCoverage: buildExtractionCoverage({
+      sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
+      results: providerResults,
+      operations: coverageOperations,
+    }),
   });
   await assertOutputPackageIntegrity(config.outputDir);
   console.log(`[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`);

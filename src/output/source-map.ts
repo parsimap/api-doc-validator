@@ -1,0 +1,116 @@
+import type { EvidenceBacked, EndpointContractProjection } from '../contracts/model.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { EvidenceItem, SourceDescriptor } from '../evidence/model.js';
+import type { PlanningContractProjection, ReconciliationResolution } from '../reconciliation/planning.js';
+import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
+import { configuredSourceIdFor } from '../sources/configured.js';
+import { SOURCE_MAP_SCHEMA_VERSION } from './artifact-schemas.js';
+import type { CoreArtifactReferences } from './core-artifacts.js';
+
+export { SOURCE_MAP_SCHEMA_VERSION } from './artifact-schemas.js';
+
+export interface SourceMapFact {
+  /** Output-relative contract projection that holds the fact. */
+  artifact: string;
+  stage: 'planning' | 'resolved';
+  /** JSON pointer to the fact inside the projection artifact. */
+  pointer: string;
+  subjectIds: string[];
+  evidenceIds: string[];
+  resolutions: Array<Pick<ReconciliationResolution, 'claimGroupId' | 'ruleId' | 'status' | 'reason'>>;
+}
+
+export interface SourceMapArtifact {
+  schemaVersion: typeof SOURCE_MAP_SCHEMA_VERSION;
+  operationId: string;
+  contracts: Array<{ stage: 'planning' | 'resolved'; artifact: string; canonical: boolean }>;
+  sources: Array<{ sourceId: string; configuredSourceId?: string; kind: string; locator: string; provider: string; label?: string }>;
+  evidence: Array<{ evidenceId: string; sourceId: string; subjectId: string; modality: EvidenceItem['modality']; pointer?: string; provider: string; adapter?: string }>;
+  facts: SourceMapFact[];
+}
+
+function contractFacts(contract: EndpointContractProjection): Array<{ pointer: string; fact: EvidenceBacked }> {
+  const facts: Array<{ pointer: string; fact: EvidenceBacked }> = [{ pointer: '/contract/operation', fact: contract.operation }];
+  if (contract.authentication) facts.push({ pointer: '/contract/authentication', fact: contract.authentication });
+  contract.parameters.forEach((parameter, index) => facts.push({ pointer: `/contract/parameters/${index}`, fact: parameter }));
+  contract.requestExamples.forEach((example, index) => facts.push({ pointer: `/contract/requestExamples/${index}`, fact: example }));
+  contract.response.examples.forEach((example, index) => facts.push({ pointer: `/contract/response/examples/${index}`, fact: example }));
+  contract.response.fields.forEach((field, index) => facts.push({ pointer: `/contract/response/fields/${index}`, fact: field }));
+  if (contract.response.binary) facts.push({ pointer: '/contract/response/binary', fact: contract.response.binary });
+  if (contract.applicationStatus) facts.push({ pointer: '/contract/applicationStatus', fact: contract.applicationStatus });
+  return facts;
+}
+
+/**
+ * Builds the stable provenance projection for one operation: every contract fact points to the
+ * ledger evidence, sources, and reconciliation rules behind it, without parser internals.
+ */
+export function buildSourceMap(
+  operationId: string,
+  planning: readonly PlanningContractProjection[],
+  resolved: readonly ResolvedContractProjection[],
+  ledger: EvidenceLedgerSnapshot,
+  references: Pick<CoreArtifactReferences, 'planningContracts' | 'resolvedContracts'>,
+): SourceMapArtifact {
+  const evidenceById = new Map(ledger.evidence.map((item) => [item.id, item]));
+  const sourcesById = new Map<string, SourceDescriptor>(ledger.sources.map((source) => [source.id, source]));
+  const referencedEvidence = new Set<string>();
+  const contracts: SourceMapArtifact['contracts'] = [];
+  const facts: SourceMapFact[] = [];
+
+  const visit = (stage: 'planning' | 'resolved', projection: PlanningContractProjection | ResolvedContractProjection, reference: { artifact: string; canonical: boolean }) => {
+    contracts.push({ stage, artifact: reference.artifact, canonical: reference.canonical });
+    for (const { pointer, fact } of contractFacts(projection.contract)) {
+      const evidenceIds = fact.evidenceIds.filter((id) => evidenceById.has(id));
+      const subjectIds = [...new Set(evidenceIds.map((id) => evidenceById.get(id).subject.id))].sort();
+      const subjects = new Set(subjectIds);
+      const resolutions = projection.reconciliationBasis
+        .filter((resolution) => resolution.evidenceIds.some((id) => subjects.has(evidenceById.get(id)?.subject.id ?? '')))
+        .map(({ claimGroupId, ruleId, status, reason }) => ({ claimGroupId, ruleId, status, reason }));
+      evidenceIds.forEach((id) => referencedEvidence.add(id));
+      facts.push({ artifact: reference.artifact, stage, pointer, subjectIds, evidenceIds, resolutions });
+    }
+  };
+  planning.forEach((projection, index) => {
+    const reference = references.planningContracts.filter((entry) => entry.operationId === operationId)[index];
+    if (reference) visit('planning', projection, reference);
+  });
+  resolved.forEach((projection, index) => {
+    const reference = references.resolvedContracts.filter((entry) => entry.operationId === operationId)[index];
+    if (reference) visit('resolved', projection, reference);
+  });
+
+  const evidence = [...referencedEvidence].sort().map((id) => {
+    const item = evidenceById.get(id);
+    return {
+      evidenceId: id,
+      sourceId: item.source.sourceId,
+      subjectId: item.subject.id,
+      modality: item.modality,
+      pointer: item.source.pointer,
+      provider: item.provenance.provider,
+      adapter: item.provenance.adapter,
+    };
+  });
+  const sourceIds = [...new Set(evidence.map((item) => item.sourceId))].sort();
+  return {
+    schemaVersion: SOURCE_MAP_SCHEMA_VERSION,
+    operationId,
+    contracts,
+    sources: sourceIds.flatMap((sourceId) => {
+      const source = sourcesById.get(sourceId);
+      if (!source) return [];
+      const configuredSourceId = configuredSourceIdFor(sourceId, sourcesById);
+      return [{
+        sourceId,
+        configuredSourceId: configuredSourceId !== sourceId ? configuredSourceId : undefined,
+        kind: source.kind,
+        locator: source.locator,
+        provider: source.provider.name,
+        label: source.label,
+      }];
+    }),
+    evidence,
+    facts,
+  };
+}

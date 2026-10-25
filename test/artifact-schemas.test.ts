@@ -49,6 +49,8 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/execution-evidence.schema.json',
     'schemas/manual-contract.schema.json',
     'schemas/probe-plan.schema.json',
+    'schemas/extraction-coverage.schema.json',
+    'schemas/source-map.schema.json',
   ]);
 });
 

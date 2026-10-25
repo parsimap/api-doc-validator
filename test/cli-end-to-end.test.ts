@@ -96,7 +96,67 @@ async function filesUnder(directory: string): Promise<string[]> {
   return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
 }
 
+function jsonPointer(document: unknown, pointer: string): unknown {
+  return pointer.split('/').slice(1).reduce<unknown>((value, segment) => {
+    if (value === undefined || value === null) return undefined;
+    return (value as Record<string, unknown>)[segment.replaceAll('~1', '/').replaceAll('~0', '~')];
+  }, document);
+}
+
+async function assertProvenanceAndCoverage(outputDir: string): Promise<void> {
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  const ledger = await readJson(path.join(outputDir, 'evidence-ledger.json'));
+  const claimGroups = await readJson(path.join(outputDir, 'claim-groups.json'));
+  const evidenceById = new Map(ledger.evidence.map((item: { id: string }) => [item.id, item]));
+  const groupIds = new Set(claimGroups.claimGroups.map((group: { id: string }) => group.id));
+  for (const operation of inventory.operations) {
+    assert.ok(operation.artifacts.sourceMap, `missing source map for ${operation.operationId}`);
+    const sourceMap = await readJson(path.join(outputDir, operation.artifacts.sourceMap));
+    assert.equal(sourceMap.operationId, operation.operationId);
+    assert.ok(sourceMap.facts.length > 0);
+    const mapEvidence = new Map(sourceMap.evidence.map((item: { evidenceId: string }) => [item.evidenceId, item]));
+    for (const fact of sourceMap.facts) {
+      const projection = await readJson(path.join(outputDir, fact.artifact));
+      const target = jsonPointer(projection, fact.pointer) as { evidenceIds?: string[] } | undefined;
+      assert.ok(target, `${fact.artifact}${fact.pointer} does not resolve`);
+      for (const evidenceId of fact.evidenceIds) {
+        assert.ok(target.evidenceIds?.includes(evidenceId), `${fact.pointer} does not cite ${evidenceId}`);
+        const ledgerItem = evidenceById.get(evidenceId) as { source: { sourceId: string; pointer?: string }; subject: { id: string } } | undefined;
+        const mapped = mapEvidence.get(evidenceId) as { sourceId: string; pointer?: string; subjectId: string } | undefined;
+        assert.ok(ledgerItem && mapped, `unknown evidence ${evidenceId}`);
+        assert.equal(mapped.sourceId, ledgerItem.source.sourceId);
+        assert.equal(mapped.pointer, ledgerItem.source.pointer);
+        assert.ok(fact.subjectIds.includes(ledgerItem.subject.id));
+      }
+      for (const resolution of fact.resolutions) assert.ok(groupIds.has(resolution.claimGroupId));
+    }
+  }
+
+  const coverage = await readJson(path.join(outputDir, 'extraction-coverage.json'));
+  assert.deepEqual(coverage.operations.map((operation: { operationId: string }) => operation.operationId).sort(), inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort());
+  assert.equal(coverage.totals.operations, inventory.operations.length);
+  for (const key of ['parameters', 'responses'] as const) {
+    const totals = coverage.totals[key];
+    assert.equal(totals.complete + totals.partial + totals.unavailable, coverage.totals.operations);
+  }
+  for (const operation of coverage.operations) {
+    const inventoryOperation = inventory.operations.find((candidate: { operationId: string }) => candidate.operationId === operation.operationId);
+    // Inventory reports 'unknown' when a contract records no completeness; coverage counts that as unavailable.
+    assert.equal(operation.responses.status, inventoryOperation.responseExtractionCompleteness === 'unknown' ? 'unavailable' : inventoryOperation.responseExtractionCompleteness);
+    const plan = await readJson(path.join(outputDir, inventoryOperation.artifacts.probePlan));
+    assert.equal(operation.reproducibleBaseline, plan.baseline !== null);
+    assert.equal(operation.testedClaims.planned, plan.counts.planned);
+  }
+  const review = await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8');
+  assert.match(review, new RegExp(`Operations: \\*\\*${inventory.operations.length}\\*\\*`));
+  assert.match(review, new RegExp(`Inputs with operations: \\*\\*${coverage.totals.inputsWithOperations} of ${coverage.totals.inputs}\\*\\*`));
+  assert.match(review, /\[Extraction coverage\]\(extraction-coverage\.json\)/);
+  const manifest = await readJson(path.join(outputDir, 'manifest.json'));
+  assert.equal(manifest.artifacts.extractionCoverage, 'extraction-coverage.json');
+}
+
 async function assertCorePackage(outputDir: string): Promise<void> {
+  await assertProvenanceAndCoverage(outputDir);
   for (const artifact of ['manifest.json', 'inventory.json', 'index.json', 'sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json', 'findings.json', 'decisions.json', 'release-readiness.json', 'run-review.md']) {
     await fs.access(path.join(outputDir, artifact));
   }
@@ -167,6 +227,7 @@ test('CLI registers arbitrary configured sources with stable identities and line
   await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
 
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+  await assertProvenanceAndCoverage(outputDir);
   const sources = (await readJson(path.join(outputDir, 'sources.json'))).sources as Array<Record<string, any>>;
   const byId = new Map(sources.map((source) => [source.id, source]));
   assert.deepEqual(byId.get('docs-release-a')?.revision, { kind: 'label', value: 'release-a' });
