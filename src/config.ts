@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from './util.js';
+import { ConfigurationError, type ConfigurationIssue } from './configuration/model.js';
+import { validateConfigurationShape } from './configuration/schema.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -103,7 +105,17 @@ export async function loadDotEnv(file = '.env'): Promise<void> {
 export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promise<ResolvedValidatorConfig> {
   await loadDotEnv(cli.envFile ?? '.env');
   let fileConfig: ConfigValue = {};
-  if (configPath) fileConfig = await readJson<ConfigValue>(configPath);
+  if (configPath) {
+    try {
+      fileConfig = await readJson<ConfigValue>(configPath);
+    } catch (error) {
+      throw new ConfigurationError([{ path: '', message: `Configuration file could not be read as JSON: ${error instanceof Error ? error.message : String(error)}` }], `configuration file ${configPath}`);
+    }
+    const issues = validateConfigurationShape(fileConfig);
+    if (issues.length) throw new ConfigurationError(issues, `configuration file ${configPath}`);
+  }
+  const cliIssues = validateCliArgs(cli);
+  if (cliIssues.length) throw new ConfigurationError(cliIssues, 'command-line arguments');
   let config = merge(DEFAULTS as ConfigValue, fileConfig) as ValidatorConfig;
 
   const direct = {
@@ -127,6 +139,22 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   if (config.postmanCollection) config.postmanCollection = path.resolve(config.postmanCollection);
   config.pages = (config.pages ?? []).map((p) => new URL(p, config.docsRoot).toString());
   return config as ResolvedValidatorConfig;
+}
+
+function validateCliArgs(cli: CliArgs): ConfigurationIssue[] {
+  const issues: ConfigurationIssue[] = [];
+  if (cli.maxPages !== undefined && (!Number.isInteger(cli.maxPages) || cli.maxPages < 1)) {
+    issues.push({ path: '--max-pages', message: 'must be a positive integer' });
+  }
+  for (const [flag, value] of [['--docs', cli.docsRoot], ['--api', cli.apiBaseUrl]] as const) {
+    if (value === undefined) continue;
+    try {
+      new URL(value);
+    } catch {
+      issues.push({ path: flag, message: `must be an absolute URL, received "${value}"` });
+    }
+  }
+  return issues;
 }
 
 export function parseArgs(argv: string[]): CliArgs {

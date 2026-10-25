@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
+import { ConfigurationError } from './configuration/model.js';
 import { loadDocumentation } from './crawl.js';
 import { createDefaultProviderRegistry, htmlDocumentationSource, postmanCollectionSource } from './sources/default-registry.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
@@ -323,6 +324,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error(error.stack || error.message || String(error));
+  console.error(error instanceof ConfigurationError ? error.message : (error.stack || error.message || String(error)));
   process.exitCode = 1;
 });

@@ -1,0 +1,271 @@
+import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import { HEADING_ROLES, PARAMETER_COLUMN_ROLES, RESPONSE_COLUMN_ROLES, type ConfigurationIssue } from './model.js';
+
+const stringList = { type: 'array', items: { type: 'string', minLength: 1 } } as const;
+const nonEmptyString = { type: 'string', minLength: 1 } as const;
+
+function aliasMap(roles: readonly string[]) {
+  return {
+    type: 'object',
+    properties: Object.fromEntries(roles.map((role) => [role, stringList])),
+    additionalProperties: false,
+  } as const;
+}
+
+export const htmlSettingsSchema = {
+  type: 'object',
+  properties: {
+    contentSelector: nonEmptyString,
+    endpointSelector: nonEmptyString,
+    ignoreSelectors: stringList,
+    headings: aliasMap(HEADING_ROLES),
+    tableColumns: aliasMap(PARAMETER_COLUMN_ROLES),
+    responseTableColumns: aliasMap(RESPONSE_COLUMN_ROLES),
+    requestExampleSelector: nonEmptyString,
+    responseExampleSelector: nonEmptyString,
+    attributes: {
+      type: 'object',
+      properties: { method: nonEmptyString, path: nonEmptyString },
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+} as const;
+
+export const profileSchema = {
+  type: 'object',
+  required: ['html'],
+  properties: {
+    description: { type: 'string' },
+    extends: nonEmptyString,
+    detect: {
+      type: 'object',
+      properties: { generator: stringList, selectors: stringList },
+      additionalProperties: false,
+    },
+    html: htmlSettingsSchema,
+  },
+  additionalProperties: false,
+} as const;
+
+const sourceSchema = {
+  type: 'object',
+  required: ['id', 'kind', 'location'],
+  properties: {
+    id: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' },
+    kind: { type: 'string', pattern: '^[a-z0-9-]+/[A-Za-z0-9._-]+$' },
+    location: nonEmptyString,
+    label: nonEmptyString,
+    revision: nonEmptyString,
+    environment: nonEmptyString,
+    provider: nonEmptyString,
+    adapter: nonEmptyString,
+    profile: nonEmptyString,
+    html: htmlSettingsSchema,
+    pages: stringList,
+    maxPages: { type: 'integer', minimum: 1 },
+    allow: stringList,
+    deny: stringList,
+    lineage: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['relation', 'sourceId'],
+        properties: { relation: nonEmptyString, sourceId: nonEmptyString },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+} as const;
+
+export const configurationFileSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'schemas/validator-config.schema.json',
+  title: 'ValidatorConfiguration',
+  type: 'object',
+  properties: {
+    $schema: { type: 'string' },
+    docsRoot: { type: ['string', 'null'] },
+    apiBaseUrl: { type: ['string', 'null'] },
+    outputDir: nonEmptyString,
+    postmanCollection: { type: ['string', 'null'] },
+    pages: stringList,
+    dryRun: { type: 'boolean' },
+    allowWriteMethods: { type: 'boolean' },
+    maxPages: { type: 'integer', minimum: 1 },
+    allow: stringList,
+    deny: stringList,
+    request: {
+      type: 'object',
+      properties: {
+        timeoutMs: { type: 'integer', minimum: 1 },
+        retries: { type: 'integer', minimum: 0 },
+        concurrency: { type: 'integer', minimum: 1 },
+        minIntervalMsPerHost: { type: 'integer', minimum: 0 },
+        maxResponseBytes: { type: 'integer', minimum: 1 },
+        userAgent: nonEmptyString,
+      },
+      additionalProperties: false,
+    },
+    probe: {
+      type: 'object',
+      properties: {
+        maxGeneratedPerEndpoint: { type: 'integer', minimum: 0 },
+        testOptionalOmission: { type: 'boolean' },
+        testRequiredOmission: { type: 'boolean' },
+        testBooleans: { type: 'boolean' },
+        testEnums: { type: 'boolean' },
+        testInvalidEnums: { type: 'boolean' },
+        testDocumentedBounds: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    acceptance: {
+      type: 'object',
+      properties: {
+        applicationStatus: {
+          type: 'object',
+          properties: {
+            fieldNames: stringList,
+            successValues: { type: 'array' },
+            failureValues: { type: 'array' },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    auth: {
+      type: 'object',
+      properties: {
+        headers: { type: 'object', additionalProperties: { type: 'string' } },
+        query: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+      additionalProperties: false,
+    },
+    manualOverrides: { type: 'object', additionalProperties: { type: 'object' } },
+  },
+  additionalProperties: false,
+} as const;
+
+/**
+ * Fields that existed under another name or that users commonly guess. Renamed fields fail
+ * with migration guidance instead of being ignored.
+ */
+const RENAMED_FIELDS: Record<string, Record<string, string>> = {
+  '': {
+    postman: 'postmanCollection',
+    postmanCollectionPath: 'postmanCollection',
+    overrides: 'manualOverrides',
+    docsUrl: 'docsRoot',
+    documentationRoot: 'docsRoot',
+    docs: 'docsRoot',
+    apiBase: 'apiBaseUrl',
+    baseUrl: 'apiBaseUrl',
+    api: 'apiBaseUrl',
+    output: 'outputDir',
+    out: 'outputDir',
+    probes: 'probe',
+    requests: 'request',
+    authentication: 'auth',
+    page: 'pages',
+  },
+  source: {
+    url: 'location',
+    path: 'location',
+    type: 'kind',
+    name: 'label',
+    selectors: 'html',
+    version: 'revision',
+  },
+  html: {
+    content: 'contentSelector',
+    contentRoot: 'contentSelector',
+    endpointContainer: 'endpointSelector',
+    ignore: 'ignoreSelectors',
+    columns: 'tableColumns',
+  },
+};
+
+function renameContext(instancePath: string): string | undefined {
+  if (instancePath === '') return '';
+  if (/^\/sources\/\d+$/.test(instancePath)) return 'source';
+  if (/\/html$/.test(instancePath)) return 'html';
+  return undefined;
+}
+
+function editDistance(left: string, right: string): number {
+  const a = left.toLowerCase();
+  const b = right.toLowerCase();
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const current = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = current;
+    }
+  }
+  return row[b.length];
+}
+
+export function closestName(name: string, candidates: readonly string[]): string | undefined {
+  const ranked = candidates
+    .map((candidate) => ({ candidate, distance: editDistance(name, candidate) }))
+    .filter(({ distance, candidate }) => distance <= Math.max(2, Math.floor(candidate.length / 3)))
+    .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate));
+  return ranked[0]?.candidate;
+}
+
+export function issuePath(instancePath: string, property?: string): string {
+  const segments = instancePath.split('/').filter(Boolean);
+  if (property !== undefined) segments.push(property);
+  return segments.join('.');
+}
+
+function issueFromError(error: ErrorObject): ConfigurationIssue {
+  if (error.keyword === 'additionalProperties') {
+    const property = String((error.params as { additionalProperty: string }).additionalProperty);
+    const context = renameContext(error.instancePath);
+    const renamed = context === undefined ? undefined : RENAMED_FIELDS[context]?.[property];
+    if (renamed) {
+      return {
+        path: issuePath(error.instancePath, property),
+        message: `Field "${property}" is not supported; it was renamed to "${renamed}".`,
+        suggestion: `Rename "${property}" to "${renamed}"`,
+      };
+    }
+    const known = Object.keys(((error.parentSchema ?? {}) as { properties?: Record<string, unknown> }).properties ?? {});
+    const closest = closestName(property, known);
+    return {
+      path: issuePath(error.instancePath, property),
+      message: `Unknown field "${property}".`,
+      suggestion: closest ? `Did you mean "${closest}"?` : known.length ? `Supported fields: ${known.join(', ')}` : undefined,
+    };
+  }
+  if (error.keyword === 'enum') {
+    return { path: issuePath(error.instancePath), message: `must be one of ${((error.params as { allowedValues: unknown[] }).allowedValues).map((value) => JSON.stringify(value)).join(', ')}` };
+  }
+  return { path: issuePath(error.instancePath), message: error.message ?? 'is invalid' };
+}
+
+const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, verbose: true });
+const validateConfigurationSchema = ajv.compile(configurationFileSchema);
+
+/** Validates the shape of a configuration file before any defaults are merged. */
+export function validateConfigurationShape(value: unknown): ConfigurationIssue[] {
+  if (validateConfigurationSchema(value)) return [];
+  const issues = (validateConfigurationSchema.errors ?? [])
+    // `anyOf` and `if` wrappers repeat the useful branch errors.
+    .filter((error) => error.keyword !== 'anyOf')
+    .map(issueFromError);
+  const seen = new Set<string>();
+  return issues.filter((issue) => {
+    const key = `${issue.path}\n${issue.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
