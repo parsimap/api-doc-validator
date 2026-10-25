@@ -6,6 +6,8 @@ import path from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { ConfigurationError } from '../src/configuration/model.js';
 import { validateConfigurationShape } from '../src/configuration/schema.js';
+import { MANUAL_CONTRACT_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
 
 async function writeConfig(t: { after: (fn: () => Promise<void>) => void }, value: unknown): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-config-'));
@@ -65,4 +67,11 @@ test('existing simple configuration files keep loading unchanged', async (t) => 
   const config = await loadConfig(file, { envFile: 'missing.env' });
   assert.equal(config.docsRoot, 'https://docs.example.test/');
   assert.deepEqual(config.pages, ['https://docs.example.test/a']);
+});
+
+test('the published multi-source example configuration and contract file are valid', async () => {
+  const example = JSON.parse(await fs.readFile('validator.config.sources.example.json', 'utf8'));
+  assert.deepEqual(validateConfigurationShape(example), []);
+  const contract = JSON.parse(await fs.readFile(path.join('examples', 'manual-contract.example.json'), 'utf8'));
+  assert.deepEqual(validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, contract), []);
 });

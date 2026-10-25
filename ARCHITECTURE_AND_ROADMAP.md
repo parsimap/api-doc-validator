@@ -1040,6 +1040,8 @@ At the end of Phase 1:
 
 ## Phase 2: configuration profiles and diagnostic usability
 
+> **Status:** implemented. See [docs/phase-2-migration.md](docs/phase-2-migration.md) for the gap analysis, delivery order, schema changes, exit-criteria evidence, and known limitations.
+
 ### Objective
 
 Allow users to register arbitrary source snapshots, configure reconciliation, handle common structural differences without modifying source code, and make unsupported inputs understandable through a first-class inspection workflow.

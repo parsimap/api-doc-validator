@@ -63,14 +63,62 @@ Each step lands as its own conventional commit with tests.
 ## Status
 
 - [x] Gap analysis and plan
-- [ ] Configuration validation and migration messages
-- [ ] Configured sources
-- [ ] HTML selectors and aliases
-- [ ] Declarative profiles
-- [ ] Explicit contract files
-- [ ] Probe plans
-- [ ] Extraction coverage and source maps
-- [ ] Configured reconciliation policies
-- [ ] Configured readiness gates
-- [ ] `inspect` command
-- [ ] Documentation
+- [x] HTML selectors and aliases — `feat(extraction): support configurable HTML selectors and aliases`
+- [x] Configuration validation and migration messages — `feat(config): validate configuration before acquisition`
+- [x] Configured sources — `feat(config): register configured evidence sources`
+- [x] Declarative profiles — `feat(profiles): ship declarative documentation profiles`
+- [x] Explicit contract files — `feat(sources): load explicit contract files`
+- [x] Probe plans — `feat(output): publish endpoint probe plans`
+- [x] Extraction coverage and source maps — `feat(output): report extraction coverage and operation source maps`
+- [x] Configured reconciliation policies — `feat(reconciliation): apply configured subject policies`
+- [x] Configured readiness gates — `feat(output): evaluate configured readiness gates`
+- [x] `inspect` command — `feat(cli): add read-only inspect command`
+- [x] Documentation — README configuration, profile, contract, policy, readiness, inspection, and output reference
+
+Selectors and aliases landed before configuration because the extractor had to honor settings before
+configuration could supply them.
+
+### Defects found and fixed along the way
+
+Building fixtures and end-to-end runs for Phase 2 exposed Phase 1 defects, each fixed in its own commit:
+
+- `fix(extraction): normalize defaults and example path templates` — "Default: 20." kept the period, and
+  example-derived paths stayed percent-encoded (`%7Bid%7D`), which also mislocated path parameters.
+- `fix(extraction): keep endpoint block attribute identity authoritative` — declared `data-method`/`data-path`
+  identities lost to concrete request-example URLs.
+- `fix(evidence): compare claim subjects in serialized form` — providers that omit an undefined optional
+  subject field could not share claim groups with the HTML adapter.
+- `fix(http): block percent-encoded unresolved placeholders` — `{{TOKEN}}` in a request example was encoded
+  by URL materialization and escaped the unresolved-placeholder safety check.
+
+### Schema version changes
+
+| Schema | Before | After | Reason |
+|---|---|---|---|
+| Source descriptor / registry entries | 1.0.0 | 1.1.0 | Optional `label` |
+| Release readiness | 1.0.0 | 1.1.0 | `excepted` outcome, gate configuration, unused exceptions |
+| Probe plan, extraction coverage, source map, manual contract, inspection report | — | 1.0.0 | New artifacts |
+
+Inventory gains optional `probePlan` and `sourceMap` artifact links; the manifest gains an optional
+`extractionCoverage` reference. Existing artifact paths are unchanged.
+
+## Exit criteria
+
+| Roadmap exit criterion | Evidence |
+|---|---|
+| At least three representative profiles backed by sanitized fixtures | `docusaurus`, `mkdocs-material`, `gitbook` (plus `generic`) in `test/fixtures/profiles/`; `test/profiles.test.ts` checks every shipped profile has fixtures and that fixtures reference only `example.test` hosts |
+| `inspect` explains all common extraction failure classes covered by the test suite | `test/inspect.test.ts` requires a catalogued action for each failure class and snapshots the human-readable output |
+| Explicit contract files complete an end-to-end dry run | `test/cli-end-to-end.test.ts` multi-source run attaches, rescues, and reports contract operations |
+| Configuration precedence and schema are documented | README "Configured sources" and "Configuration validation and migration" |
+| Extraction coverage, source maps, run review, and probe plans are generated and documented | End-to-end tests check references resolve, counts agree, and dry-run plans block every case; README "Output" |
+| Inspection fixtures and debug files are sanitized and opt-in | `test/inspect.test.ts` checks fixtures appear only with `--save-fixtures`, contain no secrets or scripts, and are marked `unstable-debug` |
+| Reconciliation policies and readiness gates are schema-validated, visible, and tested | `test/reconciliation-policies.test.ts`, `test/release-readiness.test.ts`, and the multi-source end-to-end run |
+
+## Known limitations carried into Phase 3
+
+- Built-in profiles are structural only; they do not add heading aliases, so they never upgrade completeness
+  claims. Sites whose headings differ from the built-in vocabulary still need `html.headings` aliases.
+- Contract projection facts without a subject-specific evidence item (request examples, behavioral statements)
+  still cite all of the candidate's evidence, so their source-map entries are broad.
+- Readiness exceptions are matched by operation and gate at run time; exceptions for operations that were not
+  discovered are reported as unused rather than rejected during configuration.
