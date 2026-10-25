@@ -145,3 +145,12 @@ test('rejects a planning candidate without supporting evidence', () => {
     confidence: 'low',
   }, []), /supporting evidence reference/);
 });
+
+test('subjects that differ only by an undefined optional field form one claim group', () => {
+  const declared = evidence('evidence:a', 'source:a', 'GET');
+  const withUndefinedPath: EvidenceItem = { ...declared, subject: { id: 'operation:get:/items#method', kind: 'operation', operationId: 'operation:get:/items', property: 'method', path: undefined } };
+  const withoutPath: EvidenceItem = { ...evidence('evidence:b', 'source:b', 'GET'), subject: { id: 'operation:get:/items#method', kind: 'operation', operationId: 'operation:get:/items', property: 'method' } };
+  const groups = buildClaimGroups([withUndefinedPath, withoutPath]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].status, 'agreement');
+});

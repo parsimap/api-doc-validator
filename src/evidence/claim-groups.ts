@@ -31,8 +31,9 @@ export interface SourceConflict {
   values: ClaimValue[];
 }
 
+// Subjects are compared in their persisted JSON form, where absent and undefined fields are the same.
 function sameSubject(left: EvidenceSubject, right: EvidenceSubject): boolean {
-  return canonicalJson(left) === canonicalJson(right);
+  return canonicalJson(JSON.parse(JSON.stringify(left))) === canonicalJson(JSON.parse(JSON.stringify(right)));
 }
 
 export function buildClaimGroups(items: readonly EvidenceItem[]): ClaimGroup[] {
