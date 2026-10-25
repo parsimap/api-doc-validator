@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { extractPreparedDocumentationPage, prepareDocumentationPage } from '../../extract.js';
+import { extractPreparedDocumentationPage, prepareDocumentationPage, type ExtractionHints } from '../../extract.js';
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
@@ -96,12 +96,8 @@ interface ExtractionSourceSummary {
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 
-function escapeHtml(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-}
-
 interface EndpointBlocks {
-  pages: DocumentationPage[];
+  pages: Array<{ page: DocumentationPage; hints: ExtractionHints }>;
   configured: boolean;
   matched: number;
 }
@@ -119,8 +115,9 @@ function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSe
     const endpointPath = String($(element).attr(pathAttribute) ?? '');
     const hasIdentity = HTTP_METHODS.has(method) && endpointPath.startsWith('/') && !/[<>]/.test(endpointPath);
     if (!hasIdentity && !configured) return [];
-    const identity = hasIdentity ? `<p><code>${escapeHtml(method)} ${escapeHtml(endpointPath)}</code> </p> ` : '';
-    return [{ ...input, html: `<main>${identity}${$(element).html() ?? ''}</main>` }];
+    // Block attributes are an explicit identity declaration and outrank identities inferred from examples.
+    const hints: ExtractionHints = hasIdentity ? { endpoint: { method, path: endpointPath, source: `attribute:${methodAttribute}+${pathAttribute}` } } : {};
+    return [{ page: { ...input, html: `<main>${$(element).html() ?? ''}</main>` }, hints }];
   });
   // Without a configured container, a single attributed block is ordinary page content.
   return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
@@ -239,7 +236,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     const wholeContract = extractPreparedDocumentationPage(prepared.page, settings);
     const blocks = endpointBlockPages(prepared.page, settings);
     const operationPages = blocks.pages;
-    const contracts = operationPages.length ? operationPages.map((page) => extractPreparedDocumentationPage(page, settings)) : [wholeContract];
+    const contracts = operationPages.length ? operationPages.map(({ page, hints }) => extractPreparedDocumentationPage(page, settings, hints)) : [wholeContract];
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];

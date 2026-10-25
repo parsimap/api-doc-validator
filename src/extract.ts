@@ -572,8 +572,13 @@ export function extractDocumentationPage(page: DocumentationPage, settings: Html
   return contract;
 }
 
+export interface ExtractionHints {
+  /** Explicit endpoint identity declared by the page structure, such as endpoint-block attributes. */
+  endpoint?: { method: string; path: string; source: string };
+}
+
 /** Extracts a page whose content root and ignored regions have already been applied. */
-export function extractPreparedDocumentationPage(page: DocumentationPage, settings: HtmlExtractionSettings = {}): DocumentationContract {
+export function extractPreparedDocumentationPage(page: DocumentationPage, settings: HtmlExtractionSettings = {}, hints: ExtractionHints = {}): DocumentationContract {
   const $ = cheerio.load(page.html);
   $('script,style,noscript,template,svg').remove();
   const title = normalizeWhitespace($('h1').first().text()) || normalizeWhitespace($('title').text()) || page.url;
@@ -582,7 +587,9 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
   const examples = extractExamples(codeBlocks, page.url);
-  const endpoint = discoverEndpoint(text, codeBlocks, inlineCode, examples.requests);
+  const endpoint: DiscoveredEndpoint | null = hints.endpoint
+    ? { method: hints.endpoint.method, path: hints.endpoint.path, raw: hints.endpoint.path, evidence: { class: 'documented', source: hints.endpoint.source }, alternatives: [] }
+    : discoverEndpoint(text, codeBlocks, inlineCode, examples.requests);
   const tables = parseTables($, settings);
 
   const semanticParamResult = semanticParameters(tokens, settings);

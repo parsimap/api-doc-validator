@@ -131,3 +131,15 @@ test('unmatched selectors and unsupported response tables produce actionable dia
   assert.ok(codes.includes('UNSUPPORTED_RESPONSE_TABLE_HEADERS'));
   assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/thing']);
 });
+
+test('endpoint block attributes outrank identities inferred from block examples', async () => {
+  const html = `<main><h1>Routes</h1>
+    <section data-method="GET" data-path="/routes"><pre>GET https://api.example.test/routes?limit=2</pre></section>
+    <section data-method="DELETE" data-path="/routes/{route_id}"><pre>DELETE https://api.example.test/routes/r_1</pre>
+      <table><tr><th>Parameter</th><th>Type</th></tr><tr><td>route_id</td><td>string</td></tr></table></section></main>`;
+  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/routes', html }, context());
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/routes', 'operation:delete:/routes/{route_id}']);
+  const deleteRoute = result.operationCandidates[1].contract;
+  assert.equal(deleteRoute.endpoint?.evidence?.source, 'attribute:data-method+data-path');
+  assert.equal(deleteRoute.parameters.find((parameter) => parameter.name === 'route_id')?.location, 'path');
+});
