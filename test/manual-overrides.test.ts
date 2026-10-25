@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildClaimGroups } from '../src/evidence/claim-groups.js';
 import { EvidenceLedger } from '../src/evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from '../src/evidence/manual-overrides.js';
+import { aggregateDocumentedResponseShape } from '../src/observe.js';
 import { EVIDENCE_ITEM_SCHEMA_VERSION, type EvidenceItem, type OperationCandidate } from '../src/evidence/model.js';
 import { configuredOverridePolicy, projectPlanningContract } from '../src/reconciliation/planning.js';
 import { projectResolvedContract } from '../src/reconciliation/resolved.js';
@@ -103,6 +104,9 @@ test('rescues an unrecognized page only from an exact URL override with endpoint
   assert.equal(rescued.result.diagnostics[0].code, 'MANUAL_OVERRIDE_RESCUED_OPERATION');
   assert.ok(rescued.result.evidence.some((item) => item.subject.property === 'method' && item.value === 'GET'));
   assert.ok(rescued.result.evidence.some((item) => item.subject.property === 'path' && item.value === '/rescued'));
+  const rescuedContract = rescued.candidate.contract;
+  assert.doesNotThrow(() => aggregateDocumentedResponseShape(rescuedContract.sampleResponses, rescuedContract.documentedResponseFields, rescuedContract.sourceCompleteness));
+  assert.deepEqual(rescuedContract.sampleRequests, []);
 
   const ledger = new EvidenceLedger();
   ledger.addProviderResult(extraction);

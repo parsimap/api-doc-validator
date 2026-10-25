@@ -182,7 +182,10 @@ export function rescueOperationWithManualOverride(
     isEndpointPage: true,
     endpoint: null,
     parameters: [],
+    sampleRequests: [],
+    sampleResponses: [],
     documentedResponseFields: [],
+    semanticAssertions: [],
   };
   const candidate: OperationCandidate = {
     id: operationId(method, endpointPath),
