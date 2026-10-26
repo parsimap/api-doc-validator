@@ -63,7 +63,10 @@ async function startFixtureServer(): Promise<FixtureServer> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   pages = documentationPages(origin);
-  fixture = { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  fixture = { origin, close: () => new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }) };
   return fixture;
 }
 

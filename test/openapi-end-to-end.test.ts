@@ -50,7 +50,10 @@ async function startServer(): Promise<Server> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { origin, apiRequests, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  return { origin, apiRequests, close: () => new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }) };
 }
 
 async function run(server: Server, dir: string, dryRun: boolean): Promise<string> {

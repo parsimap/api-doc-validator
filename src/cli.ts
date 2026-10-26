@@ -378,7 +378,7 @@ async function main(): Promise<void> {
 
   const executor = createHttpExecutor(config);
   const authenticationProvider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
-  const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics) : undefined;
+  const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics, undefined, config.request.timeoutMs) : undefined;
   const classify = createAcceptanceClassifier(config.acceptance, extensions, pluginDiagnostics);
   const pluginProbes = extensions.probeProviders.length ? createPluginProbeGenerator(extensions.probeProviders, config.probe.maxProbesPerProvider, pluginDiagnostics) : undefined;
   const entries = [];

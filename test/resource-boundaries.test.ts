@@ -17,7 +17,10 @@ test('documentation crawling stops at maxPages and reports queued pages as trunc
       : `<html><body><h1>${pathname}</h1></body></html>`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
 
@@ -37,7 +40,10 @@ test('runtime responses are capped at maxResponseBytes and visibly marked trunca
     response.end('abcdefghijklmnop');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true });
   const config = {
@@ -68,7 +74,10 @@ test('limits reached exactly are not reported as truncated', async (t) => {
     else response.end(pathname === '/docs/' ? '<html><body><a href="one">One</a></body></html>' : '<html><body><h1>One</h1></body></html>');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
 
@@ -102,7 +111,10 @@ test('a redirected documentation root is not fetched twice against the maxPages 
       : '<html><body><a href="/docs/">Home</a></body></html>');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const config = await loadConfig(undefined, { docsRoot: `${origin}/docs`, dryRun: true, maxPages: 2 });
 
@@ -129,7 +141,10 @@ test('an alias queued before its redirect target does not leave a false truncati
       : '<html><body><h1>Target</h1></body></html>');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
 
@@ -148,7 +163,10 @@ test('a byte cap inside a multi-byte character drops the partial character', asy
     response.end(request.url === '/api/split' ? 'abc€def' : 'abc€');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true });
   const executor = (maxResponseBytes: number) => createHttpExecutor({

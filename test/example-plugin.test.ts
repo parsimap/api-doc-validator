@@ -35,11 +35,13 @@ interface AcmeServer {
   tokenRequests: number;
   apiRequests: string[];
   failTokens: boolean;
+  activeApiRequests: number;
+  maxActiveApiRequests: number;
   close(): Promise<void>;
 }
 
 async function startAcme(): Promise<AcmeServer> {
-  const state = { tokenRequests: 0, apiRequests: [] as string[], failTokens: false };
+  const state = { tokenRequests: 0, apiRequests: [] as string[], failTokens: false, activeApiRequests: 0, maxActiveApiRequests: 0 };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://acme.invalid');
     if (pages[url.pathname]) {
@@ -58,11 +60,15 @@ async function startAcme(): Promise<AcmeServer> {
     }
     if (url.pathname.startsWith('/v1/')) {
       state.apiRequests.push(`${request.method} ${url.pathname}${url.search}`);
+      state.activeApiRequests += 1;
+      state.maxActiveApiRequests = Math.max(state.maxActiveApiRequests, state.activeApiRequests);
+      await new Promise((resolve) => setTimeout(resolve, 15));
       const authorized = request.headers.authorization === `Bearer ${accessToken}`;
       const versioned = request.headers['x-acme-api-version'] === '2024-06';
       response.writeHead(200, { 'content-type': 'application/json' });
       // The API reflects the caller's credential, as some real APIs do; it must still never be persisted.
       response.end(JSON.stringify({ result: { code: authorized && versioned ? 0 : 401 }, orders: [], caller: request.headers.authorization ?? null }));
+      state.activeApiRequests -= 1;
       return;
     }
     response.writeHead(404);
@@ -70,7 +76,10 @@ async function startAcme(): Promise<AcmeServer> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return Object.assign(state, { origin, close: () => new Promise<void>((resolve) => server.close(() => resolve())) }) as AcmeServer;
+  return Object.assign(state, { origin, close: () => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }) }) as AcmeServer;
 }
 
 async function runAcme(server: AcmeServer, workDir: string, name: string, dryRun: boolean): Promise<string> {
@@ -179,6 +188,7 @@ test('the example plugin authenticates once, classifies responses, and runs its 
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acme-plugin-'));
     const outputDir = await runAcme(server, workDir, 'live', false);
     assert.equal(server.tokenRequests, 1);
+    assert.equal(server.maxActiveApiRequests, 2, 'the configured concurrency is reached but never exceeded');
     assert.ok(server.apiRequests.includes('GET /v1/orders/o-1'));
     assert.ok(server.apiRequests.some((request) => request.startsWith('GET /v1/orders?') && request.includes('locale=fa-IR')));
     assert.deepEqual(await validateOutputPackageReferences(outputDir), []);

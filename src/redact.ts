@@ -3,6 +3,7 @@ import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
 
 const SENSITIVE_KEY = /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
 const SENSITIVE_PARAMETER_NAME = /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
+const NON_CREDENTIAL_HEADER = /^(?:accept|content-type|content-length|user-agent)$/i;
 const JWTISH = /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
 const CREDENTIAL_PLACEHOLDER = /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
@@ -21,21 +22,19 @@ function redactCredentialAssignments(value: string): string {
 /** Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime. */
 export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>): string[] {
   const secrets = new Set<string>();
-  const visit = <T>(v: T): void => {
-    if (typeof v === 'string') {
-      if (v && !v.includes('${') && v.length >= 6) secrets.add(v);
-      return;
-    }
-    if (Array.isArray(v)) return v.forEach(visit);
-    if (v && typeof v === 'object') Object.values(v).forEach(visit);
+  const addKnown = (value: unknown, includeShort = false): void => {
+    if (typeof value === 'string' && value && !value.includes('${') && (includeShort || value.length >= 6)) secrets.add(value);
   };
-  visit(config.auth?.headers ?? {});
-  visit(config.auth?.query ?? {});
-  visit(CREDENTIAL_FIELDS.map((field) => config.auth?.[field]));
-  // Declared plugin secrets and acquired credentials are known credentials, so they are redacted at
-  // any length; the length heuristic above applies only to unclassified configured values.
+  for (const [name, value] of Object.entries(config.auth?.headers ?? {})) {
+    const sensitive = sensitiveName(name);
+    if (!NON_CREDENTIAL_HEADER.test(name)) addKnown(value, sensitive);
+    if (sensitive && typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1], true);
+  }
+  for (const [name, value] of Object.entries(config.auth?.query ?? {})) addKnown(value, sensitiveName(name));
+  for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field], true);
+  // Declared plugin secrets and acquired credentials are also known credentials.
   const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
-  for (const value of known) if (typeof value === 'string' && value && !value.includes('${')) secrets.add(value);
+  for (const value of known) addKnown(value, true);
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 

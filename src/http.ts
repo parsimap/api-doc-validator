@@ -2,17 +2,86 @@ import { performance } from 'node:perf_hooks';
 import { nowIso, safeJsonParse } from './util.js';
 import { collectSecrets, redactDeep, redactHeaders, redactUrl } from './redact.js';
 import type { Endpoint, Execution, ExecutionResponse, MaterializeConfig, MaterializedRequest, RequestInput, ResolvedValidatorConfig, UnknownRecord, VerificationCase } from './types.js';
+import { executionSafety } from './execution-safety.js';
+
+const MAX_RUNTIME_REDIRECTS = 5;
+const RUNTIME_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface HttpExecutorDependencies {
+  nowMs?: () => number;
+  monotonicNowMs?: () => number;
+  sleep?: (milliseconds: number) => Promise<void>;
+  fetch?: typeof fetch;
+  /** Optional test-owned fetch dispatcher/connection pool. Its lifecycle remains with the caller. */
+  dispatcher?: unknown;
+}
+
+class RuntimeRedirectError extends Error {
+  constructor(readonly status: number, readonly finalUrl: string, message: string) {
+    super(message);
+    this.name = 'RuntimeRedirectError';
+  }
+}
+
+function withoutBodyHeaders(headers: Record<string, string> = {}): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !['content-length', 'content-type', 'transfer-encoding'].includes(name.toLowerCase())));
+}
+
+function redirectedRequest(request: MaterializedRequest, status: number, url: string): MaterializedRequest {
+  const method = String(request.method ?? 'GET').toUpperCase();
+  const becomesGet = (status === 303 && method !== 'GET' && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST');
+  return becomesGet
+    ? { method: 'GET', url, headers: withoutBodyHeaders(request.headers) }
+    : { ...request, method, url };
+}
+
+async function fetchWithRedirectPolicy(request: MaterializedRequest, config: ResolvedValidatorConfig, signal: AbortSignal, dependencies: Pick<Required<HttpExecutorDependencies>, 'fetch'> & Pick<HttpExecutorDependencies, 'dispatcher'> & { beforeRedirect: (url: string) => Promise<void> }): Promise<{ response: Response; finalUrl: string }> {
+  const admittedOrigin = new URL(config.apiBaseUrl ?? request.url).origin;
+  let current = { ...request, method: String(request.method ?? 'GET').toUpperCase(), headers: { ...(request.headers ?? {}) } };
+  for (let hop = 0; hop <= MAX_RUNTIME_REDIRECTS; hop += 1) {
+    if (hop > 0) await dependencies.beforeRedirect(current.url);
+    const init: RequestInit & { dispatcher?: unknown } = {
+      method: current.method,
+      headers: current.headers,
+      body: current.method === 'GET' || current.method === 'HEAD' ? undefined : current.body as BodyInit,
+      redirect: 'manual',
+      signal,
+    };
+    if (dependencies.dispatcher !== undefined) init.dispatcher = dependencies.dispatcher;
+    const response = await dependencies.fetch(current.url, init);
+    if (!RUNTIME_REDIRECT_STATUSES.has(response.status)) return { response, finalUrl: current.url };
+
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location) throw new RuntimeRedirectError(response.status, current.url, 'Redirect boundary failure: response has no Location header.');
+    let nextUrl: string;
+    try { nextUrl = new URL(location, current.url).toString(); }
+    catch { throw new RuntimeRedirectError(response.status, current.url, 'Redirect boundary failure: response has an invalid Location header.'); }
+    if (new URL(nextUrl).origin !== admittedOrigin) {
+      throw new RuntimeRedirectError(response.status, nextUrl, 'Redirect boundary refused a target outside the configured API origin.');
+    }
+    if (hop === MAX_RUNTIME_REDIRECTS) {
+      throw new RuntimeRedirectError(response.status, nextUrl, `Redirect boundary exceeded the ${MAX_RUNTIME_REDIRECTS}-redirect limit.`);
+    }
+    const next = redirectedRequest(current, response.status, nextUrl);
+    const safety = executionSafety(next, config);
+    if (!safety.executable) {
+      throw new RuntimeRedirectError(response.status, nextUrl, `Redirect boundary refused the redirected request: ${safety.reason ?? 'execution safety policy'}.`);
+    }
+    current = next;
+  }
+  throw new RuntimeRedirectError(0, current.url, 'Redirect boundary failed unexpectedly.');
+}
 
 class HostLimiter {
-  minIntervalMs: number;
-  chains: Map<string, Promise<void>>;
-  lastStart: Map<string, number>;
+  private readonly chains = new Map<string, Promise<void>>();
+  private readonly lastStart = new Map<string, number>();
 
-  constructor(minIntervalMs: number) {
-    this.minIntervalMs = minIntervalMs;
-    this.chains = new Map();
-    this.lastStart = new Map();
-  }
+  constructor(
+    private readonly minIntervalMs: number,
+    private readonly nowMs: () => number,
+    private readonly sleep: (milliseconds: number) => Promise<void>,
+  ) {}
 
   async wait(url: string): Promise<void> {
     const host = new URL(url).host;
@@ -20,12 +89,15 @@ class HostLimiter {
     let release!: () => void;
     const current = new Promise<void>((resolve) => { release = resolve; });
     this.chains.set(host, previous.then(() => current));
-    await previous;
-    const last = this.lastStart.get(host) ?? 0;
-    const delay = Math.max(0, this.minIntervalMs - (Date.now() - last));
-    if (delay) await new Promise((r) => setTimeout(r, delay));
-    this.lastStart.set(host, Date.now());
-    release();
+    try {
+      await previous;
+      const last = this.lastStart.get(host);
+      const delay = last === undefined ? 0 : Math.max(0, this.minIntervalMs - (this.nowMs() - last));
+      if (delay) await this.sleep(delay);
+      this.lastStart.set(host, this.nowMs());
+    } finally {
+      release();
+    }
   }
 }
 
@@ -56,12 +128,21 @@ function responseHeaders(response: Response): Record<string, string> {
   return Object.fromEntries(keep.map((k) => [k, response.headers.get(k)]).filter(([, v]) => v != null));
 }
 
-function shouldRetry(result: ExecutionResponse): boolean {
-  return result.networkError || result.status === 429 || result.status >= 500;
+function shouldRetry(method: string, result: ExecutionResponse): boolean {
+  const idempotent = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS', 'TRACE'].includes(method);
+  return idempotent && (result.networkError === true || result.status === 429 || (typeof result.status === 'number' && result.status >= 500));
 }
 
-export function createHttpExecutor(config: ResolvedValidatorConfig): { execute: (request: MaterializedRequest, meta?: Partial<VerificationCase>) => Promise<Execution> } {
-  const limiter = new HostLimiter(config.request.minIntervalMsPerHost);
+export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies: HttpExecutorDependencies = {}): { execute: (request: MaterializedRequest, meta?: Partial<VerificationCase>) => Promise<Execution> } {
+  const nowMs = dependencies.nowMs ?? Date.now;
+  const monotonicNowMs = dependencies.monotonicNowMs ?? (() => performance.now());
+  const sleep = dependencies.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const limiter = new HostLimiter(config.request.minIntervalMsPerHost, nowMs, sleep);
+  const fetchDependencies = {
+    fetch: dependencies.fetch ?? globalThis.fetch,
+    dispatcher: dependencies.dispatcher,
+    beforeRedirect: (url: string) => limiter.wait(url),
+  };
 
   async function execute(request: MaterializedRequest, meta: Partial<VerificationCase> = {}): Promise<Execution> {
     // Read per request: credentials acquired during the run join the redaction set as they appear.
@@ -74,26 +155,21 @@ export function createHttpExecutor(config: ResolvedValidatorConfig): { execute: 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.request.timeoutMs);
       const startedAt = nowIso();
-      const started = performance.now();
+      const started = monotonicNowMs();
       let result: ExecutionResponse;
       try {
-        const response = await fetch(request.url, {
-          method,
-          headers: request.headers,
-          body: method === 'GET' || method === 'HEAD' ? undefined : request.body as BodyInit,
-          redirect: 'follow',
-          signal: controller.signal,
-        });
+        const fetched = await fetchWithRedirectPolicy({ ...request, method }, config, controller.signal, fetchDependencies);
+        const response = fetched.response;
         const body = await readBodyLimited(response, config.request.maxResponseBytes);
         const parsed = safeJsonParse(body.text);
         result = {
           attempt: attempt + 1,
           startedAt,
           completedAt: nowIso(),
-          latencyMs: Math.round((performance.now() - started) * 100) / 100,
+          latencyMs: Math.round((monotonicNowMs() - started) * 100) / 100,
           status: response.status,
           ok: response.ok,
-          finalUrl: response.url,
+          finalUrl: fetched.finalUrl,
           responseHeaders: responseHeaders(response),
           contentType: response.headers.get('content-type') ?? '',
           bodyText: body.text,
@@ -103,21 +179,23 @@ export function createHttpExecutor(config: ResolvedValidatorConfig): { execute: 
           networkError: false,
         };
       } catch (error) {
+        const redirectFailure = error instanceof RuntimeRedirectError ? error : undefined;
         result = {
           attempt: attempt + 1,
           startedAt,
           completedAt: nowIso(),
-          latencyMs: Math.round((performance.now() - started) * 100) / 100,
-          status: 0,
+          latencyMs: Math.round((monotonicNowMs() - started) * 100) / 100,
+          status: redirectFailure?.status ?? 0,
           ok: false,
-          networkError: true,
-          error: error.name === 'AbortError' ? `Timeout after ${config.request.timeoutMs}ms` : error.message,
+          finalUrl: redirectFailure?.finalUrl,
+          networkError: !redirectFailure,
+          error: error instanceof Error && error.name === 'AbortError' ? `Timeout after ${config.request.timeoutMs}ms` : error instanceof Error ? error.message : String(error),
         };
       } finally {
         clearTimeout(timeout);
       }
       attempts.push(result);
-      if (!shouldRetry(result) || attempt === config.request.retries) break;
+      if (!shouldRetry(method, result) || attempt === config.request.retries) break;
     }
 
     const final = attempts.at(-1);

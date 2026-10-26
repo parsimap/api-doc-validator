@@ -13,7 +13,7 @@ if (testFiles.length === 0) {
   process.exit(1);
 }
 
-const result = spawnSync(process.execPath, ['--test', ...testFiles], {
+const result = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...testFiles], {
   stdio: 'inherit',
 });
 

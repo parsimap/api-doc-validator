@@ -135,8 +135,10 @@ export function matchesAny(value: string, patterns: string[] = []): boolean {
   });
 }
 
-export function nowIso(): string {
-  return new Date().toISOString();
+export type Clock = () => Date;
+
+export function nowIso(clock: Clock = () => new Date()): string {
+  return clock().toISOString();
 }
 
 export function escapeMarkdown(value: OptionalScalar): string {

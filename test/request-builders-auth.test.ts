@@ -226,6 +226,27 @@ test('a failed or invalid acquisition skips affected operations once each and is
   }
 });
 
+test('a timed-out authentication provider fails once without deadlocking concurrent requests', async () => {
+  let calls = 0;
+  const diagnostics = new PluginDiagnostics();
+  const authenticator = createAuthenticator({
+    definition: tokenProvider({ authenticate: async () => {
+      calls += 1;
+      return new Promise<never>(() => {});
+    } }),
+    plugin,
+  }, new Set(), diagnostics, undefined, 20);
+
+  const outcomes = await Promise.all([
+    authenticator.authenticate(request, 'operation:get:/a'),
+    authenticator.authenticate(request, 'operation:get:/b'),
+  ]);
+
+  assert.equal(calls, 1);
+  assert.ok(outcomes.every((outcome) => outcome.ok === false && /timed out after 20ms/.test(outcome.reason)));
+  assert.deepEqual(diagnostics.list().map((entry) => entry.operationId), ['operation:get:/a', 'operation:get:/b']);
+});
+
 test('per-request providers sign every request', async () => {
   const counter = { calls: 0 };
   const authenticator = createAuthenticator({ definition: tokenProvider({ perRequest: true }, counter), plugin }, new Set());
@@ -253,7 +274,10 @@ test('acquired credentials never reach persisted execution records', async () =>
     assert.doesNotMatch(persisted, /oauth-token-1|signature-1-secret/);
     assert.match(persisted, /\[REDACTED\]/);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
   }
 });
 
@@ -284,7 +308,7 @@ test('builders that claim an operation with equal precedence block it instead of
   assert.match(generateVerificationCases(contract, config(), { materialize: ranked }).baseline?.url ?? '', /sig=sig-a1/);
 });
 
-test('declared plugin secrets and acquired credentials are redacted at any length', () => {
+test('declared plugin and runtime secrets are redacted at any length without classifying ordinary short headers', () => {
   const secrets = collectSecrets({
     auth: { headers: { 'x-short': 'xyz' }, query: {} },
     plugins: [{ module: './plugin.mjs', secrets: { PIN: 'abc', UNSET: '' } }],
@@ -293,6 +317,5 @@ test('declared plugin secrets and acquired credentials are redacted at any lengt
   assert.ok(secrets.includes('abc'));
   assert.ok(secrets.includes('q1'));
   assert.ok(!secrets.includes(''));
-  // Unclassified configured values keep the length heuristic.
-  assert.ok(!secrets.includes('xyz'));
+  assert.ok(!secrets.includes('xyz'), 'unclassified short header values remain ordinary evidence');
 });

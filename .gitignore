@@ -1,5 +1,9 @@
 node_modules/
+.npm-cache/
 dist/
+coverage/
+reports/
+.stryker-tmp/
 .env
 validation-output/
 *.log

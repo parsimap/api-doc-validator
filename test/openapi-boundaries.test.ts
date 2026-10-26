@@ -40,7 +40,10 @@ test('local and remote specification reads enforce maxBytes without truncating d
     response.end(validSpecification);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const remoteResult = await extractSpecification({
     location: `${origin}/large.json`,
@@ -62,7 +65,10 @@ test('remote specification fetches abort at the configured timeout', async (t) =
     response.on('close', () => clearTimeout(timer));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/slow.json`;
   const started = Date.now();
   const result = await createTextFetcher({ timeoutMs: 500, userAgent: 'timeout-test' })(url, 1000);

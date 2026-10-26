@@ -7,7 +7,7 @@ interface PostmanVariable { key: string; value?: string }
 interface PostmanQuery { key: string; value?: string; disabled?: boolean; description?: string | PostmanDescription }
 interface PostmanHeader { key: string; value?: string; disabled?: boolean; description?: string | PostmanDescription }
 interface PostmanUrl { raw?: string; protocol?: string; host?: string | string[]; path?: string[]; query?: PostmanQuery[] }
-interface PostmanRequest { method?: string; url?: string | PostmanUrl; header?: PostmanHeader[]; body?: JsonValue }
+interface PostmanRequest { description?: string | PostmanDescription; method?: string; url?: string | PostmanUrl; header?: PostmanHeader[]; body?: JsonValue }
 interface PostmanItem { name?: string; request?: PostmanRequest; item?: PostmanItem[] }
 interface FlatPostmanItem { item: PostmanItem & { request: PostmanRequest }; folderPath: string[] }
 interface PostmanCollection { item?: PostmanItem[]; info?: { name?: string }; variable?: PostmanVariable[] }
@@ -164,6 +164,7 @@ export async function loadPostmanCollection(file?: string | null): Promise<Postm
     return {
       name: item.name,
       folderPath,
+      description: postmanDescriptionText(item.request.description),
       method,
       rawUrl,
       path,
