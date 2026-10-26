@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import { validateOutputPackageReferences } from '../src/output/package-integrity.js';
 import { RESPONSE_CATALOG_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
@@ -23,10 +23,13 @@ interface Server { origin: string; apiRequests: string[]; close: () => Promise<v
 /** Serves a Swagger UI shell, its initializer script, an OpenAPI document with an external reference, and the API. */
 async function startServer(): Promise<Server> {
   const apiRequests: string[] = [];
-  const specification = (await fs.readFile(path.resolve('test', 'fixtures', 'openapi', 'catalog-3.0.yaml'), 'utf8'))
-    // Point servers at the fixture API and move one schema into an external, same-directory document.
-    .replace('https://{region}.api.example.test/v1', 'ORIGIN/api')
-    .replace("            $ref: '#/components/schemas/NewItem'\n          application/x-www-form-urlencoded:", "            $ref: 'schemas/new-item.yaml'\n          application/x-www-form-urlencoded:");
+  // Edit the fixture structurally so the test does not depend on the checkout's line endings.
+  const document = parseYaml(await fs.readFile(path.resolve('test', 'fixtures', 'openapi', 'catalog-3.0.yaml'), 'utf8'));
+  document.servers = [{ url: 'ORIGIN/api' }];
+  // Move one request schema into an external, same-directory document.
+  document.paths['/items'].post.requestBody.content['application/json'].schema = { $ref: 'schemas/new-item.yaml' };
+  const specification = stringifyYaml(document);
+  assert.match(specification, /schemas\/new-item\.yaml/);
   let origin = '';
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fixture.invalid');
