@@ -140,6 +140,8 @@ arrayMinLength
 arrayMaxLength
 ```
 
+For conditional assertions, `when.notEquals` is false when the named request parameter is missing; it only matches a present value that differs from the documented value.
+
 ### Generic probes
 
 The baseline is the documented example. Additional bounded probes are generated only from normalized documented evidence:
@@ -721,6 +723,14 @@ When fallback extraction cannot reconstruct a contract reliably, the result is m
 ```bash
 npm run check
 npm test
+npm run test:serial
+npm run test:coverage
+npm run test:package
+npm run test:leaks
 ```
 
-The unit suite covers canonical array/container paths, nested documented response hierarchy, response diffs, generic semantic assertions, positive/negative probe generation, application-level acceptance, Postman operation matching, incomplete-documentation gating, redaction, page selection, and curl request reconstruction.
+`npm test` runs the suite with the runner's default concurrency; `test:serial` repeats it with one test at a time. `test:coverage` applies the source-mapped coverage gate. `test:package` installs the packed artifact into a clean consumer under a path containing spaces and non-ASCII characters, then verifies its CLI, runtime exports, declarations, plugin example, and generated output references. `test:leaks` repeats the isolated network cleanup test 20 times and checks for newly retained servers, sockets, or timers.
+
+For a focused flake check, build once and run `node scripts/repeat-tests.mjs --file test/example.test.ts --count 20`; add `--test-name-pattern="pattern"` to select one test. `npm run test:mutation` runs the slower redaction and runtime-redirect mutation pilot used by the scheduled CI workflow.
+
+The suite covers canonical array/container paths, nested documented response hierarchy, response diffs, generic semantic assertions, positive/negative probe generation, application-level acceptance, Postman operation matching, incomplete-documentation gating, redaction, page selection, curl request reconstruction, redirect containment, retry policy, configured concurrency, extension failures, package consumption, and resource cleanup.

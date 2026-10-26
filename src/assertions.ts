@@ -99,6 +99,7 @@ function requestParameterValue(execution: Execution, parameter: string): string 
 function conditionMatches(condition: SemanticAssertion['when'], execution: Execution): boolean {
   if (!condition?.parameter) return true;
   const actual = requestParameterValue(execution, condition.parameter);
+  if (actual === undefined) return false;
   if ('equals' in condition) return String(actual) === String(condition.equals);
   if ('notEquals' in condition) return String(actual) !== String(condition.notEquals);
   return false;

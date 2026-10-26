@@ -51,7 +51,10 @@ async function startServer(t: { after: (fn: () => Promise<void>) => void }) {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = (server.address() as AddressInfo).port;
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => new Promise<void>((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  }));
   return { origin: `http://127.0.0.1:${port}`, requests };
 }
 

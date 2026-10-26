@@ -4,6 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
+  "bin": {
+    "api-doc-validator": "./dist/src/cli.js"
+  },
+  "files": [
+    "dist/",
+    "examples/plugins/acme/plugin.mjs",
+    "docs/extension-api.md",
+    "README.md",
+    "validator.config.example.json"
+  ],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "exports": {
@@ -21,11 +31,19 @@
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
     "check": "tsc --noEmit",
-    "test": "npm run build && node scripts/run-tests.mjs"
+    "test": "npm run test:parallel",
+    "test:parallel": "npm run build && node scripts/run-tests.mjs",
+    "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",
+    "test:coverage": "npm run build && c8 --all --include=dist/src/**/*.js --exclude=dist/src/types.js --exclude=dist/src/sources/contracts.js --check-coverage --lines=95 --branches=80 --functions=90 --reporter=text --reporter=lcov node scripts/run-tests.mjs --test-concurrency=1",
+    "test:repeat": "npm run build && node scripts/repeat-tests.mjs",
+    "test:package": "npm run build && node --test dist/test/package-consumer.integration.js",
+    "test:leaks": "npm run build && node scripts/repeat-tests.mjs --file test/network-leaks.integration.ts --count 20",
+    "test:mutation": "npm run build && stryker run stryker.config.mjs"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.0.5",
     "@seriousme/openapi-schema-validator": "^2.11.0",
+    "@types/node": "^20.19.43",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
@@ -35,7 +53,8 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
-    "@types/node": "^20.19.43",
+    "@stryker-mutator/core": "^10.1.1",
+    "c8": "^12.0.0",
     "typescript": "^7.0.2"
   }
 }

@@ -161,7 +161,7 @@ export interface ProbeSettings {
 }
 
 export interface ValidatorConfig {
-  docsRoot?: string;
+  docsRoot?: string | null;
   apiBaseUrl?: string | null;
   outputDir?: string;
   postmanCollection?: string | null;

@@ -12,6 +12,7 @@ import { EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from '../plugins/reg
 import { guardedDocumentationAdapter, guardedEvidenceProvider } from '../plugins/guard.js';
 import type { PluginDiagnostics } from '../plugins/diagnostics.js';
 import type { PluginIdentity } from '../plugins/load.js';
+import { nowIso, type Clock } from '../util.js';
 
 /** No registered provider could take the input; carries the selection diagnostic. */
 export class ProviderSelectionError extends Error {
@@ -25,9 +26,10 @@ export class EvidenceProviderRegistry {
   constructor(
     private readonly providers: DeterministicHandlerRegistry<SourceInput, EvidenceProvider>,
     private readonly extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY,
+    private readonly clock: Clock = () => new Date(),
   ) {}
 
-  async extract(input: SourceInput, capturedAt = new Date().toISOString()): Promise<ExtractionResult> {
+  async extract(input: SourceInput, capturedAt = nowIso(this.clock)): Promise<ExtractionResult> {
     const selection = this.providers.select(input, input.selectedProvider, 'evidence provider');
     if (!selection.handler) throw new ProviderSelectionError(selection.diagnostic);
     const result = await selection.handler.extract(input, { capturedAt });
@@ -49,7 +51,7 @@ export class EvidenceProviderRegistry {
  * Built-in providers plus plugin contributions. Plugin adapters and providers register at the
  * `registered` tier behind guards that validate their output and record their failures.
  */
-export function createDefaultProviderRegistry(extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY, pluginDiagnostics?: PluginDiagnostics): EvidenceProviderRegistry {
+export function createDefaultProviderRegistry(extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY, pluginDiagnostics?: PluginDiagnostics, clock: Clock = () => new Date()): EvidenceProviderRegistry {
   const adapters = new DeterministicHandlerRegistry<DocumentationPage, DocumentationAdapter>();
   for (const entry of extensions.documentationAdapters) adapters.register(guardedDocumentationAdapter(entry, pluginDiagnostics), 'registered');
   adapters.register(semanticHtmlAdapter, 'fallback');
@@ -59,7 +61,7 @@ export function createDefaultProviderRegistry(extensions: ExtensionRegistry = EM
     .register(manualContractProvider, 'built-in-format')
     .register(openApiDocumentProvider, 'built-in-format');
   for (const entry of extensions.evidenceProviders) providers.register(guardedEvidenceProvider(entry, pluginDiagnostics), 'registered');
-  return new EvidenceProviderRegistry(providers, extensions);
+  return new EvidenceProviderRegistry(providers, extensions, clock);
 }
 
 export function htmlDocumentationSource(page: DocumentationPage): SourceInput {

@@ -2,7 +2,7 @@ import type { RequestInput } from './types.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
 
-function shellSplit(input: string): string[] {
+function shellSplit(input: string): string[] | null {
   const source = String(input).replace(/\\\r?\n/g, ' ');
   const out: string[] = [];
   let token = '';
@@ -38,8 +38,15 @@ function shellSplit(input: string): string[] {
     }
     token += ch;
   }
+  if (quote || escaped) return null;
   if (token) out.push(token);
   return out;
+}
+
+function validAbsoluteHttpUrl(value: string | null | undefined): value is string {
+  if (!value) return false;
+  try { return ['http:', 'https:'].includes(new URL(value).protocol); }
+  catch { return false; }
 }
 
 function appendEncodedPair(url: string, pair: string): string {
@@ -55,7 +62,7 @@ function appendEncodedPair(url: string, pair: string): string {
 export function parseCurl(code: string): RequestInput | null {
   if (!/^\s*curl\b/i.test(String(code))) return null;
   const args = shellSplit(code);
-  if (!args.length || args[0].toLowerCase() !== 'curl') return null;
+  if (!args?.length || args[0].toLowerCase() !== 'curl') return null;
 
   let method: string | null = null;
   let forceGet = false;
@@ -63,6 +70,7 @@ export function parseCurl(code: string): RequestInput | null {
   const headers: Record<string, string> = {};
   const data: string[] = [];
   const dataUrlEncoded: string[] = [];
+  let malformed = false;
 
   const takeAttachedOrNext = (arg: string, longName: string, shortName: string | null, index: number): { value: string | undefined; next: number } | null => {
     if (arg.startsWith(`${longName}=`)) return { value: arg.slice(longName.length + 1), next: index };
@@ -95,6 +103,7 @@ export function parseCurl(code: string): RequestInput | null {
     if (header) {
       const idx = String(header.value ?? '').indexOf(':');
       if (idx > 0) headers[header.value.slice(0, idx).trim()] = header.value.slice(idx + 1).trim();
+      else malformed = true;
       i = header.next;
       continue;
     }
@@ -115,9 +124,10 @@ export function parseCurl(code: string): RequestInput | null {
     if (!arg.startsWith('-') && /^https?:\/\//i.test(arg) && !url) url = arg;
   }
 
-  if (!url) return null;
+  if (malformed || !validAbsoluteHttpUrl(url)) return null;
   method = method ?? (forceGet ? 'GET' : (data.length || dataUrlEncoded.length ? 'POST' : 'GET'));
   if (forceGet) method = 'GET';
+  if (!METHODS.includes(method)) return null;
 
   if (method === 'GET' || method === 'HEAD') {
     for (const pair of [...data, ...dataUrlEncoded]) url = appendEncodedPair(url, pair);
@@ -126,7 +136,7 @@ export function parseCurl(code: string): RequestInput | null {
 
   const bodyParts = [...data, ...dataUrlEncoded];
   const body = bodyParts.length ? bodyParts.join('&') : undefined;
-  return { method, url, headers, body, source: 'curl' };
+  return { method, url, headers, ...(body === undefined ? {} : { body }), source: 'curl' };
 }
 
 export function parseRequestCode(code: string): RequestInput | null {
@@ -137,7 +147,8 @@ export function parseRequestCode(code: string): RequestInput | null {
   if (direct) return { method: direct[1].toUpperCase(), url: direct[2], headers: {}, source: 'method-url' };
 
   if (/^\s*https?:\/\//i.test(String(code).trim())) {
-    return { method: 'GET', url: String(code).trim().split(/\s/)[0], headers: {}, source: 'url' };
+    const url = String(code).trim().split(/\s/)[0];
+    return validAbsoluteHttpUrl(url) ? { method: 'GET', url, headers: {}, source: 'url' } : null;
   }
   return null;
 }

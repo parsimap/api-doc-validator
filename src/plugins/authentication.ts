@@ -56,6 +56,7 @@ export function createAuthenticator(
   runtimeSecrets: Set<string>,
   diagnostics?: PluginDiagnostics,
   now: () => Date = () => new Date(),
+  timeoutMs = 12_000,
 ): Authenticator {
   const { definition, plugin } = entry;
   const extension = { kind: 'authentication-provider' as const, name: definition.name };
@@ -65,11 +66,19 @@ export function createAuthenticator(
   const reported = new Set<string>();
 
   async function acquire(request: MaterializedRequest, reason: 'initial' | 'expired' | 'per-request'): Promise<Credential> {
-    const credential = await invokePluginAsync(plugin, extension, 'authenticate', () => definition.authenticate({
-      request: Object.freeze({ method: request.method, url: request.url }),
-      now: now(),
-      reason,
-    }));
+    let timer: NodeJS.Timeout | undefined;
+    const credential = await invokePluginAsync(plugin, extension, 'authenticate', async () => {
+      const acquisition = definition.authenticate({
+        request: Object.freeze({ method: request.method, url: request.url }),
+        now: now(),
+        reason,
+      });
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`authentication timed out after ${timeoutMs}ms`)), timeoutMs);
+      });
+      try { return await Promise.race([acquisition, timeout]); }
+      finally { if (timer) clearTimeout(timer); }
+    });
     const issue = credentialIssue(credential);
     if (issue) throw invalidOutput(plugin, extension, 'authenticate', issue);
     const copy = structuredClone(credential);

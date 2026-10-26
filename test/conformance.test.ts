@@ -182,11 +182,13 @@ test('the example plugin probe provider passes the probe-provider conformance su
 });
 
 test('conformance reports name the checks a non-conforming extension fails', async () => {
+  let extractionSequence = 0;
   const leakyAdapter = defineDocumentationAdapter({
     ...acme.acmeDocs,
     async extract(page, context) {
       const result = await acme.acmeDocs.extract(page, { ...context, configuredSource: undefined });
-      return { ...result, evidence: result.evidence.map((item) => ({ ...item, provenance: { ...item.provenance, capturedAt: new Date().toISOString() } })), completeness: 'complete', diagnostics: [{ code: 'ACME_GUESS', severity: 'warning', message: 'Guessed.' }] };
+      extractionSequence += 1;
+      return { ...result, evidence: result.evidence.map((item) => ({ ...item, provenance: { ...item.provenance, capturedAt: `2026-01-01T00:00:00.${String(extractionSequence).padStart(3, '0')}Z` } })), completeness: 'complete', diagnostics: [{ code: 'ACME_GUESS', severity: 'warning', message: 'Guessed.' }] };
     },
   });
   const adapterReport = await checkDocumentationAdapterConformance(leakyAdapter, [{ page: singleOperationPage, expectedOperations: ['operation:get:/v1/customers', 'operation:get:/v1/other'] }]);

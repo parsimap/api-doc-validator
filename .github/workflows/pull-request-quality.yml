@@ -79,14 +79,105 @@ jobs:
       - name: Run tests
         run: npm test
 
+  serialized:
+    name: serialized tests (Node 22)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run serialized tests
+        run: npm run test:serial
+
+  coverage:
+    name: source-mapped coverage (Node 22)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run coverage gate
+        run: npm run test:coverage
+
+  windows-smoke:
+    name: Windows smoke (Node 22)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and run the test suite
+        run: npm test
+
+      - name: Verify packed CLI, plugin, file references, and Windows paths
+        run: npm run test:package
+
+  resource-leaks:
+    name: resource leak repeat (Node 22)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Repeat isolated resource-leak check
+        run: npm run test:leaks
+
   tests:
     name: tests
     if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
-    needs: test-matrix
+    needs: [test-matrix, serialized, coverage, windows-smoke, resource-leaks]
     runs-on: ubuntu-latest
 
     steps:
       - name: Require every supported Node version to pass
         env:
           MATRIX_RESULT: ${{ needs.test-matrix.result }}
-        run: test "$MATRIX_RESULT" = "success"
+          SERIALIZED_RESULT: ${{ needs.serialized.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          WINDOWS_RESULT: ${{ needs.windows-smoke.result }}
+          LEAK_RESULT: ${{ needs.resource-leaks.result }}
+        run: test "$MATRIX_RESULT" = "success" && test "$SERIALIZED_RESULT" = "success" && test "$COVERAGE_RESULT" = "success" && test "$WINDOWS_RESULT" = "success" && test "$LEAK_RESULT" = "success"
