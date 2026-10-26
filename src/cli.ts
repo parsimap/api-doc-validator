@@ -19,6 +19,7 @@ import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
 import { isOpenApiSource } from './configuration/sources.js';
 import { extractSpecification } from './openapi/acquire.js';
+import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
 import { endpointArtifactSlug } from './output/paths.js';
@@ -169,7 +170,11 @@ async function main(): Promise<void> {
   const providerRegistry = createDefaultProviderRegistry();
   const extractionCapturedAt = nowIso();
   const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
-  const extractionResults = await Promise.all(extractionInputs.map(({ source, page }) => providerRegistry.extract(documentationSourceInput(source, page), extractionCapturedAt)));
+  const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
+  const pageExtractions = await Promise.all(extractionInputs.map(({ source, page }) => extractDocumentationPage(source, page, documentationSourceInput(source, page), providerRegistry, fetchText, extractionCapturedAt)));
+  const extractionResults = pageExtractions.map((extraction) => extraction.page);
+  const openApiResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = pageExtractions.flatMap((extraction, index) => extraction.specifications.map((result) => ({ configuredSourceId: extractionInputs[index].source.id, result })));
+  for (const { result } of openApiResults) console.log(`[openapi] discovered ${result.source.locator} with ${result.operationCandidates.length} operations`);
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
   const providerResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = extractionResults.map((result, index) => ({ configuredSourceId: extractionInputs[index].source.id, result }));
@@ -186,8 +191,6 @@ async function main(): Promise<void> {
     manualContractResults.push(result);
     providerResults.push({ configuredSourceId: source.id, result });
   }
-  const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
-  const openApiResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = [];
   for (const source of config.sources.filter(isOpenApiSource)) {
     const result = await extractSpecification({
       location: source.location,

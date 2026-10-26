@@ -3,7 +3,11 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { acquireDocumentation, documentationSourceInput } from './acquisition.js';
 import { createProfileRegistry, detectProfiles, type ProfileMatch } from './configuration/profiles.js';
-import { isHtmlSource } from './configuration/sources.js';
+import { isHtmlSource, isOpenApiSource } from './configuration/sources.js';
+import { extractSpecification } from './openapi/acquire.js';
+import { extractDocumentationPage } from './openapi/discovered-sources.js';
+import { createTextFetcher } from './openapi/fetch.js';
+import type { TextFetcher } from './openapi/references.js';
 import type { ResolvedSourceConfig } from './configuration/model.js';
 import { sha256 } from './evidence/identity.js';
 import type { ExtractionDiagnostic, ExtractionResult } from './evidence/model.js';
@@ -32,7 +36,7 @@ interface InspectedOperation {
   operationId: string;
   method: string;
   path: string;
-  endpointIdentity: 'detected' | 'declared-attribute' | 'explicit-contract';
+  endpointIdentity: 'detected' | 'declared-attribute' | 'explicit-contract' | 'specification';
   requestExamples: { detected: number; parsed: number };
   parameters: { count: number; status: SectionStatus };
   responses: { status: SectionStatus; fields: number; unresolvedPaths: number; binary: boolean };
@@ -98,6 +102,7 @@ function section(contract: DocumentationContract, key: 'parameters' | 'responses
 function identity(contract: DocumentationContract): InspectedOperation['endpointIdentity'] {
   const source = String(contract.endpoint?.evidence?.source ?? '');
   if (contract.endpoint?.evidence?.class === 'manual') return 'explicit-contract';
+  if (contract.endpoint?.evidence?.class === 'openapi') return 'specification';
   return source.startsWith('attribute:') ? 'declared-attribute' : 'detected';
 }
 
@@ -137,6 +142,21 @@ function suggestions(input: Omit<InspectedInput, 'suggestedActions'>): Suggested
       : SUGGESTED_ACTIONS[code] ?? diagnostic?.suggestion ?? 'Review this diagnostic.';
     return { code, action };
   });
+}
+
+function inspectedInput(sourceId: string, kind: string, locator: string, result: ExtractionResult, profiles: { configured?: string[]; likely?: ProfileMatch[] } = {}): Omit<InspectedInput, 'suggestedActions' | 'fixture'> {
+  return {
+    sourceId,
+    kind,
+    locator,
+    provider: selectedHandler(result.diagnostics, 'evidence provider'),
+    adapter: selectedHandler(result.diagnostics, 'documentation adapter'),
+    configuredProfiles: profiles.configured ?? [],
+    likelyProfiles: profiles.likely ?? [],
+    completeness: result.completeness,
+    operations: result.operationCandidates.map((candidate) => inspectedOperation(candidate.id, candidate.contract)),
+    diagnostics: result.diagnostics.filter((diagnostic) => diagnostic.code !== 'HANDLER_SELECTED').map(({ code, severity, message, suggestion, operationId }) => ({ code, severity, message, suggestion, operationId })),
+  };
 }
 
 /**
@@ -214,25 +234,19 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   const profiles = createProfileRegistry(config.profiles).registry;
   const capturedAt = nowIso();
   const acquisitions = await acquireDocumentation(config);
+  const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
   const inputs: InspectedInput[] = [];
   const fixtureFiles: string[] = [];
 
   if (options.fixturesDir) await ensureDir(options.fixturesDir);
   for (const { source, crawl } of acquisitions) {
     for (const page of crawl.pages) {
-      const result = await registry.extract(documentationSourceInput(source, page), capturedAt);
-      const base = {
-        sourceId: source.id,
-        kind: source.kind,
-        locator: page.url,
-        provider: selectedHandler(result.diagnostics, 'evidence provider'),
-        adapter: selectedHandler(result.diagnostics, 'documentation adapter'),
-        configuredProfiles: source.profileChain ?? [],
-        likelyProfiles: detectProfiles(page.html, profiles).filter((match) => match.profile !== 'generic'),
-        completeness: result.completeness,
-        operations: result.operationCandidates.map((candidate) => inspectedOperation(candidate.id, candidate.contract)),
-        diagnostics: result.diagnostics.filter((diagnostic) => diagnostic.code !== 'HANDLER_SELECTED').map(({ code, severity, message, suggestion, operationId }) => ({ code, severity, message, suggestion, operationId })),
-      };
+      // Discovery reads the specification a Swagger UI or Redoc page renders; it never calls the API.
+      const extraction = await extractDocumentationPage(source, page, documentationSourceInput(source, page), registry, fetchText, capturedAt);
+      const base = inspectedInput(source.id, source.kind, page.url, extraction.page, {
+        configured: source.profileChain ?? [],
+        likely: extraction.specifications.length ? [] : detectProfiles(page.html, profiles).filter((match) => match.profile !== 'generic'),
+      });
       let fixture: string | undefined;
       if (options.fixturesDir) {
         fixture = path.join(slugify(source.id), fixtureName(page.url)).split(path.sep).join('/');
@@ -241,11 +255,15 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
         fixtureFiles.push(fixture);
       }
       inputs.push({ ...base, suggestedActions: suggestions(base), fixture });
+      for (const specification of extraction.specifications) {
+        const discovered = inspectedInput(source.id, specification.source.kind, specification.source.locator, specification);
+        inputs.push({ ...discovered, suggestedActions: suggestions(discovered) });
+      }
     }
   }
 
   for (const source of config.sources.filter((candidate) => !isHtmlSource(candidate))) {
-    inputs.push(await inspectFileSource(source, registry, capturedAt));
+    inputs.push(await inspectFileSource(source, registry, fetchText, capturedAt));
   }
 
   const failures = acquisitions.flatMap(({ source, crawl }) => crawl.failures.map((failure) => ({
@@ -290,9 +308,11 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   return { report, text: renderText(report) };
 }
 
-async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, capturedAt: string): Promise<InspectedInput> {
+async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, fetchText: TextFetcher, capturedAt: string): Promise<InspectedInput> {
   let result: ExtractionResult;
-  if (source.kind === 'manual/contract') {
+  if (isOpenApiSource(source)) {
+    result = await extractSpecification({ location: source.location, locator: source.configuredLocation, settings: source.openapi, configuredSource: configuredSourceReference(source) }, registry, fetchText, capturedAt);
+  } else if (source.kind === 'manual/contract') {
     const text = await fs.readFile(source.location, 'utf8');
     result = await registry.extract({
       kind: source.kind,
@@ -303,16 +323,6 @@ async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnT
     const collection = await loadPostmanCollection(source.location);
     result = await registry.extract({ kind: source.kind, postmanCollection: collection, operationTargets: [], configuredSource: configuredSourceReference(source) }, capturedAt);
   }
-  const base = {
-    sourceId: source.id,
-    kind: source.kind,
-    locator: source.configuredLocation,
-    provider: selectedHandler(result.diagnostics, 'evidence provider'),
-    configuredProfiles: [] as string[],
-    likelyProfiles: [] as ProfileMatch[],
-    completeness: result.completeness,
-    operations: result.operationCandidates.map((candidate) => inspectedOperation(candidate.id, candidate.contract)),
-    diagnostics: result.diagnostics.filter((diagnostic) => diagnostic.code !== 'HANDLER_SELECTED').map(({ code, severity, message, suggestion, operationId }) => ({ code, severity, message, suggestion, operationId })),
-  };
+  const base = inspectedInput(source.id, source.kind, source.configuredLocation, result);
   return { ...base, suggestedActions: suggestions(base) };
 }

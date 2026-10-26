@@ -222,6 +222,21 @@ function structuredDiagnostics(
   return diagnostics;
 }
 
+/** The snapshot identity of one fetched documentation page, shared with specification discovery. */
+export function htmlPageSourceDescriptor(input: DocumentationPage, context: Pick<AdapterContext, 'capturedAt' | 'provider' | 'configuredSource'>): SourceDescriptor {
+  const revision = sha256(input.html);
+  const configuredSourceId = context.configuredSource?.id;
+  return applyConfiguredSource({
+    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+    id: stableId('source', { kind: 'documentation/html', locator: input.url, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
+    kind: 'documentation/html',
+    locator: input.url,
+    revision: { kind: 'sha256', value: revision },
+    capturedAt: context.capturedAt,
+    provider: context.provider,
+  }, context.configuredSource);
+}
+
 export const semanticHtmlAdapter: DocumentationAdapter = {
   name: 'html-semantic',
   version: '1.0.0',
@@ -231,17 +246,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     return htmlLike ? { score: 0.5, reason: 'input contains static HTML markup' } : false;
   },
   async extract(input, context) {
-    const revision = sha256(input.html);
-    const configuredSourceId = context.configuredSource?.id;
-    const source: SourceDescriptor = applyConfiguredSource({
-      schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-      id: stableId('source', { kind: 'documentation/html', locator: input.url, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
-      kind: 'documentation/html',
-      locator: input.url,
-      revision: { kind: 'sha256', value: revision },
-      capturedAt: context.capturedAt,
-      provider: context.provider,
-    }, context.configuredSource);
+    const source = htmlPageSourceDescriptor(input, context);
     const settings = context.htmlSettings ?? {};
     const prepared = prepareDocumentationPage(input, settings);
     const wholeContract = extractPreparedDocumentationPage(prepared.page, settings);

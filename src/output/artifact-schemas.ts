@@ -25,7 +25,7 @@ export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
 export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
-export const INSPECTION_REPORT_SCHEMA_VERSION = '1.0.0' as const;
+export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -1058,7 +1058,7 @@ export const inspectionReportSchema: JsonSchema = {
                 operationId: nonEmptyString,
                 method: nonEmptyString,
                 path: nonEmptyString,
-                endpointIdentity: { enum: ['detected', 'declared-attribute', 'explicit-contract'] },
+                endpointIdentity: { enum: ['detected', 'declared-attribute', 'explicit-contract', 'specification'] },
                 requestExamples: { type: 'object', required: ['detected', 'parsed'], properties: { detected: count, parsed: count }, additionalProperties: false },
                 parameters: { type: 'object', required: ['count', 'status'], properties: { count, status: sectionStatus }, additionalProperties: false },
                 responses: {
