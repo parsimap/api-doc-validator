@@ -267,7 +267,7 @@ What the validator does guarantee:
   pacing, probe caps, and response-size limits apply to plugin-built requests and plugin probes. A request builder
   cannot send requests to an origin other than `apiBaseUrl`.
 - **Secrets are redacted.** Plugin secrets and every credential an authentication provider returns join the run's
-  redaction set before any request uses them, and every persisted artifact passes final redaction.
+  redaction set, at any length, before any request uses them, and every persisted artifact passes final redaction.
 - **Plugins cannot write output.** There is no output-directory access; plugins contribute only through the typed
   boundaries below, and core projections write every artifact.
 
@@ -313,7 +313,9 @@ and only explicit reconciliation policies select between disagreeing sources.
 { name, version, canBuild(contract): boolean | Confidence, build(input): { method, url, headers?, body? } }
 ```
 
-A plugin builder materializes the operations it claims; the built-in REST builder handles the rest. `build` receives
+A plugin builder materializes the operations it claims; the built-in REST builder handles the rest. When two builders
+claim an operation with equal precedence, the operation's probe plan is blocked and each competing builder is reported
+(`PLUGIN_EXTENSION_AMBIGUOUS`); the core never guesses which serialization is right. `build` receives
 the operation, the reconciled planning contract, the documented example being materialized (absent when the baseline
 is synthesized), the selected parameter values, and `apiBaseUrl`, `docsRoot`, and the user agent. It is synchronous;
 signing that needs I/O belongs in an authentication provider.
@@ -384,7 +386,8 @@ cannot change the method or target. Each probe declares:
 | `safety` | `read-only` or `state-changing`; must match the baseline method |
 
 Each provider contributes at most `min(maxProbes, probe.maxProbesPerProvider)` probes per operation (default 4).
-Probes that repeat a documented or built-in request are dropped. Plugin probe families then take part in the same
+Probes that repeat a documented, built-in, or earlier plugin request (same method, URL with sorted query, headers with
+case-insensitive names, and body) are dropped. Plugin probe families then take part in the same
 round-robin selection as the built-in families under `probe.maxGeneratedPerEndpoint`. Write methods stay blocked unless
 `allowWriteMethods` is set. `probe-plan.json` shows each plugin probe's origin, safety, and basis, and every omitted
 probe's reason.
@@ -409,8 +412,8 @@ that diagnostics reference known operations and reports.
 
 ## Failure isolation
 
-A plugin exception, or output that fails validation, is recorded as a `PLUGIN_EXTENSION_FAILED` or
-`PLUGIN_OUTPUT_INVALID` diagnostic and the run recovers:
+A plugin exception, output that fails validation, or an ambiguous claim is recorded as a `PLUGIN_EXTENSION_FAILED`,
+`PLUGIN_OUTPUT_INVALID`, or `PLUGIN_EXTENSION_AMBIGUOUS` diagnostic and the run recovers:
 
 | Failing extension | Recovery |
 |---|---|
@@ -418,6 +421,7 @@ A plugin exception, or output that fails validation, is recorded as a `PLUGIN_EX
 | Provider | The source is registered as unavailable and contributes no evidence |
 | Request builder `canBuild` | The built-in builder handles the operation |
 | Request builder `build` | The operation's probe plan is blocked |
+| Builders with equal precedence | The operation's probe plan is blocked; each competing builder is reported |
 | Authentication provider | The operation's requests are skipped; acquisition is not retried |
 | Acceptance classifier | The response is classified `unknown` (`classifier-error`) |
 | Probe provider | The provider contributes no probes for the operation |
