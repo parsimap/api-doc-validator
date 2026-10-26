@@ -22,7 +22,7 @@ export const RELEASE_READINESS_SCHEMA_VERSION = '1.1.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
 export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
-export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
+export const PROBE_PLAN_SCHEMA_VERSION = '1.1.0' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
 export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
@@ -816,6 +816,24 @@ export const probePlanSchema: JsonSchema = {
               classification: { enum: ['executable', 'blocked'] },
               code: { enum: ['dry-run', 'unresolved-placeholder', 'write-method-blocked'] },
               reason: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+          origin: {
+            type: 'object',
+            required: ['plugin', 'pluginVersion', 'provider', 'probeId', 'safety', 'basis'],
+            properties: {
+              plugin: nonEmptyString,
+              pluginVersion: nonEmptyString,
+              provider: nonEmptyString,
+              probeId: nonEmptyString,
+              safety: { enum: ['read-only', 'state-changing'] },
+              basis: {
+                type: 'object',
+                required: ['parameters', 'examples'],
+                properties: { parameters: { type: 'array', items: nonEmptyString }, examples: { type: 'array', items: { type: 'integer', minimum: 0 } } },
+                additionalProperties: false,
+              },
             },
             additionalProperties: false,
           },

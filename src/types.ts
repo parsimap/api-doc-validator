@@ -156,6 +156,8 @@ export interface ProbeSettings {
   testEnums: boolean;
   testInvalidEnums: boolean;
   testDocumentedBounds: boolean;
+  /** Upper bound on probes each plugin probe provider may add per operation. */
+  maxProbesPerProvider?: number;
 }
 
 export interface ValidatorConfig {
@@ -331,6 +333,8 @@ export interface ProbePlan {
   generatedSelected?: number;
   /** Generated cases left out by bounded selection, kept so plans can explain omissions. */
   omitted?: VerificationCase[];
+  /** Specific omission reasons by case ID; cases without one were cut by the global cap. */
+  omissionReasons?: Record<string, string>;
 }
 
 export interface ShapeField {

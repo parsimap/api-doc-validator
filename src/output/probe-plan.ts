@@ -33,6 +33,8 @@ interface PlannedCase {
   evidence?: string;
   request: PlannedRequest;
   safety: { classification: 'executable' | 'blocked'; code?: ExecutionBlockCode; reason?: string };
+  /** Present for plugin probes: who generated the probe, why it is safe to send, and its documented basis. */
+  origin?: { plugin: string; pluginVersion: string; provider: string; probeId: string; safety: string; basis: { parameters: string[]; examples: number[] } };
 }
 
 export interface ProbePlanArtifact {
@@ -67,12 +69,13 @@ function plannedCase(testCase: VerificationCase, config: ResolvedValidatorConfig
   const safety = executionSafety(testCase.request, config);
   const parameter = typeof testCase.probe?.parameter === 'string' ? testCase.probe.parameter : testCase.parameter;
   const omission = /omission$/.test(testCase.rule);
+  const plugin = typeof testCase.probe?.plugin === 'string' ? testCase.probe as unknown as NonNullable<PlannedCase['origin']> : undefined;
   return {
     id: testCase.id,
     rule: testCase.rule,
     expectedAcceptance: testCase.expectedAcceptance,
     description: typeof testCase.expectation?.description === 'string' ? testCase.expectation.description : undefined,
-    change: parameter ? {
+    change: parameter && !plugin ? {
       action: omission ? 'omit' : 'set',
       parameter,
       location: typeof testCase.probe?.location === 'string' ? testCase.probe.location : undefined,
@@ -81,6 +84,14 @@ function plannedCase(testCase: VerificationCase, config: ResolvedValidatorConfig
     evidence: typeof testCase.source?.source === 'string' ? testCase.source.source : undefined,
     request: plannedRequest(testCase.request, secrets),
     safety: safety.executable ? { classification: 'executable' } : { classification: 'blocked', code: safety.code, reason: safety.reason },
+    origin: plugin ? {
+      plugin: plugin.plugin,
+      pluginVersion: plugin.pluginVersion,
+      provider: plugin.provider,
+      probeId: plugin.probeId,
+      safety: plugin.safety,
+      basis: { parameters: [...plugin.basis.parameters], examples: [...plugin.basis.examples] },
+    } : undefined,
   };
 }
 
@@ -92,7 +103,7 @@ export function buildProbePlanArtifact(operationId: string, plan: ProbePlan, con
     id: testCase.id,
     rule: testCase.rule,
     parameter: testCase.parameter,
-    reason: `Not selected: the per-endpoint limit of ${config.probe.maxGeneratedPerEndpoint} generated probes was reached after fair distribution across probe families.`,
+    reason: plan.omissionReasons?.[testCase.id] ?? `Not selected: the per-endpoint limit of ${config.probe.maxGeneratedPerEndpoint} generated probes was reached after fair distribution across probe families.`,
   }));
   const executable = cases.filter((testCase) => testCase.safety.classification === 'executable').length;
   return {

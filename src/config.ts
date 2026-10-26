@@ -41,6 +41,7 @@ const DEFAULTS: ValidatorConfig = {
     testEnums: true,
     testInvalidEnums: true,
     testDocumentedBounds: true,
+    maxProbesPerProvider: 4,
   },
   acceptance: {
     applicationStatus: {

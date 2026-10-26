@@ -1,6 +1,7 @@
 import { deepClone, slugify, unique } from './util.js';
 import { materializeRequest } from './http.js';
 import { PluginExtensionError } from './plugins/diagnostics.js';
+import { requestSignature, type PluginProbeGenerator } from './plugins/probes.js';
 import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestInput, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
@@ -17,7 +18,11 @@ export type RequestMaterializer = (contract: DocumentationContract, example: Req
 export interface ProbePlanningOptions {
   /** Request materialization; defaults to the built-in REST builder. */
   materialize?: RequestMaterializer;
+  /** Plugin probe providers; their probes join fair selection under the same global cap. */
+  pluginProbes?: PluginProbeGenerator;
 }
+
+export const BUILT_IN_PROBE_FAMILIES = ['optional-omission', 'required-omission', 'boolean-toggle', 'documented-enum', 'invalid-enum', 'documented-boundary'] as const;
 
 const INVALID_ENUM_SENTINEL = '__DOC_VALIDATOR_INVALID_ENUM__';
 
@@ -138,11 +143,15 @@ function generatedCase({ id, rule, p, value, request, expectedAcceptance = 'acce
 }
 
 
+/**
+ * Round-robin across probe families so no family starves another under the cap. Built-in families
+ * come first, then plugin families in the order they appear.
+ */
 function selectFairly(cases: VerificationCase[], limit: number): VerificationCase[] {
   if (cases.length <= limit) return cases;
-  const order = ['optional-omission', 'required-omission', 'boolean-toggle', 'documented-enum', 'invalid-enum', 'documented-boundary'];
+  const order: string[] = [...BUILT_IN_PROBE_FAMILIES];
+  for (const testCase of cases) if (!order.includes(testCase.rule)) order.push(testCase.rule);
   const groups = new Map(order.map((rule) => [rule, cases.filter((c) => c.rule === rule)]));
-  const other = cases.filter((c) => !groups.has(c.rule));
   const selected: VerificationCase[] = [];
   let round = 0;
   while (selected.length < limit) {
@@ -154,16 +163,12 @@ function selectFairly(cases: VerificationCase[], limit: number): VerificationCas
     if (!added) break;
     round += 1;
   }
-  for (const item of other) {
-    if (selected.length >= limit) break;
-    selected.push(item);
-  }
   return selected;
 }
 
 export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig, options: ProbePlanningOptions = {}): ProbePlan {
   try {
-    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config));
+    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config), options.pluginProbes);
   } catch (error) {
     if (error instanceof PluginExtensionError) {
       return { baseline: null, cases: [], blockedReason: `Unable to construct a request: ${error.message}` };
@@ -180,7 +185,7 @@ export function generateVerificationCases(contract: DocumentationContract, confi
   }
 }
 
-function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer): ProbePlan {
+function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer, pluginProbes?: PluginProbeGenerator): ProbePlan {
   const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
   if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
 
@@ -292,13 +297,37 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     }
   }
 
+  // Plugin probes that repeat a documented or built-in request are dropped, never sent twice.
+  const omissionReasons: Record<string, string> = {};
+  const pluginOmitted: VerificationCase[] = [];
+  if (pluginProbes) {
+    const contributed = pluginProbes(contract, baseline);
+    const seen = new Map([...documentedCases, ...generated].map((testCase) => [requestSignature(testCase.request), testCase.id]));
+    for (const testCase of contributed.cases) {
+      const signature = requestSignature(testCase.request);
+      const duplicate = seen.get(signature);
+      if (duplicate) {
+        pluginOmitted.push(testCase);
+        omissionReasons[testCase.id] = `Not selected: the request duplicates ${duplicate}.`;
+        continue;
+      }
+      seen.set(signature, testCase.id);
+      generated.push(testCase);
+    }
+    for (const { testCase, reason } of contributed.omitted) {
+      pluginOmitted.push(testCase);
+      omissionReasons[testCase.id] = reason;
+    }
+  }
+
   const limited = selectFairly(generated, config.probe.maxGeneratedPerEndpoint);
   return {
     baseline,
     cases: [...documentedCases, ...limited],
     blockedReason: null,
-    generatedTotal: generated.length,
+    generatedTotal: generated.length + pluginOmitted.length,
     generatedSelected: limited.length,
-    omitted: generated.filter((testCase) => !limited.includes(testCase)),
+    omitted: [...generated.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
+    omissionReasons,
   };
 }

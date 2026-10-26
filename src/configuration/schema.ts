@@ -200,6 +200,7 @@ export const configurationFileSchema = {
         testEnums: { type: 'boolean' },
         testInvalidEnums: { type: 'boolean' },
         testDocumentedBounds: { type: 'boolean' },
+        maxProbesPerProvider: { type: 'integer', minimum: 0 },
       },
       additionalProperties: false,
     },
