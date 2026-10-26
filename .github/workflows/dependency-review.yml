@@ -1,0 +1,81 @@
+name: Dependency security review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dependency-review:
+    name: dependency-review
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Audit dependency tree
+        id: audit
+        shell: bash
+        run: |
+          set +e
+          npm audit --package-lock-only --audit-level=high > "$RUNNER_TEMP/npm-audit.txt" 2>&1
+          audit_status=$?
+          set -e
+
+          {
+            echo '<!-- npm-audit-pr-summary -->'
+            echo '## Dependency security review'
+            echo
+            echo 'Full lockfile audit for this pull request. High or critical findings fail this check.'
+            echo
+            echo '<details><summary>npm audit report</summary>'
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/npm-audit.txt"
+            echo '```'
+            echo '</details>'
+          } > "$RUNNER_TEMP/npm-audit-comment.md"
+
+          echo "status=$audit_status" >> "$GITHUB_OUTPUT"
+
+      - name: Publish pull request summary
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          comment_id="$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" |
+              jq -s -r 'add | map(select(.user.login == "github-actions[bot]" and (.body | contains("<!-- npm-audit-pr-summary -->")))) | first | .id // empty'
+          )"
+
+          jq -Rs '{body: .}' "$RUNNER_TEMP/npm-audit-comment.md" > "$RUNNER_TEMP/npm-audit-comment.json"
+
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+              --input "$RUNNER_TEMP/npm-audit-comment.json"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              --input "$RUNNER_TEMP/npm-audit-comment.json"
+          fi
+
+      - name: Enforce vulnerability threshold
+        if: always()
+        env:
+          AUDIT_STATUS: ${{ steps.audit.outputs.status }}
+        shell: bash
+        run: |
+          if [[ "$AUDIT_STATUS" != "0" ]]; then
+            echo "npm audit found a high/critical vulnerability or could not complete."
+            exit 1
+          fi
