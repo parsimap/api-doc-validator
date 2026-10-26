@@ -1,3 +1,5 @@
+import type { ConfigurationIssue } from './model.js';
+
 export const READINESS_GATE_IDS = [
   'resolved-contract',
   'runtime-validation',
@@ -11,6 +13,16 @@ export const READINESS_GATE_IDS = [
 export type ReadinessGateId = typeof READINESS_GATE_IDS[number];
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
+
+/** Readiness rules the schema alone cannot express. */
+export function validateReadinessConfiguration(configuration: { gates?: Partial<Record<ReadinessGateId, { enabled?: boolean }>> } | undefined): ConfigurationIssue[] {
+  if (configuration?.gates?.['runtime-validation']?.enabled !== false) return [];
+  return [{
+    path: 'readiness.gates.runtime-validation.enabled',
+    message: 'Runtime validation cannot be disabled; missing runtime proof always requires review.',
+    suggestion: 'Set "unmet": "review-required" to stop failures from blocking, or add an approved exception for a known failure',
+  }];
+}
 
 export const readinessConfigurationSchema = {
   type: 'object',

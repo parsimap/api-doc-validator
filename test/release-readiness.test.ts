@@ -8,6 +8,7 @@ import type { InventoryArtifact, InventoryEntry } from '../src/output/run-artifa
 import { RELEASE_READINESS_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
 import { validateConfigurationShape } from '../src/configuration/schema.js';
+import { validateReadinessConfiguration } from '../src/configuration/readiness.js';
 
 function operation(overrides: Partial<InventoryEntry> = {}): InventoryEntry {
   return {
@@ -164,4 +165,30 @@ test('readiness configuration is schema-validated', () => {
     'readiness.gates.made-up-gate',
     'readiness.gates.runtime-validation.unmet',
   ]);
+});
+
+test('missing runtime proof cannot be disabled or waived by an exception', () => {
+  const untested = inventory(operation({ validationResult: 'not-run' }));
+  const disabled = buildReleaseReadiness(untested, [resolved()], [], {
+    configuration: { gates: { 'runtime-validation': { enabled: false } } },
+  });
+  assert.equal(disabled.operations[0].gates.find((gate) => gate.id === 'runtime-validation')?.outcome, 'review-required');
+  assert.equal(disabled.outcome, 'review-required');
+  assert.equal(disabled.configuration.gates.find((gate) => gate.id === 'runtime-validation')?.enabled, true);
+
+  const exception = { operation: 'GET /items', gate: 'runtime-validation' as const, reason: 'No staging API.', approvedBy: 'release-manager', references: ['decision:9'] };
+  const excepted = buildReleaseReadiness(untested, [resolved()], [], { configuration: { exceptions: [exception] } });
+  assert.equal(excepted.operations[0].gates.find((gate) => gate.id === 'runtime-validation')?.outcome, 'review-required');
+  assert.equal(excepted.outcome, 'review-required');
+  assert.deepEqual(excepted.unusedExceptions, [exception]);
+
+  // A known failure may still be waived explicitly.
+  const failed = buildReleaseReadiness(inventory(operation({ validationResult: 'fail' })), [resolved()], [], { configuration: { exceptions: [exception] } });
+  assert.equal(failed.operations[0].gates.find((gate) => gate.id === 'runtime-validation')?.outcome, 'excepted');
+});
+
+test('disabling runtime validation is rejected during configuration validation', () => {
+  const issues = validateReadinessConfiguration({ gates: { 'runtime-validation': { enabled: false } } });
+  assert.equal(issues[0].path, 'readiness.gates.runtime-validation.enabled');
+  assert.deepEqual(validateReadinessConfiguration({ gates: { 'response-extraction': { enabled: false } } }), []);
 });

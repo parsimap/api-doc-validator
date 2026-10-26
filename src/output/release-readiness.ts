@@ -143,7 +143,8 @@ export function buildReleaseReadiness(
   const configured = inputs.configuration?.gates ?? {};
   const settings = READINESS_GATE_IDS.map((id) => ({
     id,
-    enabled: configured[id]?.enabled ?? true,
+    // Runtime validation is mandatory: missing runtime proof must always surface for review.
+    enabled: id === 'runtime-validation' ? true : configured[id]?.enabled ?? true,
     unmet: configured[id]?.unmet ?? DEFAULT_UNMET[id],
     configured: Boolean(configured[id]),
   }));
@@ -157,7 +158,10 @@ export function buildReleaseReadiness(
       if (!setting.enabled || !evaluation) return [];
       if (evaluation.state === 'met') return [{ id: setting.id, outcome: 'pass', summary: evaluation.summary, references: evaluation.references }];
       const unmetOutcome: UnmetOutcome = evaluation.state === 'soft' ? 'review-required' : setting.unmet;
-      const exception = exceptions.find((candidate) => candidate.gate === setting.id && exceptionMatches(candidate, operation));
+      // An exception may waive a known failure, never the absence of runtime proof.
+      const exception = evaluation.state === 'soft'
+        ? undefined
+        : exceptions.find((candidate) => candidate.gate === setting.id && exceptionMatches(candidate, operation));
       if (exception) {
         usedExceptions.add(exception);
         return [{

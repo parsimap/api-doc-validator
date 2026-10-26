@@ -6,6 +6,7 @@ import { validateConfigurationShape } from './configuration/schema.js';
 import { createProfileRegistry, validateProfiles } from './configuration/profiles.js';
 import { isHtmlSource, legacySources, resolveSources } from './configuration/sources.js';
 import { validateReconciliationConfiguration } from './reconciliation/configured.js';
+import { validateReadinessConfiguration } from './configuration/readiness.js';
 import type { SourceConfig } from './configuration/model.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
@@ -148,6 +149,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   // Reconciliation policy is validated on its own; it may name any declared source, selected or not.
   const declaredSourceIds = (Array.isArray(config.sources) ? config.sources as SourceConfig[] : legacySources(config)).map((source) => source.id);
   issues.push(...validateReconciliationConfiguration(config.reconciliation, declaredSourceIds));
+  issues.push(...validateReadinessConfiguration(config.readiness));
   if (issues.length) throw new ConfigurationError(issues, configPath ? `configuration file ${configPath}` : 'configuration');
   if (!config.apiBaseUrl && !config.dryRun) throw new Error('Missing apiBaseUrl. Provide --api or set apiBaseUrl, or use --dry-run.');
 
