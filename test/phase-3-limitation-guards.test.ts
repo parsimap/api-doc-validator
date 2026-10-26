@@ -109,7 +109,7 @@ test('schema constraints remain in bodies and responses but are not invented as 
   assert.deepEqual(responseSchema.properties.code, { type: 'string', minLength: 2, maxLength: 8, pattern: '^[A-Z]+$' });
 });
 
-test.skip('omitted parameter constraints produce a structured limitation diagnostic', async () => {
+test('omitted parameter constraints produce a structured limitation diagnostic', async () => {
   const result = await limitationSpecification();
   const pointers = result.diagnostics
     .filter((diagnostic) => diagnostic.code === 'OPENAPI_PARAMETER_CONSTRAINT_NOT_IMPORTED')
