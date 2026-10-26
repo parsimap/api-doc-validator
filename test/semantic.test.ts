@@ -149,6 +149,23 @@ test('parses quoted numeric unions as strings, including array item unions', () 
   assert.deepEqual(response.allowedValues, ['100', '104', '101', '121', '120']);
 });
 
+test('derives no numeric bounds from quoted numeric string unions in any digit system', () => {
+  for (const rawType of ['"100" | "104" | "121"', '"۱۰۰" | "۱۰۴" | "۱۲۱"', '"١٠٠" | "١٠٤" | "١٢١"']) {
+    const parameter = parseParameterTokenSection([c('code'), c(rawType)], false)[0];
+    assert.equal(parameter.type, 'string', rawType);
+    assert.ok(parameter.allowedValues?.every((value) => typeof value === 'string'), rawType);
+    assert.equal(parameter.min, undefined, rawType);
+    assert.equal(parameter.max, undefined, rawType);
+  }
+
+  const items = parseParameterTokenSection([c('codes'), c('Array<"۱" | "۲">')], false)[0];
+  assert.equal(items.itemsType, 'string');
+  assert.deepEqual([items.min, items.max], [undefined, undefined]);
+
+  const numeric = parseParameterTokenSection([c('mode'), c('۰ | ۱ | ۲')], false)[0];
+  assert.deepEqual([numeric.type, numeric.allowedValues, numeric.min, numeric.max], ['integer', [0, 1, 2], 0, 2]);
+});
+
 test('continues to infer unquoted numeric unions as integers', () => {
   const parameter = parseParameterTokenSection([c('mode'), c('0 | 1 | 2')], false)[0];
   assert.equal(parameter.type, 'integer');
@@ -194,4 +211,24 @@ test('parses balanced nested arrays and derives conditional response presence', 
   assert.ok(assertions.some((assertion) => assertion.when.parameter === 'latencies'
     && assertion.when.equals === true
     && assertion.assert.path === 'latencies'));
+});
+
+test('normalizes Persian and Arabic-Indic digits in documented numeric values only', () => {
+  const contract = normalizeDocumentedContractValues({
+    documentationUrl: 'https://docs.example.test/items',
+    endpoint: { method: 'GET', path: '/items' },
+    parameters: [
+      { name: 'limit', location: 'query', type: 'integer', example: '۲۵', default: '٠', min: '۱', max: '١٠٠', allowedValues: ['۱', '1', '٢'] },
+      { name: 'ratio', location: 'query', type: 'number', example: '۰.۵' },
+      { name: 'code', location: 'query', type: 'string', example: '۱۲۳' },
+    ],
+    documentedResponseFields: [{ name: 'total', path: 'total', type: 'integer', example: '۴۲' }],
+  });
+
+  assert.deepEqual(contract.parameters.map((p) => [p.example, p.default ?? null, p.min ?? null, p.max ?? null, p.allowedValues ?? null]), [
+    [25, 0, 1, 100, [1, 2]],
+    [0.5, null, null, null, null],
+    ['۱۲۳', null, null, null, null],
+  ]);
+  assert.equal(contract.documentedResponseFields[0].example, 42);
 });

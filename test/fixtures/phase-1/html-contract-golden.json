@@ -1,0 +1,55 @@
+[
+  {
+    "fixture": "typed-table.html",
+    "expected": {
+      "endpoint": ["GET", "/item"],
+      "parameters": [
+        ["details", "query", "boolean", true, false, [true, false]],
+        ["limit", "query", "integer", 1, 0, [0, 1, 2, 3]]
+      ],
+      "response": null
+    }
+  },
+  {
+    "fixture": "persian-values.html",
+    "expected": {
+      "endpoint": ["GET", "/items"],
+      "parameters": [
+        ["limit", "query", "integer", 2, 0, [0, 1, 2]]
+      ],
+      "response": null
+    }
+  },
+  {
+    "fixture": "section-parameters.html",
+    "expected": {
+      "endpoint": ["GET", "/metrics/summary"],
+      "parameters": [
+        ["key", "query", "string", "x", null, null],
+        ["source", "query", "string", "primary", null, ["primary"]],
+        ["request_id", "query", "string", null, null, null]
+      ],
+      "response": null
+    }
+  },
+  {
+    "fixture": "binary-response.html",
+    "expected": {
+      "endpoint": ["GET", "/asset/export"],
+      "parameters": [],
+      "response": ["binary", "binary", ["image/*"]]
+    }
+  },
+  {
+    "fixture": "unresolved-hierarchy.html",
+    "expected": {
+      "endpoint": ["GET", "/items"],
+      "parameters": [],
+      "response": null,
+      "fields": [
+        ["metadata", "items[].metadata", "object", "explicit"],
+        ["status", "status", "string", "structural-root"]
+      ]
+    }
+  }
+]

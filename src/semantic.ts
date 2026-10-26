@@ -13,8 +13,11 @@ import type { DocumentationContract, OptionalJsonValue, OptionalScalar, Paramete
 
 const SIMPLE_TYPES = new Set(['string', 'boolean', 'bool', 'number', 'integer', 'int', 'object', 'json', 'array']);
 
+// Extended Arabic-Indic (Persian, U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits map to ASCII.
 export function normalizeDigits(value: OptionalScalar): string {
-  return String(value);
+  return String(value)
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06F0))
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
 }
 
 export function isIdentifier(value: OptionalScalar): boolean {
@@ -247,8 +250,10 @@ export function parseParameterTokenSection(tokens: SemanticToken[], required?: b
     const rawType = normalizeWhitespace(tokens[start.typeIndex].text);
     const type = normalizeDocumentedType(rawType);
     const itemsType = type === 'array' ? documentedArrayItemType(rawType) : undefined;
-    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, itemsType ?? type));
-    const bounds = numericBounds(allowedValues);
+    const valueType = itemsType ?? type;
+    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, valueType));
+    // String-valued unions stay strings even when their members look numeric; only numeric types carry bounds.
+    const bounds = valueType === 'integer' || valueType === 'number' ? numericBounds(allowedValues) : {};
     params.push({
       name,
       type,

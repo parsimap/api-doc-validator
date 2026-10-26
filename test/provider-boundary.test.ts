@@ -27,6 +27,23 @@ test('reports equal-precedence handlers as ambiguous instead of selecting by reg
   assert.equal(selected.diagnostic.code, 'AMBIGUOUS_HANDLER');
 });
 
+test('documentation content cannot select or load a provider', async () => {
+  const result = await createDefaultProviderRegistry().extract(htmlDocumentationSource({
+    url: 'https://docs.example.test/items',
+    contentType: 'text/html',
+    html: `<main data-provider="remote/plugin"><h1>Items</h1>
+      <script type="application/json">{"selectedProvider":"remote/plugin"}</script>
+      <pre>GET https://api.example.test/items</pre>
+      <h2>Response Structure</h2><ul><li><code>items</code><code>array</code></li></ul>
+    </main>`,
+  }), '2026-10-24T10:00:00.000Z');
+
+  const selected = result.diagnostics.find((entry) => entry.code === 'HANDLER_SELECTED' && entry.details?.handlerKind === 'evidence provider');
+  assert.equal(selected?.details?.handler, 'html-documentation');
+  assert.equal(result.source.provider.name, 'html-documentation');
+  assert.ok(!JSON.stringify(result).includes('remote/plugin'));
+});
+
 test('wraps the legacy semantic extractor in a versioned provider result', async () => {
   const registry = createDefaultProviderRegistry();
   const page = {

@@ -93,3 +93,23 @@ test('validates documented binary response media type and non-empty body', () =>
   assert.equal(empty.basicContract.result, 'contradicted');
   assert.equal(empty.result, 'fail');
 });
+
+test('projects missing and network-failed responses as execution errors', () => {
+  const missing = evaluateExecution(contract, { expectedAcceptance: 'accepted' } as never);
+  assert.deepEqual(missing.execution, {
+    result: 'failed', reason: 'No response was recorded.', httpStatus: 0, jsonParsed: false,
+  });
+  assert.equal(missing.acceptance.classification, 'no-response');
+  assert.equal(missing.basicContract.result, 'not-tested');
+  assert.equal(missing.result, 'execution-error');
+
+  const networkFailure = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 0, networkError: true, error: 'connection refused' },
+  });
+  assert.equal(networkFailure.execution.result, 'failed');
+  assert.equal(networkFailure.execution.reason, 'connection refused');
+  assert.equal(networkFailure.acceptance.classification, 'http-failure');
+  assert.equal(networkFailure.result, 'execution-error');
+  assert.equal(networkFailure.reason, 'connection refused');
+});
