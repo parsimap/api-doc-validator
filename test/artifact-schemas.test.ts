@@ -52,6 +52,7 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/extraction-coverage.schema.json',
     'schemas/source-map.schema.json',
     'schemas/inspection-report.schema.json',
+    'schemas/response-catalog.schema.json',
   ]);
 });
 
