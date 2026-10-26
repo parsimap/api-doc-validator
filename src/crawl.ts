@@ -82,12 +82,17 @@ export async function crawlDocumentation(config: ResolvedValidatorConfig, onProg
   const queue = [root];
   const queued = new Set(queue);
   const visited = new Set<string>();
+  // Final URLs already fetched, so a redirect target is never fetched again under its own address.
+  const fetched = new Set<string>();
   const pages: DocumentationPage[] = [];
   const failures: UnknownRecord[] = [];
 
-  while (queue.length && visited.size < config.maxPages) {
+  const isPending = (url: string) => !visited.has(url) && !fetched.has(url);
+  while (queue.length) {
+    // Drop entries already visited or reached through a redirect before spending page budget.
+    if (!isPending(queue[0])) { queue.shift(); continue; }
+    if (visited.size >= config.maxPages) break;
     const url = queue.shift();
-    if (visited.has(url)) continue;
     visited.add(url);
     onProgress({ type: 'page', url, visited: visited.size, queued: queue.length });
     const result = await fetchHtml(url, config);
@@ -96,12 +101,17 @@ export async function crawlDocumentation(config: ResolvedValidatorConfig, onProg
       continue;
     }
     const finalUrl = stripHash(result.finalUrl);
+    if (fetched.has(finalUrl)) continue;
+    fetched.add(finalUrl);
+    queued.add(finalUrl);
     const links = extractLinks(result.html, finalUrl, config);
     pages.push({ url: finalUrl, status: result.status, contentType: result.contentType, html: result.html });
     for (const link of links) if (!visited.has(link) && !queued.has(link)) { queue.push(link); queued.add(link); }
   }
 
-  return { pages, failures, truncated: queue.length > 0, mode: 'site-crawl', stats: { visited: visited.size, fetched: pages.length, failed: failures.length, remaining: queue.length } };
+  // Later queue entries can also be redirect targets fetched under an alias; count only genuinely unfetched URLs.
+  const remaining = queue.filter(isPending).length;
+  return { pages, failures, truncated: remaining > 0, mode: 'site-crawl', stats: { visited: visited.size, fetched: pages.length, failed: failures.length, remaining } };
 }
 
 export function loadDocumentation(config: ResolvedValidatorConfig, onProgress: (progress: CrawlProgress) => void = () => {}): Promise<CrawlResult> {

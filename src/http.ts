@@ -46,7 +46,8 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<{ 
     text += decoder.decode(slice, { stream: true });
     if (value.byteLength > remaining) { truncated = true; await reader.cancel(); break; }
   }
-  text += decoder.decode();
+  // A cut can split a multi-byte character; drop that partial sequence instead of flushing it as U+FFFD.
+  if (!truncated) text += decoder.decode();
   return { text, truncated, bytes };
 }
 

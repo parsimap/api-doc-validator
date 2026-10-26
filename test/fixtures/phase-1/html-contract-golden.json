@@ -51,5 +51,17 @@
         ["status", "status", "string", "structural-root"]
       ]
     }
+  },
+  {
+    "fixture": "generic-page.html",
+    "expected": {
+      "endpoint": ["GET", "/health"],
+      "parameters": [],
+      "response": null,
+      "fields": [
+        ["status", "status", "string", "structural-root"],
+        ["uptime", "uptime", "number", "structural-root"]
+      ]
+    }
   }
 ]
