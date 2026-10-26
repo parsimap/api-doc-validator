@@ -85,12 +85,56 @@ Each step lands as its own conventional commit with tests.
 ## Status
 
 - [x] Gap analysis and plan
-- [ ] Public package root
-- [ ] Plugin manifest and loading
-- [ ] Plugin evidence providers and adapters
-- [ ] Request builders and authentication
-- [ ] Acceptance classifiers
-- [ ] Probe providers
-- [ ] Plugin artifacts and failure isolation
-- [ ] Conformance helpers
-- [ ] Example plugin, end-to-end coverage, and documentation
+- [x] Public package root — `feat(extension): publish a versioned package-root extension API`
+- [x] Plugin manifest and loading — `feat(plugins): load explicitly configured plugins before source resolution`
+- [x] Plugin evidence providers and adapters — `feat(sources): run plugin evidence providers and documentation adapters`
+- [x] Request builders and authentication — `feat(requests): add request builders and authentication providers`
+- [x] Acceptance classifiers — `feat(acceptance): select named acceptance classifiers`
+- [x] Probe providers — `feat(probes): add bounded plugin probe providers`
+- [x] Plugin artifacts and failure isolation — `feat(output): publish the plugin registry and isolate plugin failures`
+- [x] Conformance helpers — `feat(examples): add an external-style Acme plugin`, `feat(extension): add reusable conformance helpers`
+- [x] Example plugin, end-to-end coverage, and documentation — `test(plugins): run the example plugin through dry and mocked live runs`, [extension API reference](extension-api.md), README
+
+### Schema version changes
+
+| Schema | Before | After | Reason |
+|---|---|---|---|
+| Source descriptor | 1.1.0 | 1.2.0 | Optional core-stamped `plugin` identity |
+| Manifest | 1.0.0 | 1.1.0 | Required `plugins` list; optional `artifacts.plugins`; `PLUGIN_FAILURES` warning |
+| Probe plan | 1.0.0 | 1.1.0 | Optional per-case `origin` for plugin probes; specific omission reasons |
+| Plugin registry (`plugins.json`) | — | 1.0.0 | New artifact |
+
+Artifact paths are unchanged. `plugins.json` is written only when plugins are configured. The manifest's
+`configuration` gains `acceptance.classifier` and `authentication.type`/`provider`; `discovery.json` gains
+`pluginSources`.
+
+Configuration gains `plugins[]`, built-in authentication schemes (`auth.type` with `token`, `username`,
+`password`, `in`, `name`, `value`, `provider`), `acceptance.classifier` and `acceptance.booleanField`, and
+`probe.maxProbesPerProvider`. Existing configurations keep their behavior: `auth.headers`/`auth.query` are the
+`static` scheme and `application-status` remains the default classifier.
+
+## Exit criteria
+
+| Roadmap exit criterion | Evidence |
+|---|---|
+| A documented package-root extension API is published | `src/index.ts` behind `package.json` exports; [extension-api.md](extension-api.md) documents every export, and `test/public-api.test.ts` checks the documentation and the exports against each other |
+| A third-party evidence provider passes the provider conformance suite alongside built-in HTML, OpenAPI, collection, and runtime providers | `test/conformance.test.ts` runs the Acme catalog provider with HTML, OpenAPI, Postman, and runtime results in one ledger, and runs the built-in providers through the same suite |
+| At least one external-style example plugin passes all conformance suites | The [Acme plugin](../examples/plugins/acme/) imports only the package root and passes the adapter, provider, request-builder, classifier, and probe-provider suites |
+| Compatibility behavior is tested across supported API versions | `test/extension-api.test.ts` covers older, equal, and newer minor versions, other majors, and malformed versions against several provided versions; `test/plugin-loading.test.ts` rejects incompatible plugins before acquisition |
+| Plugin loading is always explicit | `test/plugin-loading.test.ts`: only `plugins[]` file paths load; URLs, `data:`, `file:` URLs, and package names are refused; source kinds and adapters are unknown until their plugin is configured |
+| Security and trust implications are documented | [Trust model](extension-api.md#trust-model) and README |
+| The core validator completes when a recoverable plugin error occurs and reports the affected operation | `test/example-plugin.test.ts` (failing token endpoint), plus adapter, provider, builder, classifier, and probe-provider isolation tests |
+| Plugin-contributed facts pass artifact schema, reference-integrity, provenance, and redaction tests | End-to-end runs pass package integrity with plugin-attributed sources and diagnostics; `test/plugin-artifacts.test.ts` covers integrity failures and the redacted schema; no output file contains a plugin secret or an acquired credential |
+
+## Known limitations carried into Phase 5
+
+- Plugins run in the validator's process. `requires.network` and `requires.secrets` make intent explicit and gate
+  configuration, but cannot stop a plugin from opening connections or reading the environment itself.
+- Plugin modules are referenced by file path; package-name resolution is intentionally not supported.
+- Request builders are synchronous and their requests must stay on the `apiBaseUrl` origin. Signatures that need I/O
+  or must cover the final request belong in a per-request authentication provider.
+- One acceptance classifier applies to a run; per-operation selection is left to the classifier's own logic.
+- Plugins contribute findings indirectly, through evidence, executions, and classifications that core comparison
+  evaluates; there is no direct finding contribution, and `decided` evidence stays reserved for explicit decisions.
+- Probe plans list header names before authentication, so credentials a plugin provider adds do not appear in them.
+- Request-body serialization strategies and stateful authentication flows beyond token acquisition remain Phase 5 items.

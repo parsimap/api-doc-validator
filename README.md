@@ -339,6 +339,7 @@ To register any number of sources, use a `sources` array instead. Each entry has
 | `openapi/document` | `openapi-document` | OpenAPI 3.0/3.1 JSON or YAML file, or http(s) URL | `openapi` |
 | `collection/postman` | `postman-collection` | Collection JSON file | — |
 | `manual/contract` | `manual-contract` | Contract JSON file | — |
+| `<vendor>/<kind>` | A [plugin](#plugins) evidence provider | File or http(s) URL, read by the core | — |
 
 Any number of sources of the same kind may be configured, for example two collection exports or two specification releases; each keeps its own identity and content hash, and none outranks another.
 
@@ -524,6 +525,59 @@ Configure gates under `readiness.gates` with `enabled` and `unmet` (`review-requ
 
 An excepted gate is reported as `excepted` with the exception and the outcome it would otherwise have had. Exceptions that match nothing are listed in `unusedExceptions` and raise a manifest warning. Release readiness schema version is `1.1.0`.
 
+## Authentication
+
+`auth` selects how requests are authenticated. Credentials are usually `${ENV_VAR}` references, and every credential value is redacted from all output.
+
+| `auth.type` | Fields | Sends |
+|---|---|---|
+| `static` (default) | `headers`, `query` | The configured headers and query parameters |
+| `bearer` | `token` | `Authorization: Bearer <token>` |
+| `basic` | `username`, `password` | `Authorization: Basic <base64>` |
+| `api-key` | `in` (`header` or `query`), `name`, `value` | The key in the named header or query parameter |
+| `cookie` | `name`, `value` | `Cookie: <name>=<value>` |
+| `plugin` | `provider` | A credential from a [plugin](#plugins) authentication provider, such as an OAuth token that expires |
+
+A scheme whose credential is empty after interpolation sends nothing, like an empty static header.
+
+## Acceptance classifiers
+
+`acceptance.classifier` decides whether a response was accepted, rejected, or unknown:
+
+| Classifier | Behavior |
+|---|---|
+| `application-status` (default) | HTTP failure rejects; otherwise the documented or configured application-status field decides (see [application-status classification](#application-status-classification)) |
+| `http-status` | HTTP 2xx accepts, anything else rejects; application fields are ignored |
+| `boolean-field` | `acceptance.booleanField.path` holds a boolean; `acceptedValue` (default `true`) accepts and the opposite rejects |
+| A plugin classifier | Project-specific logic, with the same accepted/rejected/unknown vocabulary and compact evidence |
+
+## Plugins
+
+Plugins add project-specific behavior without forking the validator: documentation adapters for proprietary markup, evidence providers for new source kinds, request builders for unusual serialization, authentication providers, acceptance classifiers, and bounded probe providers. A plugin is a local JavaScript module built against the public [extension API](docs/extension-api.md):
+
+```json
+{
+  "plugins": [
+    {
+      "module": "./plugins/acme/plugin.mjs",
+      "options": { "tokenUrl": "https://auth.acme.example/token" },
+      "allowNetwork": true,
+      "secrets": { "ACME_CLIENT_SECRET": "${ACME_CLIENT_SECRET}" }
+    }
+  ],
+  "auth": { "type": "plugin", "provider": "acme-token" },
+  "acceptance": { "classifier": "acme-envelope" }
+}
+```
+
+- **Loading is explicit and local.** Only `plugins[]` entries are loaded, by relative or absolute file path. URLs, `data:` modules, and package names are refused; nothing found in documentation can cause code to run.
+- **A plugin is trusted code.** It runs with the validator's privileges. Review it like any dependency. See the [trust model](docs/extension-api.md#trust-model).
+- **Problems stop the run before acquisition.** An incompatible extension API version, invalid options, a missing `allowNetwork` or secret grant, contributions that do not match declared capabilities, and name collisions are configuration errors.
+- **Plugin output is validated, and core safety still applies.** Dry-run mode, write-method blocking, placeholder detection, probe caps, and redaction cover plugin requests and probes; a request builder cannot target another origin.
+- **Recoverable failures are isolated.** A failing extension is recorded in `plugins.json`, counted in the manifest's `PLUGIN_FAILURES` warning, and added as a pending decision to each affected endpoint report; the run continues.
+
+The [Acme example plugin](examples/plugins/acme/) contributes one extension of every kind. The [extension API reference](docs/extension-api.md) documents every export, contract, and conformance helper.
+
 ## Inspect a documentation source
 
 `inspect` explains what extraction recognized without running a validation:
@@ -570,6 +624,7 @@ validation-output/
 ├── extraction-coverage.json      concrete extraction coverage per source, input, and operation
 ├── findings.json
 ├── decisions.json
+├── plugins.json                  loaded plugins, their extensions, and recoverable plugin failures (with plugins only)
 ├── release-readiness.json
 ├── run-review.md                 human starting point for the run
 ├── index.json                    compatibility index during the migration period
@@ -651,6 +706,7 @@ Each execution has one combined raw artifact under `evidence/`. Parsed JSON repl
 - Unresolved credentials cause execution to be skipped.
 - API keys, tokens, authorization values, cookies, and configured secrets are redacted.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
+- Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.
 
 ## Older/non-migrated pages
 
