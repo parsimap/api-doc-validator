@@ -28,6 +28,7 @@ function resolvedConfig(outputDir: string): ResolvedValidatorConfig {
     probe: { maxGeneratedPerEndpoint: 2, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
     auth: { headers: { Authorization: 'Bearer runtime-secret' }, query: { key: 'runtime-secret' } },
     manualOverrides: {},
+    sources: [],
   };
 }
 
@@ -121,6 +122,11 @@ const coreArtifacts: CoreArtifactReferences = {
     evidenceIndex: 'schemas/evidence-index.schema.json',
     endpointReport: 'schemas/endpoint-report.schema.json',
     executionEvidence: 'schemas/execution-evidence.schema.json',
+    manualContract: 'schemas/manual-contract.schema.json',
+    probePlan: 'schemas/probe-plan.schema.json',
+    extractionCoverage: 'schemas/extraction-coverage.schema.json',
+    sourceMap: 'schemas/source-map.schema.json',
+    inspectionReport: 'schemas/inspection-report.schema.json',
   },
   planningContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/planning-contract.json', canonical: true }],
   resolvedContracts: [{ operationId: 'operation:get:/items', artifact: 'endpoints/get-items/resolved-contract.json', canonical: true }],
@@ -187,7 +193,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(manifest.schemaVersions.executionEvidence, '1.0.0');
   assert.equal(manifest.schemaVersions.findings, '1.0.0');
   assert.equal(manifest.schemaVersions.decisions, '1.0.0');
-  assert.equal(manifest.schemaVersions.releaseReadiness, '1.0.0');
+  assert.equal(manifest.schemaVersions.releaseReadiness, '1.1.0');
   assert.equal(manifest.artifacts.findings, 'findings.json');
   assert.equal(manifest.artifacts.decisions, 'decisions.json');
   assert.equal(manifest.artifacts.releaseReadiness, 'release-readiness.json');

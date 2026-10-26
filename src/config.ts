@@ -1,6 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from './util.js';
+import { ConfigurationError, type ConfigurationIssue } from './configuration/model.js';
+import { validateConfigurationShape } from './configuration/schema.js';
+import { createProfileRegistry, validateProfiles } from './configuration/profiles.js';
+import { isHtmlSource, legacySources, resolveSources } from './configuration/sources.js';
+import { validateReconciliationConfiguration } from './reconciliation/configured.js';
+import { validateReadinessConfiguration } from './configuration/readiness.js';
+import type { SourceConfig } from './configuration/model.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -103,7 +110,17 @@ export async function loadDotEnv(file = '.env'): Promise<void> {
 export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promise<ResolvedValidatorConfig> {
   await loadDotEnv(cli.envFile ?? '.env');
   let fileConfig: ConfigValue = {};
-  if (configPath) fileConfig = await readJson<ConfigValue>(configPath);
+  if (configPath) {
+    try {
+      fileConfig = await readJson<ConfigValue>(configPath);
+    } catch (error) {
+      throw new ConfigurationError([{ path: '', message: `Configuration file could not be read as JSON: ${error instanceof Error ? error.message : String(error)}` }], `configuration file ${configPath}`);
+    }
+    const issues = validateConfigurationShape(fileConfig);
+    if (issues.length) throw new ConfigurationError(issues, `configuration file ${configPath}`);
+  }
+  const cliIssues = validateCliArgs(cli);
+  if (cliIssues.length) throw new ConfigurationError(cliIssues, 'command-line arguments');
   let config = merge(DEFAULTS as ConfigValue, fileConfig) as ValidatorConfig;
 
   const direct = {
@@ -118,15 +135,49 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   config = merge(config as ConfigValue, Object.fromEntries(Object.entries(direct).filter(([, v]) => v !== undefined)) as ConfigValue) as ValidatorConfig;
   config = pruneEmptyAuth(interpolate(config as ConfigValue) as ValidatorConfig);
 
-  if (!config.docsRoot) throw new Error('Missing docsRoot. Provide --docs or set docsRoot in the config file.');
+  // Precedence: built-in defaults < selected profiles < configuration file < command line.
+  // Source order never implies evidence authority; that belongs to reconciliation policies.
+  const profiles = createProfileRegistry(config.profiles);
+  const issues = [...profiles.issues, ...validateProfiles(profiles.registry, config.profiles)];
+  const resolution = await resolveSources({
+    config,
+    fileConfig: fileConfig && typeof fileConfig === 'object' && !Array.isArray(fileConfig) ? fileConfig as Record<string, unknown> : {},
+    cli,
+    profiles: profiles.registry,
+  });
+  issues.push(...resolution.issues);
+  // Reconciliation policy is validated on its own; it may name any declared source, selected or not.
+  const declaredSourceIds = (Array.isArray(config.sources) ? config.sources as SourceConfig[] : legacySources(config)).map((source) => source.id);
+  issues.push(...validateReconciliationConfiguration(config.reconciliation, declaredSourceIds));
+  issues.push(...validateReadinessConfiguration(config.readiness));
+  if (issues.length) throw new ConfigurationError(issues, configPath ? `configuration file ${configPath}` : 'configuration');
   if (!config.apiBaseUrl && !config.dryRun) throw new Error('Missing apiBaseUrl. Provide --api or set apiBaseUrl, or use --dry-run.');
 
-  config.docsRoot = new URL(config.docsRoot).toString();
+  const primaryDocumentation = resolution.sources.find(isHtmlSource);
+  config.docsRoot = primaryDocumentation?.location ?? null;
+  config.pages = primaryDocumentation?.pages ?? [];
+  config.postmanCollection = resolution.sources.find((source) => source.kind === 'collection/postman')?.location ?? null;
   if (config.apiBaseUrl) config.apiBaseUrl = new URL(config.apiBaseUrl).toString();
   config.outputDir = path.resolve(config.outputDir);
-  if (config.postmanCollection) config.postmanCollection = path.resolve(config.postmanCollection);
-  config.pages = (config.pages ?? []).map((p) => new URL(p, config.docsRoot).toString());
+  config.sources = resolution.sources;
+  config.referencedSources = resolution.referencedSources;
   return config as ResolvedValidatorConfig;
+}
+
+function validateCliArgs(cli: CliArgs): ConfigurationIssue[] {
+  const issues: ConfigurationIssue[] = [];
+  if (cli.maxPages !== undefined && (!Number.isInteger(cli.maxPages) || cli.maxPages < 1)) {
+    issues.push({ path: '--max-pages', message: 'must be a positive integer' });
+  }
+  for (const [flag, value] of [['--docs', cli.docsRoot], ['--api', cli.apiBaseUrl]] as const) {
+    if (value === undefined) continue;
+    try {
+      new URL(value);
+    } catch {
+      issues.push({ path: flag, message: `must be an absolute URL, received "${value}"` });
+    }
+  }
+  return issues;
 }
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -136,7 +187,12 @@ export function parseArgs(argv: string[]): CliArgs {
     return argv[i + 1];
   };
 
-  for (let i = 0; i < argv.length; i++) {
+  let start = 0;
+  if (argv[0] === 'inspect' || argv[0] === 'validate') {
+    out.command = argv[0];
+    start = 1;
+  }
+  for (let i = start; i < argv.length; i++) {
     const arg = argv[i];
     switch (arg) {
       case '--config': out.configPath = take(i++); break;
@@ -148,11 +204,15 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--max-pages': out.maxPages = Number(take(i++)); break;
       case '--page': (out.pages ??= []).push(take(i++)); break;
       case '--all': out.allSite = true; out.pages = []; break;
+      case '--source': (out.sourceIds ??= []).push(take(i++)); break;
+      case '--report': out.reportPath = take(i++); break;
+      case '--save-fixtures': out.fixturesDir = take(i++); break;
       case '--dry-run': out.dryRun = true; break;
       case '--help': out.help = true; break;
       default: throw new Error(`Unknown argument: ${arg}`);
     }
   }
+  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw new Error('--report and --save-fixtures are only available with the inspect command');
   return out;
 }
 
@@ -162,6 +222,11 @@ API Documentation Validator
 Usage:
   npm start -- --config validator.config.json
   npm start -- --docs https://docs.example.test/ --api https://api.example.test/
+  npm start -- inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
+
+Commands:
+  validate (default)    Extract, plan, execute, and write the validation package
+  inspect               Read-only: explain what extraction recognized; never calls the API
 
 Options:
   --config <file>       JSON config file
@@ -173,6 +238,9 @@ Options:
   --max-pages <number>  Crawl page limit
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages
+  --source <id>          Use only this configured source; repeatable
   --dry-run             Crawl/extract only; do not call API endpoints
+  --report <file>       inspect: write the machine-readable inspection report
+  --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
   --help                Show this help
 `;

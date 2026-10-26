@@ -55,6 +55,17 @@ export async function validateOutputPackageReferences(outputDir: string): Promis
     return target;
   };
 
+  const sourcesPath = await check('package', 'sources.json');
+  if (sourcesPath) {
+    const registry = await readJson(sourcesPath, 'sources.json', issues);
+    const sources = Array.isArray(registry?.sources) ? registry.sources.map(record) : [];
+    const ids = new Set(sources.map((source) => source.id));
+    for (const source of sources) {
+      for (const lineage of Array.isArray(source.lineage) ? source.lineage.map(record) : []) {
+        if (!ids.has(lineage.sourceId)) issues.push({ artifact: 'sources.json', reference: String(lineage.sourceId), message: `Source ${String(source.id)} has dangling ${String(lineage.relation)} lineage` });
+      }
+    }
+  }
   const manifestPath = await check('package', 'manifest.json');
   const inventoryPath = await check('package', 'inventory.json');
   const readinessPath = await check('package', 'release-readiness.json');

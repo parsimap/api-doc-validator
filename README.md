@@ -246,7 +246,7 @@ Reports distinguish `postmanSource.status = unavailable`, `supplied-unmatched`, 
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22+
 - npm
 - TypeScript is installed as a development dependency and compiled automatically by `npm start` and `npm test`.
 
@@ -327,22 +327,225 @@ npm start -- \
   --postman ./api.postman_collection.json
 ```
 
+## Configured sources
+
+Simple configurations with `docsRoot`, `pages`, and `postmanCollection` keep working: they are read as one `documentation/html` source with ID `documentation` and one `collection/postman` source with ID `postman-collection`.
+
+To register any number of sources, use a `sources` array instead. Each entry has a stable `id`, a namespaced `kind`, a `location`, and optional `label`, `revision`, `environment`, and `lineage` (`supersedes`, `derived-from`, …). Provider-specific settings stay on the source they configure. See [`validator.config.sources.example.json`](validator.config.sources.example.json).
+
+| Kind | Provider | Location | Source-specific settings |
+|---|---|---|---|
+| `documentation/html` | `html-documentation` (adapter `html-semantic`) | Absolute documentation URL | `pages`, `maxPages`, `allow`, `deny`, `profile`, `html`, `adapter` |
+| `collection/postman` | `postman-collection` | Collection JSON file | — |
+| `manual/contract` | `manual-contract` | Contract JSON file | — |
+
+`sources` cannot be combined with `docsRoot`, `pages`, or `postmanCollection`, nor with `--docs` or `--postman`; the validator stops with a migration message instead of guessing. Top-level `maxPages`, `allow`, and `deny` act as defaults for documentation sources.
+
+Configuration is layered deterministically:
+
+```text
+built-in defaults
+  < selected profiles (in `extends` order)
+  < configuration file
+  < command-line overrides (--page, --all, --max-pages, --source)
+```
+
+Configuration order never implies evidence authority. Preferring one source over another is only possible through explicit reconciliation policies.
+
+Use `--source <id>` (repeatable) to run a subset of configured sources. `--page` then applies to the single selected documentation source. Unselected sources that a selected source reaches through `lineage` stay registered in `sources.json` so lineage always resolves. They are not acquired, and without a configured `revision` they record a `not-acquired` revision; the manifest lists them under `configuration.referencedSources`.
+
+Every configured source becomes a stable entry in `sources.json` under its configured ID, with its revision label (or a hash of its members), environment, and lineage. Each fetched page or collection snapshot links to it through `member-of` lineage.
+
+## Configuration validation and migration
+
+Configuration files are validated against a published schema before any page is fetched. Errors list every problem with its path:
+
+- Unknown fields fail with a closest-name suggestion (`dryrun` → `dryRun`).
+- Renamed fields fail with migration guidance instead of being ignored:
+
+  | Old field | Use instead |
+  |---|---|
+  | `postman`, `postmanCollectionPath` | `postmanCollection` |
+  | `overrides` | `manualOverrides` |
+  | `docs`, `docsUrl`, `documentationRoot` | `docsRoot` |
+  | `api`, `apiBase`, `baseUrl` | `apiBaseUrl` |
+  | `out`, `output` | `outputDir` |
+  | `probes`, `requests`, `authentication`, `page` | `probe`, `request`, `auth`, `pages` |
+  | source `url`/`path`, `type`, `name`, `version`, `selectors` | `location`, `kind`, `label`, `revision`, `html` |
+
+- Duplicate source IDs, unknown kinds or providers, invalid lineage, settings on the wrong source kind, missing files, invalid explicit contract files, missing or cyclic profiles, and invalid CSS selectors are rejected before acquisition.
+
+## Site profiles and HTML settings
+
+A profile is a declarative bundle of HTML settings. It cannot execute code and never bypasses contract validation. Built-in profiles:
+
+| Profile | Applies to | What it configures |
+|---|---|---|
+| `generic` | Semantic HTML | Built-in defaults |
+| `docusaurus` | Static Docusaurus v2/v3 pages | Article content root; ignores navbar, sidebar, breadcrumbs, table of contents, pagination, heading anchors, copy buttons |
+| `mkdocs-material` | Material for MkDocs | `md-content` root; ignores header, tabs, sidebars, footer, heading permalinks, clipboard buttons |
+| `gitbook` | Static GitBook pages | `main` root; ignores header, sidebar, navigation, page outline, footer |
+
+Each built-in profile is backed by sanitized fixtures under `test/fixtures/profiles/`.
+
+Define your own profiles under `profiles` and build on another with `extends`; built-in names are reserved. Set `profile` on a documentation source, and add source-level `html` settings on top. Selectors in a later layer replace earlier ones; ignored regions and aliases accumulate.
+
+| `html` setting | Purpose |
+|---|---|
+| `contentSelector` | Content root; extraction ignores everything outside it |
+| `ignoreSelectors` | Regions removed before extraction (text, links, code, tables, status literals) |
+| `endpointSelector` | Containers that each describe one operation on multi-operation pages |
+| `attributes.method`, `attributes.path` | Attributes that declare an endpoint container's method and path (default `data-method`, `data-path`); declared identities outrank request examples |
+| `headings.request`, `.requiredParameters`, `.optionalParameters`, `.responseSchema` | Extra heading names for these sections |
+| `tableColumns.<role>` | Extra parameter-table header names (`name`, `type`, `required`, `description`, `example`, `default`, `allowed`, `location`, `min`, `max`) |
+| `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
+| `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples |
+
+Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
+
+## Explicit contract files
+
+A `manual/contract` source registers a hand-authored contract fragment as its own evidence source. It is the escape hatch for proprietary or unusual documentation that no adapter reads. See [`examples/manual-contract.example.json`](examples/manual-contract.example.json); the schema is published as `schemas/manual-contract.schema.json`.
+
+Each operation declares its endpoint and any parameters, request examples, response examples, and response fields. Sections are reported as `partial` unless the operation states `completeness`. Contract operations:
+
+- attach to the operation discovered from documentation with the same method and path, adding what the page lacks without overwriting its claims;
+- rescue the page named by `documentationUrl` when the adapter could not recognize it; or
+- stand alone when no page is associated.
+
+Contract claims keep their manual source identity. When they disagree with documentation, the disagreement stays visible in `source-conflicts.json` until a reconciliation policy or human decision resolves it. Contract operations take part in planning, probes, comparison, reports, and readiness like any other operation.
+
+## Reconciliation policies
+
+Policies resolve claim groups for matching subjects without writing code:
+
+```json
+{
+  "reconciliation": {
+    "policies": [
+      {
+        "id": "contract-requiredness",
+        "match": { "kind": "operation-parameter", "property": "required" },
+        "prefer": { "sources": ["manual-contract-fragment"] }
+      }
+    ]
+  }
+}
+```
+
+- `match` narrows by `subject` (glob over the subject ID), `operation` (glob over the operation ID), `kind`, and `property`.
+- `prefer` names configured source IDs and/or evidence modalities (`declared`, `observed`, `decided`, `derived`).
+- `stages` limits a policy to the `planning` or `resolved` projection.
+
+A policy selects a value only when all of its preferred evidence agrees, and records itself as `config:<id>` in the projection's `reconciliationBasis`. Every contributing claim stays referenced and the conflict stays in `source-conflicts.json`. If preferred evidence is absent, the core rules apply; if preferred evidence disagrees, or two policies match one subject, the subject stays unresolved. Precedence is human decision, configured override, configured policy, then exact agreement. No rule falls back to source order.
+
+Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`.
+
+The planning contract drives execution. Candidates for the same operation from several snapshots are merged into one operation, later snapshots only fill gaps, and probes and comparisons use the reconciled planning values. A fact the planning contract leaves unresolved is withheld from probe generation rather than taken from whichever source arrived first.
+
+## Readiness gates
+
+`release-readiness.json` evaluates publication readiness separately from execution success: an operation whose probes all pass can still require review. Gates:
+
+| Gate | Default when unmet |
+|---|---|
+| `resolved-contract` | review-required |
+| `runtime-validation` | blocked for failures; review-required when untested or indeterminate |
+| `high-severity-findings` | blocked |
+| `pending-decisions` | review-required |
+| `source-conflicts` | review-required |
+| `response-extraction` | review-required |
+| `reproducible-baseline` | review-required |
+
+Configure gates under `readiness.gates` with `enabled` and `unmet` (`review-required` or `blocked`). `runtime-validation` cannot be disabled: untested or indeterminate runtime validation always requires review, and no exception waives it. An exception may waive a known runtime failure. Approved exceptions name the `operation` (`GET /path` or an operation ID), the `gate`, a `reason`, the approver (`approvedBy`), and at least one supporting reference:
+
+```json
+{
+  "readiness": {
+    "exceptions": [{
+      "operation": "GET /v1/widgets/{id}/thumbnail",
+      "gate": "response-extraction",
+      "reason": "Binary response; the schema is documented in the media guide.",
+      "approvedBy": "api-review-board",
+      "references": ["https://tracker.example.test/API-42"]
+    }]
+  }
+}
+```
+
+An excepted gate is reported as `excepted` with the exception and the outcome it would otherwise have had. Exceptions that match nothing are listed in `unusedExceptions` and raise a manifest warning. Release readiness schema version is `1.1.0`.
+
+## Inspect a documentation source
+
+`inspect` explains what extraction recognized without running a validation:
+
+```bash
+npm start -- inspect --config validator.config.json --page /reference/widgets/list
+```
+
+```text
+Source ID: docs-release-a
+Input: https://docs.example.test/reference/widgets/list
+Detected kind: documentation/html
+Selected provider: html-documentation
+Selected adapter: builtin/html-semantic
+Configured profile: none
+Likely profile: docusaurus (generator meta tag mentions "docusaurus")
+Extraction completeness: partial
+Operation: GET /v1/widgets
+  Endpoint identity: detected
+  Request examples: 2 detected, 1 parsed
+  Parameters: 4 detected (complete)
+  Response schema: unavailable
+Suggested actions:
+  - PROFILE_AVAILABLE: Set "profile": "docusaurus" on source docs-release-a (generator meta tag mentions "docusaurus").
+  - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
+```
+
+Inspection is read-only: it fetches documentation pages and reads local source files, never sends runtime API requests, and never writes a validation package. Every known extraction failure class has a catalogued corrective action.
+
+- `--report <file>` writes a machine-readable report (`schemas/inspection-report.schema.json`).
+- `--save-fixtures <dir>` opts into sanitized copies of the inspected pages for issue reports. Scripts, frames, forms, and event handlers are removed and the files pass through the shared redaction boundary. Fixtures are unstable debug output.
+
 ## Output
 
 ```text
 validation-output/
-├── index.json
-├── discovery.json
+├── manifest.json                 run entry point: versions, sources, providers, warnings, artifact references
+├── sources.json                  configured sources and their page/collection snapshots
+├── evidence-ledger.json
+├── claim-groups.json
+├── source-conflicts.json
+├── inventory.json                operation catalog with links to every endpoint artifact
+├── discovery.json                per-source acquisition, provider/adapter/profile selection, diagnostics
+├── extraction-coverage.json      concrete extraction coverage per source, input, and operation
+├── findings.json
+├── decisions.json
+├── release-readiness.json
+├── run-review.md                 human starting point for the run
+├── index.json                    compatibility index during the migration period
+├── schemas/                      published JSON schemas for every artifact above
 └── endpoints/
     └── get-catalog-item/
+        ├── planning-contract.json
+        ├── resolved-contract.json
+        ├── probe-plan.json       reviewable pre-execution plan, also in dry-run mode
+        ├── source-map.json       contract facts → evidence, sources, and reconciliation rules
         ├── openapi-input.json
         ├── report.json
         ├── review.md
         ├── evidence/
+        │   ├── index.json
         │   └── <execution-id>.json
         └── debug/
-            └── source.json
+            └── source.json       unstable parser provenance
 ```
+
+`probe-plan.json` lists the redacted baseline request, each planned case with the parameter it changes, its expectation and supporting evidence, whether the safety policy lets it run (`executable`, or `blocked` for dry-run, unresolved placeholders, or write methods), the cases left out by bounded selection, and disabled probe families. Planning and execution share one safety decision, so the plan states exactly which requests a run sends. Each plan is written before any of its requests is sent.
+
+`source-map.json` maps every fact of the operation's planning and resolved contracts, by JSON pointer, to the ledger evidence behind it, that evidence's source snapshot and configured source, its modality and pointer into the source, and the reconciliation rules applied. Consumers should use it instead of `debug/source.json`.
+
+`extraction-coverage.json` reports parameter and response completeness, explicit, structural, and unresolved response paths, request examples, reproducible baselines, tested claims, extraction warnings, and the configuration or provider each gap needs, for every source, input, and operation. It deliberately has no aggregate quality score.
 
 `openapi-input.json` is the primary interface for OpenAPI generation. It is serialized without presentation whitespace and contains normalized operation/authentication facts, parameters, response fields, response variants, deviation-only response observations, conditional behavior, verified behavior, findings, source conflicts, decisions, and evidence references. Synthetic array-item records are collapsed into `itemsType` on their array field.
 
@@ -373,7 +576,7 @@ evidenceIndex
 
 Report/index schema version is `6`; `openapi-input.json` schema version is `1`. Unknowns and human-review items use one canonical `decisions` collection. Resolved `humanDecisions` supplied by a matching `manualOverrides` entry take precedence in the compact contract, followed by runtime observations, documentation, and Postman evidence.
 
-Each execution has one combined raw artifact under `evidence/`. Parsed JSON replaces duplicate JSON `bodyText`; non-JSON bodies retain `bodyText`. Full parser provenance remains available only in `debug/source.json`.
+Each execution has one combined raw artifact under `evidence/`. Parsed JSON replaces duplicate JSON `bodyText`; non-JSON bodies retain `bodyText`. Stable fact-level provenance lives in `source-map.json`; `debug/source.json` keeps unstable parser details.
 
 ## Safety
 
@@ -393,7 +596,7 @@ The migrated semantic-section parser remains one documentation adapter. Older ta
 
 When fallback extraction cannot reconstruct a contract reliably, the result is marked partial/unavailable. The generic validation engine does not fabricate missing response paths or semantics.
 
-`manualOverrides` remains available for known exceptions.
+`manualOverrides` remains available for known exceptions. For pages no adapter can read, prefer an [explicit contract file](#explicit-contract-files) or [profile and HTML settings](#site-profiles-and-html-settings); run [`inspect`](#inspect-a-documentation-source) to see which applies.
 
 ## Verification
 

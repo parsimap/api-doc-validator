@@ -84,7 +84,7 @@ test('projects exact agreement with a named rule without mutating evidence or ca
   const groups = buildClaimGroups(items);
   const candidate = {
     id: 'operation:get:/items',
-    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', type: 'integer' }] },
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', type: 'integer' }] },
     sourceEvidenceIds: items.map((item) => item.id),
     confidence: 'high' as const,
   };
@@ -144,4 +144,13 @@ test('rejects a planning candidate without supporting evidence', () => {
     sourceEvidenceIds: [],
     confidence: 'low',
   }, []), /supporting evidence reference/);
+});
+
+test('subjects that differ only by an undefined optional field form one claim group', () => {
+  const declared = evidence('evidence:a', 'source:a', 'GET');
+  const withUndefinedPath: EvidenceItem = { ...declared, subject: { id: 'operation:get:/items#method', kind: 'operation', operationId: 'operation:get:/items', property: 'method', path: undefined } };
+  const withoutPath: EvidenceItem = { ...evidence('evidence:b', 'source:b', 'GET'), subject: { id: 'operation:get:/items#method', kind: 'operation', operationId: 'operation:get:/items', property: 'method' } };
+  const groups = buildClaimGroups([withUndefinedPath, withoutPath]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].status, 'agreement');
 });

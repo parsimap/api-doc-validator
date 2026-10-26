@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
-import { extractDocumentationPage } from '../../extract.js';
+import { extractPreparedDocumentationPage, prepareDocumentationPage, type ExtractionHints } from '../../extract.js';
+import type { HtmlExtractionSettings } from '../../configuration/model.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_VERSION,
@@ -13,6 +14,7 @@ import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
+import { applyConfiguredSource } from '../configured.js';
 
 function evidenceItem(
   source: SourceDescriptor,
@@ -78,7 +80,7 @@ function responseFieldEvidence(source: SourceDescriptor, adapter: DocumentationA
   ]);
 }
 
-function completeness(contract: ReturnType<typeof extractDocumentationPage>): ExtractionResult['completeness'] {
+function completeness(contract: ReturnType<typeof extractPreparedDocumentationPage>): ExtractionResult['completeness'] {
   if (!contract.isEndpointPage) return 'unavailable';
   const states = Object.values(contract.sourceCompleteness ?? {})
     .flatMap((entry) => entry && typeof entry === 'object' && 'status' in entry ? [String(entry.status)] : []);
@@ -87,45 +89,65 @@ function completeness(contract: ReturnType<typeof extractDocumentationPage>): Ex
 
 interface ExtractionSourceSummary {
   formatEvidence?: { responseStructureSection?: boolean };
-  tables?: Array<{ heading?: string; normalizedHeaders?: string[] }>;
+  tables?: Array<{ heading?: string; role?: string; normalizedHeaders?: string[] }>;
   codeBlocks?: Array<{ index?: number; heading?: string; text?: string }>;
   staticContentLikelyIncomplete?: boolean;
 }
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 
-function escapeHtml(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+interface EndpointBlocks {
+  pages: Array<{ page: DocumentationPage; hints: ExtractionHints }>;
+  configured: boolean;
+  matched: number;
 }
 
-function explicitOperationPages(input: DocumentationPage): DocumentationPage[] {
+function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSettings): EndpointBlocks {
   const $ = cheerio.load(input.html);
-  const pages = $('[data-method][data-path]').toArray().flatMap((element) => {
-    const method = String($(element).attr('data-method') ?? '').toUpperCase();
-    const endpointPath = String($(element).attr('data-path') ?? '');
-    if (!HTTP_METHODS.has(method) || !endpointPath.startsWith('/') || /[<>]/.test(endpointPath)) return [];
-    return [{
-      ...input,
-      html: `<main><p><code>${escapeHtml(method)} ${escapeHtml(endpointPath)}</code> </p> ${$(element).html() ?? ''}</main>`,
-    }];
+  const methodAttribute = settings.attributes?.method ?? 'data-method';
+  const pathAttribute = settings.attributes?.path ?? 'data-path';
+  const configured = Boolean(settings.endpointSelector);
+  const matched = $(settings.endpointSelector ?? `[${methodAttribute}][${pathAttribute}]`).toArray();
+  // Nested containers describe the same endpoint block; keep the outermost match.
+  const elements = matched.filter((element) => !matched.some((other) => other !== element && $.contains(other, element)));
+  const pages = elements.flatMap((element) => {
+    const method = String($(element).attr(methodAttribute) ?? '').toUpperCase();
+    const endpointPath = String($(element).attr(pathAttribute) ?? '');
+    const hasIdentity = HTTP_METHODS.has(method) && endpointPath.startsWith('/') && !/[<>]/.test(endpointPath);
+    if (!hasIdentity && !configured) return [];
+    // Block attributes are an explicit identity declaration and outrank identities inferred from examples.
+    const hints: ExtractionHints = hasIdentity ? { endpoint: { method, path: endpointPath, source: `attribute:${methodAttribute}+${pathAttribute}` } } : {};
+    return [{ page: { ...input, html: `<main>${$(element).html() ?? ''}</main>` }, hints }];
   });
-  return pages.length > 1 ? pages : [];
+  // Without a configured container, a single attributed block is ordinary page content.
+  return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
 }
 
-function structuredDiagnostics(
-  contract: ReturnType<typeof extractDocumentationPage>,
-  sourceId: string,
-): ExtractionDiagnostic[] {
-  const diagnostics: ExtractionDiagnostic[] = [];
+function unparsedRequestCodeBlocks(contract: ReturnType<typeof extractPreparedDocumentationPage>): NonNullable<ExtractionSourceSummary['codeBlocks']> {
   const source = (contract.source ?? {}) as ExtractionSourceSummary;
   const parsedRequestBlocks = new Set((contract.sampleRequests ?? [])
     .map((request) => String(request.evidence?.source ?? ''))
     .filter((reference) => reference.startsWith('code:')));
-  const unparsedRequestBlocks = (source.codeBlocks ?? []).filter((block) => {
+  return (source.codeBlocks ?? []).filter((block) => {
     const reference = `code:${block.index}`;
     const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });
+}
+
+/** Counts request examples found on a page versus those parsed into executable requests. */
+export function requestExampleSummary(contract: ReturnType<typeof extractPreparedDocumentationPage>): { detected: number; parsed: number } {
+  const parsed = contract.sampleRequests?.length ?? 0;
+  return { detected: parsed + unparsedRequestCodeBlocks(contract).length, parsed };
+}
+
+function structuredDiagnostics(
+  contract: ReturnType<typeof extractPreparedDocumentationPage>,
+  sourceId: string,
+): ExtractionDiagnostic[] {
+  const diagnostics: ExtractionDiagnostic[] = [];
+  const source = (contract.source ?? {}) as ExtractionSourceSummary;
+  const unparsedRequestBlocks = unparsedRequestCodeBlocks(contract);
   if (unparsedRequestBlocks.length) {
     diagnostics.push({
       code: 'REQUEST_EXAMPLE_UNPARSED',
@@ -138,15 +160,28 @@ function structuredDiagnostics(
   }
 
   const unsupportedParameterTables = (source.tables ?? []).map((table, index) => ({ table, index }))
-    .filter(({ table }) => /parameter|request|query|header/i.test(table.heading ?? '') && !(table.normalizedHeaders ?? []).includes('name'));
+    .filter(({ table }) => table.role !== 'response' && /parameter|request|query|header/i.test(table.heading ?? '') && !(table.normalizedHeaders ?? []).includes('name'));
   if (unsupportedParameterTables.length) {
     diagnostics.push({
       code: 'UNSUPPORTED_PARAMETER_TABLE_HEADERS',
       severity: 'warning',
       message: `${unsupportedParameterTables.length} parameter-like table(s) did not expose a recognized name column.`,
       sourceId,
-      suggestion: 'Use a recognized parameter-name header or register a documentation adapter for this table layout.',
+      suggestion: 'Configure html.tableColumns aliases, use a recognized parameter-name header, or register a documentation adapter.',
       details: { count: unsupportedParameterTables.length, tableIndexes: unsupportedParameterTables.map(({ index }) => index) },
+    });
+  }
+
+  const unsupportedResponseTables = (source.tables ?? []).map((table, index) => ({ table, index }))
+    .filter(({ table }) => table.role === 'response' && !['name', 'path'].some((column) => (table.normalizedHeaders ?? []).includes(column)));
+  if (unsupportedResponseTables.length) {
+    diagnostics.push({
+      code: 'UNSUPPORTED_RESPONSE_TABLE_HEADERS',
+      severity: 'warning',
+      message: `${unsupportedResponseTables.length} response table(s) did not expose a recognized field name or path column.`,
+      sourceId,
+      suggestion: 'Configure html.responseTableColumns aliases for this layout or register a documentation adapter.',
+      details: { count: unsupportedResponseTables.length, tableIndexes: unsupportedResponseTables.map(({ index }) => index) },
     });
   }
 
@@ -197,21 +232,55 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
   },
   async extract(input, context) {
     const revision = sha256(input.html);
-    const source: SourceDescriptor = {
+    const configuredSourceId = context.configuredSource?.id;
+    const source: SourceDescriptor = applyConfiguredSource({
       schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-      id: stableId('source', { kind: 'documentation/html', locator: input.url, revision }),
+      id: stableId('source', { kind: 'documentation/html', locator: input.url, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
       kind: 'documentation/html',
       locator: input.url,
       revision: { kind: 'sha256', value: revision },
       capturedAt: context.capturedAt,
       provider: context.provider,
-    };
-    const wholeContract = extractDocumentationPage(input);
-    const operationPages = explicitOperationPages(input);
-    const contracts = operationPages.length ? operationPages.map((page) => extractDocumentationPage(page)) : [wholeContract];
+    }, context.configuredSource);
+    const settings = context.htmlSettings ?? {};
+    const prepared = prepareDocumentationPage(input, settings);
+    const wholeContract = extractPreparedDocumentationPage(prepared.page, settings);
+    const blocks = endpointBlockPages(prepared.page, settings);
+    const operationPages = blocks.pages;
+    const contracts = operationPages.length ? operationPages.map(({ page, hints }) => extractPreparedDocumentationPage(page, settings, hints)) : [wholeContract];
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];
+
+    if (prepared.contentSelectorMatched === false) {
+      diagnostics.push({
+        code: 'CONTENT_SELECTOR_NOT_MATCHED',
+        severity: 'warning',
+        message: 'The configured content selector matched no element; the whole page was extracted instead.',
+        sourceId: source.id,
+        suggestion: 'Check html.contentSelector against the static HTML or choose a different profile.',
+        details: { contentSelector: settings.contentSelector ?? '' },
+      });
+    }
+    if (blocks.configured && blocks.matched === 0) {
+      diagnostics.push({
+        code: 'ENDPOINT_SELECTOR_NOT_MATCHED',
+        severity: 'warning',
+        message: 'The configured endpoint selector matched no element; the page was extracted as one block.',
+        sourceId: source.id,
+        suggestion: 'Check html.endpointSelector against the static HTML.',
+        details: { endpointSelector: settings.endpointSelector ?? '' },
+      });
+    }
+    if (prepared.ignoredElementCount) {
+      diagnostics.push({
+        code: 'IGNORED_REGIONS_REMOVED',
+        severity: 'info',
+        message: `${prepared.ignoredElementCount} element(s) matched configured ignore selectors and were excluded.`,
+        sourceId: source.id,
+        details: { count: prepared.ignoredElementCount },
+      });
+    }
 
     if (operationPages.length) {
       diagnostics.push({

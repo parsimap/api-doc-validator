@@ -145,7 +145,7 @@ export function materializeRequest(input: RequestInput, endpoint: Endpoint | nul
   let url;
   try {
     url = new URL(input.url);
-    const docsOrigin = new URL(config.docsRoot).origin;
+    const docsOrigin = config.docsRoot ? new URL(config.docsRoot).origin : undefined;
     if (config.apiBaseUrl && url.origin === docsOrigin) {
       url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
     }

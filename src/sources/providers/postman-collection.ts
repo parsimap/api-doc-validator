@@ -3,25 +3,26 @@ import { operationId, stableId } from '../../evidence/identity.js';
 import type { JsonValue, ParameterContract, PostmanCollectionEvidence } from '../../types.js';
 import { operationPathsMatch } from '../../postman.js';
 import type { EvidenceProvider, SourceInput } from '../contracts.js';
+import { applyConfiguredSource, type ConfiguredSourceReference } from '../configured.js';
 
 const PROVIDER = { name: 'postman-collection', version: '1.0.0' } as const;
 const SENSITIVE_NAME = /(?:^|[-_])(?:api[-_]?key|key|authorization|token|secret|password|credential)(?:$|[-_])/i;
 
-function sourceDescriptor(collection: PostmanCollectionEvidence, capturedAt: string): SourceDescriptor {
+function sourceDescriptor(collection: PostmanCollectionEvidence, capturedAt: string, configuredSource?: ConfiguredSourceReference): SourceDescriptor {
   const locator = collection.source?.locator ?? `postman:${collection.name ?? 'collection'}`;
   const revision = collection.source?.revision ?? {
     kind: 'version' as const,
     value: stableId('snapshot', collection as unknown as JsonValue),
   };
-  return {
+  return applyConfiguredSource({
     schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-    id: stableId('source', { kind: 'collection/postman', locator, revision }),
+    id: stableId('source', { kind: 'collection/postman', locator, revision, ...(configuredSource ? { configuredSourceId: configuredSource.id } : {}) }),
     kind: 'collection/postman',
     locator,
     revision,
     capturedAt,
     provider: PROVIDER,
-  };
+  }, configuredSource);
 }
 
 function evidenceItem(
@@ -78,7 +79,7 @@ export const postmanCollectionProvider: EvidenceProvider = {
   async extract(input, context): Promise<ExtractionResult> {
     const collection = input.postmanCollection;
     if (!collection) throw new Error('Postman collection provider requires a normalized collection');
-    const source = sourceDescriptor(collection, context.capturedAt);
+    const source = sourceDescriptor(collection, context.capturedAt, input.configuredSource);
     const ambiguousRequests: number[] = [];
     const evidence = collection.requests.flatMap((request, requestIndex) => {
       if (!request.method || !request.path) return [];

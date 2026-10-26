@@ -14,7 +14,7 @@ import { normalizeDocumentedContractValues } from '../semantic.js';
 type MergeRecord = Record<string, ConfigValue>;
 const SUPPORTED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
-interface ContractFact {
+export interface ContractFact {
   subject: EvidenceSubject;
   value: JsonValue;
   pointer: string;
@@ -51,7 +51,8 @@ function fact(subject: EvidenceSubject, value: JsonValue | undefined, pointer: s
   return value === undefined ? [] : [{ subject, value, pointer }];
 }
 
-function facts(contract: DocumentationContract): Map<string, ContractFact> {
+/** Normalized, subject-addressed facts of a contract, shared by every contract-shaped provider. */
+export function contractFacts(contract: DocumentationContract): Map<string, ContractFact> {
   if (!contract.endpoint) return new Map();
   const operation = operationId(contract.endpoint.method, contract.endpoint.path);
   const values: ContractFact[] = [
@@ -112,8 +113,8 @@ function buildApplication(
 ): AppliedManualOverride {
   const overridden = normalizeDocumentedContractValues(deepMerge(original as MergeRecord, matched.value) as DocumentationContract);
   if (!overridden.endpoint) return { candidate: { ...candidate, contract: overridden }, matchedKey: matched.key };
-  const originalFacts = facts(normalizeDocumentedContractValues(original));
-  const changedFacts = [...facts(overridden).values()].filter((entry) => canonicalJson(originalFacts.get(entry.subject.id)?.value) !== canonicalJson(entry.value));
+  const originalFacts = contractFacts(normalizeDocumentedContractValues(original));
+  const changedFacts = [...contractFacts(overridden).values()].filter((entry) => canonicalJson(originalFacts.get(entry.subject.id)?.value) !== canonicalJson(entry.value));
   const revision = sha256(canonicalJson(matched.value));
   const source: SourceDescriptor = {
     schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,

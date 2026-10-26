@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="docs-wrapper plugin-docs">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Docusaurus v3.5.2">
+<title>List widgets | Example API</title>
+</head>
+<body class="navigation-with-keyboard">
+<div id="__docusaurus">
+<nav aria-label="Main" class="navbar navbar--fixed-top">
+  <div class="navbar__inner"><div class="navbar__items">
+    <a class="navbar__brand" href="/"><b class="navbar__title text--truncate">Example API</b></a>
+    <a class="navbar__item navbar__link" href="/docs/intro">Docs</a>
+    <a href="https://status.example.test/" class="navbar__item navbar__link">Status</a>
+  </div></div>
+</nav>
+<div class="main-wrapper mainWrapper_z2l0">
+<div class="docsWrapper_hBAB"><div class="docRoot_UBD9">
+<aside class="theme-doc-sidebar-container docSidebarContainer_YfHR">
+  <nav aria-label="Docs sidebar" class="menu thin-scrollbar">
+    <ul class="theme-doc-sidebar-menu menu__list">
+      <li class="menu__list-item"><a class="menu__link" href="/docs/widgets/list">List widgets</a></li>
+      <li class="menu__list-item"><a class="menu__link" href="/docs/widgets/get">Get widget</a></li>
+    </ul>
+    <table class="plan-limits"><tr><th>Name</th><th>Type</th></tr><tr><td>sidebar_plan</td><td>string</td></tr></table>
+  </nav>
+</aside>
+<main class="docMainContainer_TBSr"><div class="container padding-top--md padding-bottom--lg"><div class="row"><div class="col docItemCol_VOVn">
+<div class="docItemContainer_Djhp"><article>
+<nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label="Breadcrumbs"><ul class="breadcrumbs"><li class="breadcrumbs__item"><span class="breadcrumbs__link">Widgets</span></li></ul></nav>
+<div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type="button" class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div>
+<div class="theme-doc-markdown markdown">
+<header><h1>List widgets</h1></header>
+<p>Returns the widgets visible to the calling account. Every request must include the <code>key</code> query parameter.</p>
+<h2 class="anchor anchorWithStickyNavbar_LWe7" id="request">Request<a href="#request" class="hash-link" aria-label="Direct link to Request" title="Direct link to Request">&#8203;</a></h2>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block"><div class="codeBlockContent_biex"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar"><code class="codeBlockLines_e6Vv"><span class="token-line"><span class="token plain">curl 'https://api.example.test/v1/widgets?key=YOUR_API_KEY&amp;limit=10&amp;sort=name'</span></span></code></pre><div class="buttonGroup__atx"><button type="button" aria-label="Copy code to clipboard" title="Copy" class="clean-btn">Copy</button></div></div></div>
+<h3 class="anchor anchorWithStickyNavbar_LWe7" id="query-parameters">Query parameters<a href="#query-parameters" class="hash-link" aria-label="Direct link to Query parameters">&#8203;</a></h3>
+<table><thead><tr><th>Parameter</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>key</code></td><td>string</td><td>Yes</td><td>API key issued for the account.</td></tr>
+<tr><td><code>limit</code></td><td>integer</td><td>No</td><td>Maximum number of widgets. Default: <code>20</code>.</td></tr>
+<tr><td><code>sort</code></td><td>string</td><td>No</td><td>Sort order. Allowed values: <code>name</code>, <code>created</code>.</td></tr>
+</tbody></table>
+<h2 class="anchor anchorWithStickyNavbar_LWe7" id="response-schema">Response schema<a href="#response-schema" class="hash-link" aria-label="Direct link to Response schema">&#8203;</a></h2>
+<ul>
+<li><code>status</code> <code>string</code> Result status; <code>OK</code> on success.</li>
+<li><code>widgets</code> <code>array</code> Widgets visible to the account.
+<ul>
+<li><code>id</code> <code>integer</code> Widget identifier.</li>
+<li><code>name</code> <code>string</code> Display name.</li>
+</ul>
+</li>
+</ul>
+<h2 class="anchor anchorWithStickyNavbar_LWe7" id="example-response">Example response<a href="#example-response" class="hash-link" aria-label="Direct link to Example response">&#8203;</a></h2>
+<div class="language-json codeBlockContainer_Ckt0 theme-code-block"><div class="codeBlockContent_biex"><pre tabindex="0" class="prism-code language-json codeBlock_bY9V thin-scrollbar"><code class="codeBlockLines_e6Vv"><span class="token-line"><span class="token punctuation">{</span><span class="token property">"status"</span><span class="token operator">:</span><span class="token string">"OK"</span><span class="token punctuation">,</span><span class="token property">"widgets"</span><span class="token operator">:</span><span class="token punctuation">[</span><span class="token punctuation">{</span><span class="token property">"id"</span><span class="token operator">:</span><span class="token number">1</span><span class="token punctuation">,</span><span class="token property">"name"</span><span class="token operator">:</span><span class="token string">"Sprocket"</span><span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span></code></pre><div class="buttonGroup__atx"><button type="button" aria-label="Copy code to clipboard" class="clean-btn">Copy</button></div></div></div>
+</div>
+<footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><a href="https://repo.example.test/edit/docs/widgets/list.md" class="theme-edit-this-page">Edit this page</a></div></footer>
+</article>
+<nav class="pagination-nav docusaurus-mt-lg" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--next" href="/docs/widgets/get"><div class="pagination-nav__label">Get widget</div></a></nav>
+</div></div>
+<div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents"><li><a href="#request" class="table-of-contents__link">Request</a></li><li><a href="#response-schema" class="table-of-contents__link">Response schema</a></li></ul></div></div>
+</div></div></main>
+</div></div>
+</div>
+<footer class="footer footer--dark"><div class="container"><div class="footer__copyright">The status of this site is OK. Copyright Example.</div></div></footer>
+</div>
+</body>
+</html>

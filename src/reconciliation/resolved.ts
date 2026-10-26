@@ -19,7 +19,9 @@ export interface ResolvedContractProjection {
   unresolvedClaimGroupIds: string[];
 }
 
-function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, EvidenceItem>): ReconciliationResolution {
+type ConfiguredResolver = (group: ClaimGroup) => ReconciliationResolution | undefined;
+
+function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, EvidenceItem>, configured: ConfiguredResolver): ReconciliationResolution {
   const decisions = group.evidenceIds
     .map((id) => evidenceById.get(id))
     .filter((item): item is EvidenceItem => Boolean(item) && item.modality === 'decided' && item.value !== undefined);
@@ -44,17 +46,19 @@ function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, Evide
       reason: 'Multiple human decisions selected incompatible values.',
     };
   }
-  return resolveConfiguredOverride(group, evidenceById) ?? exactAgreementPolicy.resolve(group);
+  return resolveConfiguredOverride(group, evidenceById) ?? configured(group) ?? exactAgreementPolicy.resolve(group);
 }
 
 export function projectResolvedContract(
   candidate: OperationCandidate,
   groups: readonly ClaimGroup[],
   evidence: readonly EvidenceItem[],
+  configured: ConfiguredResolver = () => undefined,
 ): ResolvedContractProjection {
   const relevantGroups = groups.filter((group) => group.subject.operationId === candidate.id);
   const evidenceById = new Map(evidence.map((item) => [item.id, item]));
-  const basis = relevantGroups.map((group) => resolveGroup(group, evidenceById));
+  // Resolved precedence: human decision, configured override, configured subject policy, exact agreement.
+  const basis = relevantGroups.map((group) => resolveGroup(group, evidenceById, configured));
   const contract = projectEndpointContract(candidate, groups, basis, 'resolved', evidence);
   assertValidEndpointContract(contract, new Set(evidence.map((item) => item.id)));
   return {
@@ -64,7 +68,7 @@ export function projectResolvedContract(
     publicationCandidate: contract.resolutionStatus === 'resolved',
     contract,
     sourceEvidenceIds: [...contract.sourceEvidenceIds],
-    reconciliationBasis: basis,
+    reconciliationBasis: structuredClone(contract.reconciliationBasis),
     unresolvedClaimGroupIds: [...contract.unresolvedClaimGroupIds],
   };
 }

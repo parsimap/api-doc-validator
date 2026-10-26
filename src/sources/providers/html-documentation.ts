@@ -19,6 +19,8 @@ export function createHtmlDocumentationProvider(adapters: DeterministicHandlerRe
       const result = await selection.handler.extract(input.documentationPage, {
         capturedAt: context.capturedAt,
         provider: { name: this.name, version: this.version },
+        htmlSettings: input.htmlSettings,
+        configuredSource: input.configuredSource,
       });
       return { ...result, diagnostics: [selection.diagnostic, ...result.diagnostics] };
     },

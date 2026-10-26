@@ -26,6 +26,11 @@ import {
   EVIDENCE_INDEX_SCHEMA_PATH,
   ENDPOINT_REPORT_SCHEMA_PATH,
   EXECUTION_EVIDENCE_SCHEMA_PATH,
+  MANUAL_CONTRACT_SCHEMA_PATH,
+  PROBE_PLAN_SCHEMA_PATH,
+  EXTRACTION_COVERAGE_SCHEMA_PATH,
+  SOURCE_MAP_SCHEMA_PATH,
+  INSPECTION_REPORT_SCHEMA_PATH,
   CLAIM_GROUPS_ARTIFACT_VERSION,
   SOURCE_CONFLICTS_ARTIFACT_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
@@ -64,6 +69,11 @@ export interface CoreArtifactReferences {
     evidenceIndex: typeof EVIDENCE_INDEX_SCHEMA_PATH;
     endpointReport: typeof ENDPOINT_REPORT_SCHEMA_PATH;
     executionEvidence: typeof EXECUTION_EVIDENCE_SCHEMA_PATH;
+    manualContract: typeof MANUAL_CONTRACT_SCHEMA_PATH;
+    probePlan: typeof PROBE_PLAN_SCHEMA_PATH;
+    extractionCoverage: typeof EXTRACTION_COVERAGE_SCHEMA_PATH;
+    sourceMap: typeof SOURCE_MAP_SCHEMA_PATH;
+    inspectionReport: typeof INSPECTION_REPORT_SCHEMA_PATH;
   };
   planningContracts: Array<{
     operationId: string;
@@ -98,6 +108,11 @@ export function validateCoreArtifactReferences(input: Omit<CoreArtifactInput, 'c
   const evidenceIds = new Set(input.ledger.evidence.map((item) => item.id));
   const groupIds = new Set(input.claimGroups.map((group) => group.id));
 
+  for (const source of input.ledger.sources) {
+    for (const lineage of source.lineage ?? []) {
+      if (!sourceIds.has(lineage.sourceId)) issues.push({ artifact: 'sources.json', reference: lineage.sourceId, message: `Source ${source.id} declares ${lineage.relation} lineage to a source that is not registered` });
+    }
+  }
   for (const item of input.ledger.evidence) {
     if (!sourceIds.has(item.source.sourceId)) issues.push({ artifact: 'evidence-ledger.json', reference: item.source.sourceId, message: `Evidence ${item.id} references a missing source` });
   }
@@ -208,6 +223,11 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_PATH,
       endpointReport: ENDPOINT_REPORT_SCHEMA_PATH,
       executionEvidence: EXECUTION_EVIDENCE_SCHEMA_PATH,
+      manualContract: MANUAL_CONTRACT_SCHEMA_PATH,
+      probePlan: PROBE_PLAN_SCHEMA_PATH,
+      extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_PATH,
+      sourceMap: SOURCE_MAP_SCHEMA_PATH,
+      inspectionReport: INSPECTION_REPORT_SCHEMA_PATH,
     },
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),

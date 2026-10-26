@@ -33,6 +33,10 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
     return this;
   }
 
+  find(name: string): Handler | undefined {
+    return this.registrations.find((entry) => entry.handler.name === name)?.handler;
+  }
+
   select(input: Input, explicitName?: string, kind = 'handler'): SelectedHandler<Handler> {
     if (explicitName) {
       const explicit = this.registrations.find((entry) => entry.handler.name === explicitName);
@@ -40,7 +44,7 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
       if (!confidence(explicit.handler.canHandle(input))) {
         return { diagnostic: this.diagnostic('HANDLER_INCOMPATIBLE', 'error', `Explicit ${kind} ${explicitName} cannot handle this input`) };
       }
-      return { handler: explicit.handler, diagnostic: this.diagnostic('HANDLER_SELECTED', 'info', `Selected explicit ${kind} ${explicitName}`, { reason: 'explicit user selection' }) };
+      return { handler: explicit.handler, diagnostic: this.diagnostic('HANDLER_SELECTED', 'info', `Selected explicit ${kind} ${explicitName}`, { reason: 'explicit user selection', handler: explicitName, handlerKind: kind }) };
     }
 
     const candidates = this.registrations.flatMap((entry) => {
@@ -58,6 +62,8 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
       diagnostic: this.diagnostic('HANDLER_SELECTED', 'info', `Selected ${kind} ${selected.handler.name}`, {
         reason: selected.confidence.reason,
         tier: selected.tier,
+        handler: selected.handler.name,
+        handlerKind: kind,
       }),
     };
   }

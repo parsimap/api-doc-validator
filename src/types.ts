@@ -1,3 +1,7 @@
+import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
+import type { ReconciliationConfiguration } from './reconciliation/configured.js';
+import type { ReadinessConfiguration } from './output/release-readiness.js';
+
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
 export type OptionalScalar = Scalar | undefined;
@@ -82,7 +86,7 @@ export interface DocumentationContract {
   semanticAssertions?: SemanticAssertion[];
   sampleRequests?: RequestInput[];
   sampleResponses?: DocumentedResponseSample[];
-  sourceCompleteness?: { responses?: { status?: string }; [key: string]: unknown };
+  sourceCompleteness?: { responses?: { status?: string; [key: string]: unknown }; [key: string]: unknown };
   successCriteria?: { applicationStatus?: ApplicationStatusPolicy; [key: string]: unknown };
   documentedResponse?: { kind?: string; type?: string; format?: string; mediaTypes?: string[]; evidence?: Evidence; [key: string]: unknown };
   source?: { staticContentLikelyIncomplete?: boolean; [key: string]: unknown };
@@ -126,11 +130,16 @@ export interface ValidatorConfig {
   acceptance?: { applicationStatus?: ApplicationStatusPolicy };
   auth: { headers: Record<string, string>; query: Record<string, string> };
   manualOverrides?: Record<string, unknown>;
+  sources?: SourceConfig[];
+  profiles?: Record<string, ProfileDefinition>;
+  reconciliation?: ReconciliationConfiguration;
+  readiness?: ReadinessConfiguration;
   [key: string]: unknown;
 }
 
 export interface ResolvedValidatorConfig extends ValidatorConfig {
-  docsRoot: string;
+  /** Location of the first selected documentation/html source, kept for compatibility projections. */
+  docsRoot: string | null;
   apiBaseUrl: string | null;
   outputDir: string;
   postmanCollection: string | null;
@@ -143,10 +152,13 @@ export interface ResolvedValidatorConfig extends ValidatorConfig {
   request: Required<RequestSettings>;
   probe: ProbeSettings;
   manualOverrides: Record<string, unknown>;
+  sources: ResolvedSourceConfig[];
+  /** Unselected sources kept in the registry because selected sources' lineage references them. */
+  referencedSources?: ResolvedSourceConfig[];
 }
 
 export interface MaterializeConfig {
-  docsRoot?: string;
+  docsRoot?: string | null;
   apiBaseUrl?: string | null;
   auth: { headers: Record<string, string>; query: Record<string, string> };
   request?: Pick<RequestSettings, 'userAgent'>;
@@ -164,6 +176,10 @@ export interface CliArgs {
   allSite?: boolean;
   dryRun?: boolean;
   help?: boolean;
+  sourceIds?: string[];
+  command?: 'validate' | 'inspect';
+  reportPath?: string;
+  fixturesDir?: string;
 }
 
 export interface RequestInput {
@@ -254,6 +270,8 @@ export interface ProbePlan {
   blockedReason?: string;
   generatedTotal?: number;
   generatedSelected?: number;
+  /** Generated cases left out by bounded selection, kept so plans can explain omissions. */
+  omitted?: VerificationCase[];
 }
 
 export interface ShapeField {
@@ -456,6 +474,8 @@ export interface ReportEntry {
   dir: string;
   report: ReportModel;
   openapiInput: OpenApiInputModel;
+  /** Output-relative path of the endpoint probe plan, when one was written. */
+  probePlan?: string;
 }
 
 export interface ReportIndex extends UnknownRecord {

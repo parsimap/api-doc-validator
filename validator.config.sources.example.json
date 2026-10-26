@@ -1,0 +1,81 @@
+{
+  "apiBaseUrl": "https://api.example.test/",
+  "outputDir": "validation-output",
+  "dryRun": true,
+  "maxPages": 250,
+  "deny": ["/search", "/tags/", "/authors/"],
+  "auth": {
+    "headers": {},
+    "query": { "key": "${API_KEY}" }
+  },
+  "profiles": {
+    "house-docs": {
+      "extends": "docusaurus",
+      "description": "Docusaurus with the team's parameter table vocabulary.",
+      "html": {
+        "tableColumns": { "name": ["Field"], "type": ["Data type"] },
+        "headings": { "responseSchema": ["Response fields"] }
+      }
+    }
+  },
+  "sources": [
+    {
+      "id": "docs-release-a",
+      "kind": "documentation/html",
+      "location": "https://docs.example.test/",
+      "label": "Public documentation, release A",
+      "revision": "release-a",
+      "profile": "house-docs",
+      "pages": ["reference/widgets/list"],
+      "html": {
+        "ignoreSelectors": [".announcement-banner"],
+        "endpointSelector": ".api-operation",
+        "attributes": { "method": "data-method", "path": "data-path" }
+      }
+    },
+    {
+      "id": "supporting-collection",
+      "kind": "collection/postman",
+      "location": "./sources/supporting.postman.json",
+      "revision": "export-a"
+    },
+    {
+      "id": "manual-contract-fragment",
+      "kind": "manual/contract",
+      "location": "./examples/manual-contract.example.json",
+      "revision": "review-draft-1",
+      "lineage": [{ "relation": "derived-from", "sourceId": "docs-release-a" }]
+    }
+  ],
+  "reconciliation": {
+    "policies": [
+      {
+        "id": "contract-requiredness",
+        "description": "Reviewed contract fragments decide parameter requiredness.",
+        "match": { "kind": "operation-parameter", "property": "required" },
+        "prefer": { "sources": ["manual-contract-fragment"] }
+      },
+      {
+        "id": "observed-response-types",
+        "match": { "kind": "operation-response-field", "property": "type" },
+        "prefer": { "modalities": ["observed"] },
+        "stages": ["resolved"]
+      }
+    ]
+  },
+  "readiness": {
+    "gates": {
+      "high-severity-findings": { "unmet": "blocked" },
+      "reproducible-baseline": { "enabled": true }
+    },
+    "exceptions": [
+      {
+        "operation": "GET /v1/widgets/{id}/thumbnail",
+        "gate": "response-extraction",
+        "reason": "Binary response; the schema is documented in the media guide.",
+        "approvedBy": "api-review-board",
+        "references": ["https://tracker.example.test/API-42"]
+      }
+    ]
+  }
+}

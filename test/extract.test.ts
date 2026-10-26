@@ -83,3 +83,23 @@ test('extracts a documented Blob image response as a complete binary contract', 
   });
   assert.equal(contract.sourceCompleteness.responses.status, 'complete');
 });
+
+test('drops sentence punctuation from documented defaults', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/list',
+    html: `<main><h1>List</h1><pre>GET https://api.example.test/list?limit=5</pre>
+      <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+      <tr><td>limit</td><td>integer</td><td>Maximum results. Default: <code>20</code>.</td></tr></table></main>`,
+  });
+  assert.equal(contract.parameters.find((parameter) => parameter.name === 'limit').default, 20);
+});
+
+test('decodes path templates discovered from request examples', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/invoice',
+    html: `<main><h1>Invoice</h1><pre>GET https://api.example.test/invoices/{invoice_id}?expand=lines</pre>
+      <table><tr><th>Parameter</th><th>Type</th></tr><tr><td>invoice_id</td><td>string</td></tr></table></main>`,
+  });
+  assert.equal(contract.endpoint.path, '/invoices/{invoice_id}');
+  assert.equal(contract.parameters.find((parameter) => parameter.name === 'invoice_id').location, 'path');
+});

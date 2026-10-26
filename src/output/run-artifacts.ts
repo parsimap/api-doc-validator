@@ -9,9 +9,16 @@ import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
 import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
 import { applyReleaseReadiness, buildReleaseReadiness, RELEASE_READINESS_SCHEMA_VERSION, type ReleaseReadinessArtifact } from './release-readiness.js';
 import { buildRunReview } from './run-review.js';
+import { buildSourceMap, type SourceMapArtifact } from './source-map.js';
+import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 import {
   ENDPOINT_REPORT_SCHEMA_VERSION,
   EXECUTION_EVIDENCE_SCHEMA_VERSION,
+  PROBE_PLAN_SCHEMA_VERSION,
+  EXTRACTION_COVERAGE_SCHEMA_PATH,
+  EXTRACTION_COVERAGE_SCHEMA_VERSION,
+  SOURCE_MAP_SCHEMA_PATH,
+  SOURCE_MAP_SCHEMA_VERSION,
   MANIFEST_SCHEMA_PATH,
   INVENTORY_SCHEMA_PATH,
   FINDINGS_CATALOG_SCHEMA_PATH,
@@ -61,6 +68,8 @@ export interface InventoryEntry {
     openapiInput: string;
     report: string;
     review: string;
+    probePlan?: string;
+    sourceMap?: string;
   };
 }
 
@@ -79,6 +88,7 @@ export interface RunArtifactInput {
   resolvedContracts: ResolvedContractProjection[];
   coreArtifacts: CoreArtifactReferences;
   run: { id: string; startedAt: string; completedAt: string };
+  extractionCoverage?: ExtractionCoverageArtifact;
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
@@ -140,6 +150,7 @@ export function buildInventory(
           openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
+          probePlan: entry.probePlan,
         },
       };
     }),
@@ -185,6 +196,7 @@ function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessAr
       : null,
     readiness.outcome === 'blocked' ? { code: 'RELEASE_BLOCKED', count: readiness.operations.filter((operation) => operation.outcome === 'blocked').length || 1 } : null,
     readiness.outcome === 'review-required' ? { code: 'RELEASE_REVIEW_REQUIRED', count: readiness.operations.filter((operation) => operation.outcome === 'review-required').length } : null,
+    readiness.unusedExceptions.length ? { code: 'UNUSED_READINESS_EXCEPTIONS', count: readiness.unusedExceptions.length } : null,
   ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
 }
 
@@ -206,6 +218,21 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       documentationRoot: input.config.docsRoot,
       apiBaseUrl: input.config.apiBaseUrl,
       discoveryMode: input.crawl.mode,
+      sources: (input.config.sources ?? []).map((source) => ({
+        id: source.id,
+        kind: source.kind,
+        location: source.configuredLocation,
+        label: source.label,
+        revision: source.revision,
+        environment: source.environment,
+        provider: source.provider,
+        adapter: source.adapter,
+        profiles: source.profileChain,
+        legacy: source.legacy,
+      })),
+      referencedSources: (input.config.referencedSources ?? []).map((source) => ({ id: source.id, kind: source.kind, location: source.configuredLocation, revision: source.revision, acquired: false })),
+      reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
+      readiness: input.config.readiness ?? {},
       selectedPages: input.config.pages,
       maxPages: input.config.maxPages,
       request: input.config.request,
@@ -230,6 +257,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       evidenceIndex: EVIDENCE_INDEX_SCHEMA_VERSION,
       endpointReport: ENDPOINT_REPORT_SCHEMA_VERSION,
       executionEvidence: EXECUTION_EVIDENCE_SCHEMA_VERSION,
+      probePlan: PROBE_PLAN_SCHEMA_VERSION,
+      extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_VERSION,
+      sourceMap: SOURCE_MAP_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
@@ -260,6 +290,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       decisions: 'decisions.json',
       releaseReadiness: 'release-readiness.json',
       runReview: 'run-review.md',
+      extractionCoverage: input.extractionCoverage ? 'extraction-coverage.json' : undefined,
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
@@ -273,19 +304,42 @@ export async function writeCompatibilityIndex(config: ValidatorConfig, entries: 
   return index;
 }
 
+function sourceMaps(input: RunArtifactInput, inventory: InventoryArtifact): Array<{ reference: string; artifact: SourceMapArtifact }> {
+  return inventory.operations.flatMap((operation) => {
+    const planning = input.planningContracts.filter((projection) => projection.operationId === operation.operationId);
+    const resolved = input.resolvedContracts.filter((projection) => projection.operationId === operation.operationId);
+    if (!planning.length && !resolved.length) return [];
+    return [{
+      reference: `endpoints/${operation.slug}/source-map.json`,
+      artifact: buildSourceMap(operation.operationId, planning, resolved, input.ledger, input.coreArtifacts),
+    }];
+  });
+}
+
 export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex; readiness: ReleaseReadinessArtifact }> {
   let inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
-  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts);
+  const maps = sourceMaps(input, inventory);
+  const mapByOperation = new Map(maps.map((entry) => [entry.artifact.operationId, entry.reference]));
+  inventory = {
+    ...inventory,
+    operations: inventory.operations.map((operation) => ({ ...operation, artifacts: { ...operation.artifacts, sourceMap: mapByOperation.get(operation.operationId) } })),
+  };
+  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts, {
+    configuration: input.config.readiness,
+    baselines: input.extractionCoverage ? new Map(input.extractionCoverage.operations.map((operation) => [operation.operationId, operation.reproducibleBaseline])) : undefined,
+  });
   inventory = applyReleaseReadiness(inventory, readiness);
   const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
   const catalogs = buildRunCatalogs(input.entries);
-  const runReview = buildRunReview({ inventory, readiness, findings: catalogs.findings, decisions: catalogs.decisions, crawl: input.crawl });
+  const runReview = buildRunReview({ inventory, readiness, findings: catalogs.findings, decisions: catalogs.decisions, crawl: input.crawl, coverage: input.extractionCoverage });
   const runManifest = manifest(input, inventory, readiness);
   assertValidArtifact(MANIFEST_SCHEMA_PATH, runManifest, 'manifest.json');
   assertValidArtifact(INVENTORY_SCHEMA_PATH, inventory, 'inventory.json');
   assertValidArtifact(FINDINGS_CATALOG_SCHEMA_PATH, catalogs.findings, 'findings.json');
   assertValidArtifact(DECISIONS_CATALOG_SCHEMA_PATH, catalogs.decisions, 'decisions.json');
   assertValidArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness, 'release-readiness.json');
+  for (const entry of maps) assertValidArtifact(SOURCE_MAP_SCHEMA_PATH, entry.artifact, entry.reference);
+  if (input.extractionCoverage) assertValidArtifact(EXTRACTION_COVERAGE_SCHEMA_PATH, input.extractionCoverage, 'extraction-coverage.json');
   const secrets = collectSecrets(input.config);
   await Promise.all([
     writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
@@ -295,6 +349,8 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
     writeJson(path.join(input.config.outputDir, 'decisions.json'), catalogs.decisions, secrets),
     writeJson(path.join(input.config.outputDir, 'release-readiness.json'), readiness, secrets),
     writeText(path.join(input.config.outputDir, 'run-review.md'), runReview, secrets),
+    ...maps.map((entry) => writeJson(path.join(input.config.outputDir, ...entry.reference.split('/')), entry.artifact, secrets)),
+    ...(input.extractionCoverage ? [writeJson(path.join(input.config.outputDir, 'extraction-coverage.json'), input.extractionCoverage, secrets)] : []),
   ]);
   return { manifest: runManifest, inventory, index, readiness };
 }

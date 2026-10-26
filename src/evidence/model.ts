@@ -1,6 +1,6 @@
 import type { DocumentationContract, JsonValue } from '../types.js';
 
-export const SOURCE_DESCRIPTOR_SCHEMA_VERSION = '1.0.0' as const;
+export const SOURCE_DESCRIPTOR_SCHEMA_VERSION = '1.1.0' as const;
 export const EVIDENCE_ITEM_SCHEMA_VERSION = '1.0.0' as const;
 
 export type EvidenceModality = 'declared' | 'observed' | 'decided' | 'derived';
@@ -15,7 +15,7 @@ export interface SourceScope {
 }
 
 export interface SourceLineage {
-  relation: 'derived-from' | 'supersedes' | 'captures' | string;
+  relation: 'derived-from' | 'supersedes' | 'captures' | 'member-of' | string;
   sourceId: string;
 }
 
@@ -24,6 +24,7 @@ export interface SourceDescriptor {
   id: string;
   kind: string;
   locator: string;
+  label?: string;
   revision: {
     kind: 'sha256' | 'etag' | 'version' | string;
     value: string;

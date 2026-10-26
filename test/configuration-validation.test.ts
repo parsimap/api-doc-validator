@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig } from '../src/config.js';
+import { ConfigurationError } from '../src/configuration/model.js';
+import { validateConfigurationShape } from '../src/configuration/schema.js';
+import { MANUAL_CONTRACT_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
+import { validateArtifact } from '../src/output/artifact-validation.js';
+
+async function writeConfig(t: { after: (fn: () => Promise<void>) => void }, value: unknown): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-config-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'validator.config.json');
+  await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));
+  return file;
+}
+
+test('the published example configuration is valid', async () => {
+  const example = JSON.parse(await fs.readFile('validator.config.example.json', 'utf8'));
+  assert.deepEqual(validateConfigurationShape(example), []);
+});
+
+test('unknown fields fail with a closest-name suggestion', () => {
+  const issues = validateConfigurationShape({ docsRoot: 'https://docs.example.test/', dryrun: true, request: { timeoutMS: 10 } });
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), ['dryrun', 'request.timeoutMS']);
+  assert.match(issues.find((issue) => issue.path === 'dryrun')?.suggestion ?? '', /dryRun/);
+  assert.match(issues.find((issue) => issue.path === 'request.timeoutMS')?.suggestion ?? '', /timeoutMs/);
+});
+
+test('renamed fields fail with migration guidance instead of being ignored', () => {
+  const issues = validateConfigurationShape({ docsRoot: 'https://docs.example.test/', postman: './collection.json', overrides: {} });
+  const postman = issues.find((issue) => issue.path === 'postman');
+  assert.match(postman?.message ?? '', /renamed to "postmanCollection"/);
+  assert.equal(postman?.suggestion, 'Rename "postman" to "postmanCollection"');
+  assert.match(issues.find((issue) => issue.path === 'overrides')?.message ?? '', /manualOverrides/);
+});
+
+test('type errors identify the offending configuration path', () => {
+  const issues = validateConfigurationShape({ maxPages: 0, probe: { testEnums: 'yes' }, auth: { query: { key: 5 } } });
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), ['auth.query.key', 'maxPages', 'probe.testEnums']);
+});
+
+test('loadConfig rejects invalid files before any acquisition with every issue listed', async (t) => {
+  const file = await writeConfig(t, { docsRoot: 'https://docs.example.test/', dryRun: true, postman: 'x.json', maxPage: 3 });
+  await assert.rejects(loadConfig(file, { envFile: path.join(path.dirname(file), 'missing.env') }), (error: unknown) => {
+    assert.ok(error instanceof ConfigurationError);
+    assert.deepEqual(error.issues.map((issue) => issue.path).sort(), ['maxPage', 'postman']);
+    assert.match(error.message, /Did you mean "maxPages"\?/);
+    return true;
+  });
+});
+
+test('loadConfig reports unreadable JSON and invalid command-line values clearly', async (t) => {
+  const broken = await writeConfig(t, '{ "docsRoot": ');
+  await assert.rejects(loadConfig(broken, { envFile: 'missing.env' }), /could not be read as JSON/);
+  await assert.rejects(loadConfig(undefined, { envFile: 'missing.env', docsRoot: 'docs.example.test', dryRun: true, maxPages: Number('x') }), (error: unknown) => {
+    assert.ok(error instanceof ConfigurationError);
+    assert.deepEqual(error.issues.map((issue) => issue.path).sort(), ['--docs', '--max-pages']);
+    return true;
+  });
+});
+
+test('existing simple configuration files keep loading unchanged', async (t) => {
+  const file = await writeConfig(t, { docsRoot: 'https://docs.example.test/', dryRun: true, pages: ['/a'], manualOverrides: { 'GET /a': { parameters: [] } } });
+  const config = await loadConfig(file, { envFile: 'missing.env' });
+  assert.equal(config.docsRoot, 'https://docs.example.test/');
+  assert.deepEqual(config.pages, ['https://docs.example.test/a']);
+});
+
+test('the published multi-source example configuration and contract file are valid', async () => {
+  const example = JSON.parse(await fs.readFile('validator.config.sources.example.json', 'utf8'));
+  assert.deepEqual(validateConfigurationShape(example), []);
+  const contract = JSON.parse(await fs.readFile(path.join('examples', 'manual-contract.example.json'), 'utf8'));
+  assert.deepEqual(validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, contract), []);
+});

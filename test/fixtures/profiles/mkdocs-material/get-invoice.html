@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="mkdocs-1.6.0, mkdocs-material-9.5.30">
+<title>Get invoice - Example Billing API</title>
+</head>
+<body dir="ltr">
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="/" title="Example Billing API" class="md-header__button md-logo">Example Billing API</a>
+    <div class="md-search" data-md-component="search" role="dialog"><label class="md-search__overlay" for="__search"></label></div>
+  </nav>
+</header>
+<div class="md-container" data-md-component="container">
+<nav class="md-tabs" aria-label="Tabs"><ul class="md-tabs__list"><li class="md-tabs__item"><a href="/invoices/" class="md-tabs__link">Invoices</a></li></ul></nav>
+<main class="md-main" data-md-component="main"><div class="md-main__inner md-grid">
+<div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+  <div class="md-sidebar__scrollwrap"><div class="md-sidebar__inner">
+    <nav class="md-nav md-nav--primary" aria-label="Navigation"><ul class="md-nav__list">
+      <li class="md-nav__item"><a href="/invoices/list/" class="md-nav__link">List invoices</a></li>
+      <li class="md-nav__item md-nav__item--active"><a href="/invoices/get/" class="md-nav__link md-nav__link--active">Get invoice</a></li>
+    </ul></nav>
+    <div class="md-typeset__table"><table><thead><tr><th>Name</th><th>Limit</th></tr></thead><tbody><tr><td>free_tier</td><td>100/day</td></tr></tbody></table></div>
+  </div></div>
+</div>
+<div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+  <nav class="md-nav md-nav--secondary" aria-label="Table of contents"><ul class="md-nav__list"><li class="md-nav__item"><a href="#request" class="md-nav__link">Request</a></li><li class="md-nav__item"><a href="#response-schema" class="md-nav__link">Response schema</a></li></ul></nav>
+</div>
+<div class="md-content" data-md-component="content">
+<article class="md-content__inner md-typeset">
+<a href="https://repo.example.test/edit/main/docs/invoices/get.md" title="Edit this page" class="md-content__button md-icon">Edit</a>
+<h1 id="get-invoice">Get invoice</h1>
+<p>Fetches one invoice by identifier. The <code>token</code> header is required for every request.</p>
+<h2 id="request">Request<a class="headerlink" href="#request" title="Permanent link">&para;</a></h2>
+<div class="language-text highlight"><pre><span></span><code>GET https://billing.example.test/v2/invoices/{invoice_id}?expand=lines
+</code></pre></div>
+<h3 id="path-parameters">Path parameters<a class="headerlink" href="#path-parameters" title="Permanent link">&para;</a></h3>
+<div class="md-typeset__scrollwrap"><div class="md-typeset__table"><table>
+<thead><tr><th>Parameter</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>invoice_id</code></td><td>string</td><td>Yes</td><td>Invoice identifier.</td></tr>
+<tr><td><code>expand</code></td><td>string</td><td>No</td><td>Related objects to include. Allowed values: <code>lines</code>, <code>payments</code>.</td></tr>
+</tbody></table></div></div>
+<h2 id="response-schema">Response schema<a class="headerlink" href="#response-schema" title="Permanent link">&para;</a></h2>
+<div class="md-typeset__scrollwrap"><div class="md-typeset__table"><table>
+<thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>$.status</code></td><td>string</td><td>Application status; <code>OK</code> on success.</td></tr>
+<tr><td><code>$.invoice.id</code></td><td>string</td><td>Invoice identifier.</td></tr>
+<tr><td><code>$.invoice.lines</code></td><td>array</td><td>Line items.</td></tr>
+<tr><td><code>$.invoice.lines[].amount</code></td><td>number</td><td>Line amount.</td></tr>
+</tbody></table></div></div>
+<h2 id="example-response">Example response<a class="headerlink" href="#example-response" title="Permanent link">&para;</a></h2>
+<div class="language-json highlight"><pre><span></span><code>{"status": "OK", "invoice": {"id": "inv_1", "lines": [{"amount": 12.5}]}}
+</code></pre></div>
+<aside class="md-source-file"><span class="md-source-file__fact">Last update: 2026-01-01</span></aside>
+</article>
+</div>
+</div></main>
+<footer class="md-footer"><div class="md-footer-meta md-typeset"><div class="md-copyright">The status page reports OK. Made with Material for MkDocs</div></div></footer>
+</div>
+</body>
+</html>

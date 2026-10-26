@@ -4,6 +4,7 @@ import type { DocumentationAdapter, EvidenceProvider, SourceInput } from './cont
 import { semanticHtmlAdapter } from './documentation-adapters/semantic-html.js';
 import { createHtmlDocumentationProvider } from './providers/html-documentation.js';
 import { postmanCollectionProvider } from './providers/postman-collection.js';
+import { manualContractProvider } from './providers/manual-contract.js';
 import { DeterministicHandlerRegistry } from './registry.js';
 import type { Endpoint, PostmanCollectionEvidence } from '../types.js';
 
@@ -16,6 +17,11 @@ export class EvidenceProviderRegistry {
     const result = await selection.handler.extract(input, { capturedAt });
     return { ...result, diagnostics: [selection.diagnostic, ...result.diagnostics] };
   }
+
+  provider(name: string): { name: string; version: string } | undefined {
+    const provider = this.providers.find(name);
+    return provider ? { name: provider.name, version: provider.version } : undefined;
+  }
 }
 
 export function createDefaultProviderRegistry(): EvidenceProviderRegistry {
@@ -23,7 +29,8 @@ export function createDefaultProviderRegistry(): EvidenceProviderRegistry {
     .register(semanticHtmlAdapter, 'fallback');
   const providers = new DeterministicHandlerRegistry<SourceInput, EvidenceProvider>()
     .register(createHtmlDocumentationProvider(adapters), 'built-in-format')
-    .register(postmanCollectionProvider, 'built-in-format');
+    .register(postmanCollectionProvider, 'built-in-format')
+    .register(manualContractProvider, 'built-in-format');
   return new EvidenceProviderRegistry(providers);
 }
 

@@ -1,9 +1,13 @@
 #!/usr/bin/env node
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
-import { loadDocumentation } from './crawl.js';
-import { createDefaultProviderRegistry, htmlDocumentationSource, postmanCollectionSource } from './sources/default-registry.js';
+import { ConfigurationError } from './configuration/model.js';
+import { runInspection } from './inspect.js';
+import { acquireDocumentation, combineCrawls, documentationSourceInput, registerConfiguredSources } from './acquisition.js';
+import { createDefaultProviderRegistry, postmanCollectionSource } from './sources/default-registry.js';
+import { configuredSourceReference } from './sources/configured.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
 import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
@@ -11,21 +15,30 @@ import { aggregateDocumentedResponseShape, aggregateObservedShape } from './obse
 import { compareEvidence } from './compare.js';
 import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
-import { ensureDir, isLikelyWriteMethod, nowIso, writeJson } from './util.js';
+import { ensureDir, nowIso, writeJson } from './util.js';
+import { executionSafety } from './execution-safety.js';
+import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
+import { endpointArtifactSlug } from './output/paths.js';
+import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
+import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
+import { associateManualContracts, mergeDuplicateCandidates } from './evidence/manual-contracts.js';
+import { sha256 } from './evidence/identity.js';
+import type { ExtractionResult } from './evidence/model.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
-import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
+import { configuredOverridePolicy, executionContract, projectPlanningContract } from './reconciliation/planning.js';
 import { projectResolvedContract } from './reconciliation/resolved.js';
+import { configuredPolicyResolver } from './reconciliation/configured.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import { assertOutputPackageIntegrity } from './output/package-integrity.js';
-import type { DocumentationContract, Execution, MaterializedRequest, ResolvedValidatorConfig, VerificationCase } from './types.js';
+import type { DocumentationContract, Execution, MaterializedRequest, PostmanCollectionEvidence, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
   const configured = config.acceptance?.applicationStatus;
@@ -80,11 +93,6 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index
   return results;
 }
 
-function hasUnresolvedPlaceholder(request: MaterializedRequest): boolean {
-  const text = `${request.url}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
-  return /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(text);
-}
-
 function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorConfig, reason: string): Execution {
   const secrets = collectSecrets(config);
   return {
@@ -107,11 +115,8 @@ function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorC
 
 async function executeCases(cases: VerificationCase[], config: ResolvedValidatorConfig, executor: ReturnType<typeof createHttpExecutor>): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
-    if (config.dryRun) return skippedExecution(testCase, config, 'dry-run');
-    if (hasUnresolvedPlaceholder(testCase.request)) return skippedExecution(testCase, config, 'unresolved credential or environment placeholder');
-    if (isLikelyWriteMethod(testCase.request.method) && !config.allowWriteMethods) {
-      return skippedExecution(testCase, config, 'write-oriented method blocked by default safety policy');
-    }
+    const safety = executionSafety(testCase.request, config);
+    if (!safety.executable) return skippedExecution(testCase, config, safety.reason ?? 'blocked');
     return executor.execute(testCase.request, testCase);
   });
 }
@@ -131,22 +136,6 @@ function enrichExecutionEvidence(contract: DocumentationContract, executions: Ex
   });
 }
 
-function dedupeContracts(contracts: DocumentationContract[]): { unique: DocumentationContract[]; duplicates: Array<{ key: string; kept?: string; duplicate?: string }> } {
-  const seen = new Map<string, DocumentationContract>();
-  const unique: DocumentationContract[] = [];
-  const duplicates: Array<{ key: string; kept?: string; duplicate?: string }> = [];
-  for (const c of contracts) {
-    const key = `${c.endpoint?.method ?? '?'} ${c.endpoint?.path ?? c.documentationUrl}`;
-    if (seen.has(key)) {
-      duplicates.push({ key, kept: seen.get(key).documentationUrl, duplicate: c.documentationUrl });
-      continue;
-    }
-    seen.set(key, c);
-    unique.push(c);
-  }
-  return { unique, duplicates };
-}
-
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -154,24 +143,50 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (args.command === 'inspect') {
+    // Inspection is read-only: it reads documentation and local source files and never calls the API.
+    const config = await loadConfig(args.configPath, { ...args, dryRun: true });
+    const { text } = await runInspection(config, { reportPath: args.reportPath, fixturesDir: args.fixturesDir });
+    process.stdout.write(text);
+    return;
+  }
+
   const config = await loadConfig(args.configPath, args);
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
 
-  console.log(`[discover] mode=${config.pages?.length ? 'selected-pages' : 'site-crawl'} root=${config.docsRoot}`);
-  const crawl = await loadDocumentation(config, ({ visited, url }) => {
-    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] visited=${visited} ${url}`);
+  const acquisitions = await acquireDocumentation(config, (source, { visited, url }) => {
+    if (visited === 1) console.log(`[discover] source=${source.id} mode=${source.pages?.length ? 'selected-pages' : 'site-crawl'} root=${source.location}`);
+    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] source=${source.id} visited=${visited} ${url}`);
   });
+  const crawl = combineCrawls(acquisitions);
+  const documentationRootByPage = new Map(acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => [page.url, source.location] as const)));
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
   const providerRegistry = createDefaultProviderRegistry();
   const extractionCapturedAt = nowIso();
-  const extractionResults = await Promise.all(crawl.pages.map((page) => providerRegistry.extract(htmlDocumentationSource(page), extractionCapturedAt)));
+  const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
+  const extractionResults = await Promise.all(extractionInputs.map(({ source, page }) => providerRegistry.extract(documentationSourceInput(source, page), extractionCapturedAt)));
   const evidenceLedger = new EvidenceLedger();
   for (const result of extractionResults) evidenceLedger.addProviderResult(result);
-  const extractedCandidates = extractionResults.flatMap((result) => result.operationCandidates);
+  const providerResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = extractionResults.map((result, index) => ({ configuredSourceId: extractionInputs[index].source.id, result }));
+  const manualContractResults: ExtractionResult[] = [];
+  for (const source of config.sources.filter((candidate) => candidate.kind === 'manual/contract')) {
+    const text = await fs.readFile(source.location, 'utf8');
+    const result = await providerRegistry.extract({
+      kind: 'manual/contract',
+      manualContract: { locator: source.configuredLocation, revision: sha256(text), document: JSON.parse(text) },
+      configuredSource: configuredSourceReference(source),
+    }, extractionCapturedAt);
+    console.log(`[contract] source=${source.id} loaded ${result.operationCandidates.length} explicit operations`);
+    evidenceLedger.addProviderResult(result);
+    manualContractResults.push(result);
+    providerResults.push({ configuredSourceId: source.id, result });
+  }
+  const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
+  const extractedCandidates = manualContracts.candidates;
   const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
-  const rescuedOverrideApplications = extractionResults.flatMap((result) => {
+  const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
     const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
     return rescued ? [rescued] : [];
   });
@@ -179,24 +194,33 @@ async function main(): Promise<void> {
   for (const application of overrideApplications) {
     if (application.result) evidenceLedger.addProviderResult(application.result);
   }
-  const operationCandidates = overrideApplications.map((application) => ({
+  const merged = mergeDuplicateCandidates(overrideApplications.map((application) => ({
     ...application.candidate,
     contract: normalizeDocumentedContractValues(application.candidate.contract),
-  }));
-  const postman = await loadPostmanCollection(config.postmanCollection);
-  if (postman) {
-    console.log(`[postman] loaded ${postman.requests.length} requests from ${postman.name}`);
-    const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
-    evidenceLedger.addProviderResult(await providerRegistry.extract(postmanCollectionSource(postman, operationTargets), extractionCapturedAt));
+  })));
+  const operationCandidates = merged.candidates;
+  const postmanCollections: PostmanCollectionEvidence[] = [];
+  const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
+  for (const source of config.sources.filter((candidate) => candidate.kind === 'collection/postman')) {
+    const collection = await loadPostmanCollection(source.location);
+    console.log(`[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`);
+    postmanCollections.push(collection);
+    const result = await providerRegistry.extract({
+      ...postmanCollectionSource(collection, operationTargets),
+      configuredSource: configuredSourceReference(source),
+    }, extractionCapturedAt);
+    evidenceLedger.addProviderResult(result);
+    providerResults.push({ configuredSourceId: source.id, result });
   }
+  registerConfiguredSources(evidenceLedger, [...config.sources, ...(config.referencedSources ?? [])], providerRegistry, extractionCapturedAt);
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);
-  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [configuredOverridePolicy(ledgerSnapshot.evidence)], ledgerSnapshot.evidence));
+  const planningPolicy = configuredOverridePolicy(ledgerSnapshot.evidence, configuredPolicyResolver(config.reconciliation, 'planning', ledgerSnapshot.evidence, ledgerSnapshot.sources));
+  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [planningPolicy], ledgerSnapshot.evidence));
   let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
-  let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
-  const deduped = dedupeContracts(contracts);
-  contracts = deduped.unique;
+  // One canonical candidate per operation; probes and comparisons use its reconciled planning values.
+  const contracts = operationCandidates.map((candidate, index) => applyAcceptancePolicy(executionContract(candidate.contract, planningContracts[index]), config));
   const rescuedDocumentationUrls = new Set(rescuedOverrideApplications.map((application) => application.matchedKey));
 
   await writeJson(path.join(config.outputDir, 'discovery.json'), {
@@ -207,13 +231,41 @@ async function main(): Promise<void> {
     stats: crawl.stats,
     truncated: crawl.truncated,
     failures: crawl.failures,
-    extraction: extractionResults.map((result) => ({
+    sources: config.sources.map((source) => {
+      const acquisition = acquisitions.find((candidate) => candidate.source.id === source.id);
+      const results = extractionResults.filter((_, index) => extractionInputs[index].source.id === source.id);
+      return {
+        id: source.id,
+        kind: source.kind,
+        provider: source.provider,
+        adapter: source.adapter,
+        profiles: source.profileChain ?? [],
+        location: source.configuredLocation,
+        acquisition: acquisition ? {
+          mode: acquisition.crawl.mode,
+          selectedPages: source.pages ?? [],
+          stats: acquisition.crawl.stats,
+          truncated: acquisition.crawl.truncated,
+          failures: acquisition.crawl.failures,
+        } : undefined,
+        pagesWithOperations: results.filter((result) => result.operationCandidates.length > 0).length,
+        operationCandidates: results.reduce((total, result) => total + result.operationCandidates.length, 0),
+      };
+    }),
+    extraction: extractionResults.map((result, index) => ({
+      configuredSourceId: extractionInputs[index].source.id,
       sourceId: result.source.id,
       sourceKind: result.source.kind,
       provider: result.source.provider,
       completeness: result.completeness,
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,
+    })),
+    manualContracts: manualContractResults.map((result) => ({
+      sourceId: result.source.id,
+      locator: result.source.locator,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: [...result.diagnostics, ...manualContracts.diagnostics.filter((diagnostic) => diagnostic.sourceId === result.source.id)],
     })),
     configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
       matchedKey: application.matchedKey,
@@ -238,19 +290,25 @@ async function main(): Promise<void> {
       })),
     },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
-    duplicateEndpointPages: deduped.duplicates,
-    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator)).length,
+    duplicateEndpointPages: merged.duplicates,
+    mergedFactConflicts: merged.conflicts,
+    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator) && !manualContracts.rescuedLocators.has(result.source.locator)).length,
   }, collectSecrets(config));
 
   const executor = createHttpExecutor(config);
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
+  const coverageOperations: CoverageOperation[] = [];
 
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
     console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
-    const postmanMatches = matchPostman(contract.endpoint, postman);
-    const probePlan = generateVerificationCases(contract, config);
+    const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
+    const probePlan = generateVerificationCases(contract, { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot });
+    // The plan is validated and persisted before any request is sent, so proposed network activity
+    // is reviewable even if the run is interrupted.
+    const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
+    const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
     let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
     executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
     executions = enrichExecutionEvidence(contract, executions);
@@ -259,7 +317,7 @@ async function main(): Promise<void> {
     const comparison = compareEvidence({
       contract,
       postmanMatches,
-      postmanAvailable: Boolean(postman),
+      postmanAvailable: postmanCollections.length > 0,
       executions,
       observedShape,
       documentedShape,
@@ -271,7 +329,7 @@ async function main(): Promise<void> {
       config,
       contract,
       postmanMatches,
-      postmanAvailable: Boolean(postman),
+      postmanAvailable: postmanCollections.length > 0,
       executions,
       observedShape,
       documentedShape,
@@ -284,6 +342,8 @@ async function main(): Promise<void> {
         plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
       },
     });
+    entry.probePlan = probePlanReference;
+    coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
     entries.push(entry);
     operationRunEvidence.push({
       contract,
@@ -304,7 +364,8 @@ async function main(): Promise<void> {
   ledgerSnapshot = evidenceLedger.snapshot();
   claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   sourceConflicts = findSourceConflicts(claimGroups);
-  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence));
+  const resolvedPolicy = configuredPolicyResolver(config.reconciliation, 'resolved', ledgerSnapshot.evidence, ledgerSnapshot.sources);
+  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence, resolvedPolicy));
   coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
 
   const runArtifacts = await writeRunArtifacts({
@@ -317,12 +378,17 @@ async function main(): Promise<void> {
     resolvedContracts,
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
+    extractionCoverage: buildExtractionCoverage({
+      sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
+      results: providerResults,
+      operations: coverageOperations,
+    }),
   });
   await assertOutputPackageIntegrity(config.outputDir);
   console.log(`[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`);
 }
 
 main().catch((error) => {
-  console.error(error.stack || error.message || String(error));
+  console.error(error instanceof ConfigurationError ? error.message : (error.stack || error.message || String(error)));
   process.exitCode = 1;
 });

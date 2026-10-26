@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -33,8 +34,16 @@ function documentationPages(origin: string): Record<string, string> {
   };
 }
 
-async function startFixtureServer(): Promise<{ origin: string; close: () => Promise<void> }> {
+interface FixtureServer {
+  origin: string;
+  /** Called for every runtime API request before it is answered. */
+  onApiRequest?: (pathname: string) => void;
+  close: () => Promise<void>;
+}
+
+async function startFixtureServer(): Promise<FixtureServer> {
   let pages: Record<string, string> = {};
+  let fixture: FixtureServer;
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fixture.invalid');
     if (pages[url.pathname]) {
@@ -43,6 +52,7 @@ async function startFixtureServer(): Promise<{ origin: string; close: () => Prom
       return;
     }
     if (url.pathname.startsWith('/api/')) {
+      fixture.onApiRequest?.(url.pathname);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok' }));
       return;
@@ -53,7 +63,8 @@ async function startFixtureServer(): Promise<{ origin: string; close: () => Prom
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   pages = documentationPages(origin);
-  return { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  fixture = { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  return fixture;
 }
 
 async function runCli(origin: string, workDir: string, dryRun: boolean): Promise<string> {
@@ -96,7 +107,67 @@ async function filesUnder(directory: string): Promise<string[]> {
   return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
 }
 
+function jsonPointer(document: unknown, pointer: string): unknown {
+  return pointer.split('/').slice(1).reduce<unknown>((value, segment) => {
+    if (value === undefined || value === null) return undefined;
+    return (value as Record<string, unknown>)[segment.replaceAll('~1', '/').replaceAll('~0', '~')];
+  }, document);
+}
+
+async function assertProvenanceAndCoverage(outputDir: string): Promise<void> {
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  const ledger = await readJson(path.join(outputDir, 'evidence-ledger.json'));
+  const claimGroups = await readJson(path.join(outputDir, 'claim-groups.json'));
+  const evidenceById = new Map(ledger.evidence.map((item: { id: string }) => [item.id, item]));
+  const groupIds = new Set(claimGroups.claimGroups.map((group: { id: string }) => group.id));
+  for (const operation of inventory.operations) {
+    assert.ok(operation.artifacts.sourceMap, `missing source map for ${operation.operationId}`);
+    const sourceMap = await readJson(path.join(outputDir, operation.artifacts.sourceMap));
+    assert.equal(sourceMap.operationId, operation.operationId);
+    assert.ok(sourceMap.facts.length > 0);
+    const mapEvidence = new Map(sourceMap.evidence.map((item: { evidenceId: string }) => [item.evidenceId, item]));
+    for (const fact of sourceMap.facts) {
+      const projection = await readJson(path.join(outputDir, fact.artifact));
+      const target = jsonPointer(projection, fact.pointer) as { evidenceIds?: string[] } | undefined;
+      assert.ok(target, `${fact.artifact}${fact.pointer} does not resolve`);
+      for (const evidenceId of fact.evidenceIds) {
+        assert.ok(target.evidenceIds?.includes(evidenceId), `${fact.pointer} does not cite ${evidenceId}`);
+        const ledgerItem = evidenceById.get(evidenceId) as { source: { sourceId: string; pointer?: string }; subject: { id: string } } | undefined;
+        const mapped = mapEvidence.get(evidenceId) as { sourceId: string; pointer?: string; subjectId: string } | undefined;
+        assert.ok(ledgerItem && mapped, `unknown evidence ${evidenceId}`);
+        assert.equal(mapped.sourceId, ledgerItem.source.sourceId);
+        assert.equal(mapped.pointer, ledgerItem.source.pointer);
+        assert.ok(fact.subjectIds.includes(ledgerItem.subject.id));
+      }
+      for (const resolution of fact.resolutions) assert.ok(groupIds.has(resolution.claimGroupId));
+    }
+  }
+
+  const coverage = await readJson(path.join(outputDir, 'extraction-coverage.json'));
+  assert.deepEqual(coverage.operations.map((operation: { operationId: string }) => operation.operationId).sort(), inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort());
+  assert.equal(coverage.totals.operations, inventory.operations.length);
+  for (const key of ['parameters', 'responses'] as const) {
+    const totals = coverage.totals[key];
+    assert.equal(totals.complete + totals.partial + totals.unavailable, coverage.totals.operations);
+  }
+  for (const operation of coverage.operations) {
+    const inventoryOperation = inventory.operations.find((candidate: { operationId: string }) => candidate.operationId === operation.operationId);
+    // Inventory reports 'unknown' when a contract records no completeness; coverage counts that as unavailable.
+    assert.equal(operation.responses.status, inventoryOperation.responseExtractionCompleteness === 'unknown' ? 'unavailable' : inventoryOperation.responseExtractionCompleteness);
+    const plan = await readJson(path.join(outputDir, inventoryOperation.artifacts.probePlan));
+    assert.equal(operation.reproducibleBaseline, plan.baseline !== null);
+    assert.equal(operation.testedClaims.planned, plan.counts.planned);
+  }
+  const review = await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8');
+  assert.match(review, new RegExp(`Operations: \\*\\*${inventory.operations.length}\\*\\*`));
+  assert.match(review, new RegExp(`Inputs with operations: \\*\\*${coverage.totals.inputsWithOperations} of ${coverage.totals.inputs}\\*\\*`));
+  assert.match(review, /\[Extraction coverage\]\(extraction-coverage\.json\)/);
+  const manifest = await readJson(path.join(outputDir, 'manifest.json'));
+  assert.equal(manifest.artifacts.extractionCoverage, 'extraction-coverage.json');
+}
+
 async function assertCorePackage(outputDir: string): Promise<void> {
+  await assertProvenanceAndCoverage(outputDir);
   for (const artifact of ['manifest.json', 'inventory.json', 'index.json', 'sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json', 'findings.json', 'decisions.json', 'release-readiness.json', 'run-review.md']) {
     await fs.access(path.join(outputDir, artifact));
   }
@@ -116,6 +187,12 @@ async function assertCorePackage(outputDir: string): Promise<void> {
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'planning-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'resolved-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'evidence', 'index.json'));
+    assert.equal(operation.artifacts.probePlan, `endpoints/${operation.slug}/probe-plan.json`);
+    const plan = await readJson(path.join(outputDir, operation.artifacts.probePlan));
+    const evidenceIndex = await readJson(path.join(outputDir, operation.artifacts.evidenceIndex));
+    assert.equal(plan.operationId, operation.operationId);
+    assert.equal(plan.counts.planned, evidenceIndex.executions.length);
+    if (plan.mode === 'dry-run') assert.equal(plan.counts.blocked, plan.counts.planned);
   }
 
   const discovery = await readJson(path.join(outputDir, 'discovery.json'));
@@ -129,6 +206,109 @@ async function assertCorePackage(outputDir: string): Promise<void> {
   }
 }
 
+test('CLI registers arbitrary configured sources with stable identities and lineage', async (t) => {
+  const server = await startFixtureServer();
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-sources-'));
+  t.after(async () => {
+    await server.close();
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  const collection = path.join(workDir, 'collection.json');
+  await fs.writeFile(collection, JSON.stringify({ info: { name: 'Fixture' }, item: [{ name: 'Item', request: { method: 'GET', url: `${server.origin}/api/item?limit=7` } }] }));
+  const contract = path.join(workDir, 'contract.json');
+  await fs.writeFile(contract, JSON.stringify({
+    schemaVersion: '1.0.0',
+    operations: [
+      { endpoint: { method: 'GET', path: '/api/item' }, parameters: [{ name: 'limit', location: 'query', type: 'string', enum: ['5', '6'] }, { name: 'verbose', location: 'query', type: 'boolean' }] },
+      { documentationUrl: `${server.origin}/docs/about`, service: 'About', endpoint: { method: 'GET', path: '/api/about' }, requestExamples: [{ url: `${server.origin}/api/about?lang=en` }] },
+    ],
+  }));
+  const outputDir = path.join(workDir, 'out');
+  const configPath = path.join(workDir, 'sources.config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    outputDir,
+    dryRun: true,
+    sources: [
+      { id: 'docs-release-a', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['item'], revision: 'release-a', environment: 'staging', label: 'Release A' },
+      { id: 'docs-release-b', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['multi', 'about'], revision: 'release-b', lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }] },
+      { id: 'supporting-collection', kind: 'collection/postman', location: collection, revision: 'export-a' },
+      { id: 'manual-contract-fragment', kind: 'manual/contract', location: contract, revision: 'review-draft-1' },
+    ],
+    reconciliation: {
+      policies: [
+        { id: 'contract-parameter-types', match: { subject: 'operation:get:/api/item#parameter:*:type' }, prefer: { sources: ['manual-contract-fragment'] } },
+        { id: 'contract-parameter-enums', match: { subject: 'operation:get:/api/item#parameter:*:enum' }, prefer: { sources: ['manual-contract-fragment'] } },
+      ],
+    },
+  }));
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+
+  assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+  await assertProvenanceAndCoverage(outputDir);
+  const sources = (await readJson(path.join(outputDir, 'sources.json'))).sources as Array<Record<string, any>>;
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  assert.deepEqual(byId.get('docs-release-a')?.revision, { kind: 'label', value: 'release-a' });
+  assert.deepEqual(byId.get('docs-release-a')?.scope, { environment: 'staging' });
+  assert.deepEqual(byId.get('docs-release-b')?.lineage, [{ relation: 'supersedes', sourceId: 'docs-release-a' }]);
+  assert.equal(byId.get('supporting-collection')?.kind, 'collection/postman');
+  const members = (id: string) => sources.filter((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === id));
+  assert.deepEqual(members('docs-release-a').map((source) => source.locator), [`${server.origin}/docs/item`]);
+  assert.deepEqual(members('docs-release-b').map((source) => source.locator).sort(), [`${server.origin}/docs/about`, `${server.origin}/docs/multi`]);
+  assert.equal(members('supporting-collection').length, 1);
+  assert.deepEqual(members('manual-contract-fragment').map((source) => source.kind), ['manual/contract']);
+
+  const discovery = await readJson(path.join(outputDir, 'discovery.json'));
+  assert.deepEqual(discovery.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
+  assert.equal(discovery.sources[1].operationCandidates, 2);
+  assert.equal(discovery.nonEndpointPages, 0);
+  const contractCodes = discovery.manualContracts[0].diagnostics.map((diagnostic: { code: string }) => diagnostic.code);
+  assert.ok(contractCodes.includes('MANUAL_CONTRACT_ATTACHED') && contractCodes.includes('MANUAL_CONTRACT_RESCUED_PAGE'), contractCodes.join(','));
+  const manifest = await readJson(path.join(outputDir, 'manifest.json'));
+  assert.deepEqual(manifest.configuration.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
+  assert.ok(manifest.providers.some((provider: { name: string }) => provider.name === 'manual-contract'));
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  assert.deepEqual(inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(), ['operation:get:/api/a', 'operation:get:/api/about', 'operation:get:/api/b', 'operation:get:/api/item']);
+
+  // The explicit contract participates in planning, conflicts, probes, and reporting.
+  const about = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/about');
+  assert.equal(about.documentationUrl, `${server.origin}/docs/about`);
+  const aboutReport = await readJson(path.join(outputDir, about.artifacts.report));
+  assert.equal(aboutReport.operation.path, '/api/about');
+  const item = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/item');
+  const itemPlanning = await readJson(path.join(outputDir, item.artifacts.planningContract));
+  assert.ok(itemPlanning.contract.parameters.some((parameter: { name: string }) => parameter.name === 'verbose'));
+  const conflicts = await readJson(path.join(outputDir, 'source-conflicts.json'));
+  assert.ok(conflicts.sourceConflicts.some((conflict: { subjectId: string }) => conflict.subjectId === 'operation:get:/api/item#parameter:query:limit:type'));
+
+  // The configured policy resolves the conflict visibly without erasing it.
+  const itemResolved = await readJson(path.join(outputDir, item.artifacts.resolvedContract));
+  const policyResolution = itemResolved.reconciliationBasis.find((resolution: { ruleId: string }) => resolution.ruleId === 'config:contract-parameter-types');
+  assert.equal(policyResolution?.status, 'selected');
+  assert.equal(policyResolution?.selectedValue, 'string');
+  assert.equal(itemResolved.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit').type, 'string');
+  assert.equal(manifest.configuration.reconciliation.policies[0].id, 'contract-parameter-types');
+
+  // Planning policies drive the probes that are actually planned and sent.
+  const itemPlanningLimit = itemPlanning.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit');
+  assert.deepEqual(itemPlanningLimit.enum, ['5', '6']);
+  const itemPlan = await readJson(path.join(outputDir, item.artifacts.probePlan));
+  const enumValues = itemPlan.cases
+    .filter((testCase: { rule: string; change?: { parameter: string } }) => testCase.rule === 'documented-enum' && testCase.change?.parameter === 'limit')
+    .map((testCase: { change: { value: unknown } }) => String(testCase.change.value));
+  assert.deepEqual(enumValues.sort(), ['5', '6']);
+
+  // Selecting only the newer release keeps the superseded release registered so lineage resolves.
+  const selectedOutput = path.join(workDir, 'selected');
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath, '--source', 'docs-release-b', '--out', selectedOutput], { timeout: 60_000 });
+  assert.deepEqual(await validateOutputPackageReferences(selectedOutput), []);
+  const selectedSources = (await readJson(path.join(selectedOutput, 'sources.json'))).sources as Array<Record<string, any>>;
+  const releaseA = selectedSources.find((source) => source.id === 'docs-release-a');
+  assert.deepEqual(releaseA?.revision, { kind: 'label', value: 'release-a' });
+  assert.equal(selectedSources.some((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === 'docs-release-a')), false);
+  const selectedManifest = await readJson(path.join(selectedOutput, 'manifest.json'));
+  assert.deepEqual(selectedManifest.configuration.referencedSources.map((source: { id: string }) => source.id), ['docs-release-a']);
+});
+
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {
   const server = await startFixtureServer();
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));
@@ -141,7 +321,15 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
   await assertCorePackage(dryOutput);
   assert.equal((await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode, 'dry-run');
 
+  const plansAtRequestTime: boolean[] = [];
+  const liveDir = path.join(workDir, 'live');
+  server.onApiRequest = (pathname) => {
+    const slug = `get-${pathname.replace(/^\//, '').replaceAll('/', '-')}`;
+    plansAtRequestTime.push(existsSync(path.join(liveDir, 'endpoints', slug, 'probe-plan.json')));
+  };
   const liveOutput = await runCli(server.origin, workDir, false);
+  assert.ok(plansAtRequestTime.length > 0);
+  assert.ok(plansAtRequestTime.every(Boolean), 'every live request must have a persisted probe plan');
   await assertCorePackage(liveOutput);
   assert.equal((await readJson(path.join(liveOutput, 'manifest.json'))).execution.mode, 'live');
   const findings = await readJson(path.join(liveOutput, 'findings.json'));
