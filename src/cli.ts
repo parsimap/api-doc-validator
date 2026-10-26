@@ -23,6 +23,7 @@ import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import { buildResponseCatalog, writeResponseCatalog } from './output/response-catalog.js';
 import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
 import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
@@ -375,6 +376,7 @@ async function main(): Promise<void> {
       },
     });
     entry.probePlan = probePlanReference;
+    entry.responseCatalog = await writeResponseCatalog(config, entry.slug, buildResponseCatalog(probePlanArtifact.operationId, planningContracts[i].contract, executions));
     coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
     entries.push(entry);
     operationRunEvidence.push({

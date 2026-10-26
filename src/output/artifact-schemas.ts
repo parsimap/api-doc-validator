@@ -26,6 +26,7 @@ export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
 export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
+export const RESPONSE_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -62,6 +63,7 @@ export const PROBE_PLAN_SCHEMA_PATH = 'schemas/probe-plan.schema.json' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_PATH = 'schemas/extraction-coverage.schema.json' as const;
 export const SOURCE_MAP_SCHEMA_PATH = 'schemas/source-map.schema.json' as const;
 export const INSPECTION_REPORT_SCHEMA_PATH = 'schemas/inspection-report.schema.json' as const;
+export const RESPONSE_CATALOG_SCHEMA_PATH = 'schemas/response-catalog.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -471,6 +473,7 @@ export const inventorySchema: JsonSchema = {
               review: artifactPath,
               probePlan: artifactPath,
               sourceMap: artifactPath,
+              responseCatalog: artifactPath,
             },
             additionalProperties: false,
           },
@@ -1004,6 +1007,78 @@ export const sourceMapSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+const jsonValue = { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } as const;
+
+export const responseCatalogSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: RESPONSE_CATALOG_SCHEMA_PATH,
+  title: 'ResponseCatalog',
+  type: 'object',
+  required: ['schemaVersion', 'operationId', 'documented', 'observed', 'summary'],
+  properties: {
+    schemaVersion: { const: RESPONSE_CATALOG_SCHEMA_VERSION },
+    operationId: nonEmptyString,
+    documented: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'status', 'mediaTypes', 'evidenceIds'],
+        properties: {
+          id: nonEmptyString,
+          status: { type: 'string', pattern: '^(?:[1-5](?:\\d\\d|XX)|default|unspecified)$' },
+          description: { type: 'string' },
+          mediaTypes: { type: 'array', items: nonEmptyString },
+          schema: jsonValue,
+          fields: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, type: { type: 'string' }, required: { type: 'boolean' } }, additionalProperties: false } },
+          sample: jsonValue,
+          evidenceIds: { type: 'array', items: nonEmptyString },
+        },
+        additionalProperties: false,
+      },
+    },
+    observed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'httpStatus', 'acceptance', 'schema', 'conditionalFields', 'executions'],
+        properties: {
+          id: nonEmptyString,
+          httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
+          acceptance: { enum: ['accepted', 'application-error', 'rejected', 'unknown'] },
+          mediaType: nonEmptyString,
+          applicationStatus: { type: 'array', items: jsonValue },
+          schema: {
+            type: 'object',
+            required: ['executions', 'fields'],
+            properties: {
+              executions: { type: 'integer', minimum: 1 },
+              fields: { type: 'array', items: { type: 'object', required: ['path', 'types', 'observedIn'], properties: { path: nonEmptyString, types: { type: 'array', items: nonEmptyString }, observedIn: { type: 'integer', minimum: 1 } }, additionalProperties: false } },
+            },
+            additionalProperties: false,
+          },
+          conditionalFields: { type: 'array', items: nonEmptyString },
+          sample: jsonValue,
+          matchesDocumented: nonEmptyString,
+          executions: { type: 'array', minItems: 1, items: { type: 'object', required: ['executionId', 'artifact'], properties: { executionId: nonEmptyString, artifact: artifactPath }, additionalProperties: false } },
+        },
+        additionalProperties: false,
+      },
+    },
+    summary: {
+      type: 'object',
+      required: ['documentedStatuses', 'observedStatuses', 'documentedOnly', 'observedOnly'],
+      properties: {
+        documentedStatuses: { type: 'array', items: { type: 'string' } },
+        observedStatuses: { type: 'array', items: { type: 'integer' } },
+        documentedOnly: { type: 'array', items: { type: 'string' } },
+        observedOnly: { type: 'array', items: { type: 'integer' } },
+      },
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+};
+
 const sectionStatus = { enum: ['complete', 'partial', 'unavailable'] } as const;
 
 export const inspectionReportSchema: JsonSchema = {
@@ -1133,6 +1208,7 @@ export const foundationalArtifactSchemas = {
   extractionCoverage: { path: EXTRACTION_COVERAGE_SCHEMA_PATH, schema: extractionCoverageSchema },
   sourceMap: { path: SOURCE_MAP_SCHEMA_PATH, schema: sourceMapSchema },
   inspectionReport: { path: INSPECTION_REPORT_SCHEMA_PATH, schema: inspectionReportSchema },
+  responseCatalog: { path: RESPONSE_CATALOG_SCHEMA_PATH, schema: responseCatalogSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

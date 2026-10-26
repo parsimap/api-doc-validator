@@ -517,6 +517,8 @@ export interface ReportEntry {
   openapiInput: OpenApiInputModel;
   /** Output-relative path of the endpoint probe plan, when one was written. */
   probePlan?: string;
+  /** Output-relative path of the endpoint response catalog, when one was written. */
+  responseCatalog?: string;
 }
 
 export interface ReportIndex extends UnknownRecord {

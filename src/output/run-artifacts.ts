@@ -19,6 +19,7 @@ import {
   EXTRACTION_COVERAGE_SCHEMA_VERSION,
   SOURCE_MAP_SCHEMA_PATH,
   SOURCE_MAP_SCHEMA_VERSION,
+  RESPONSE_CATALOG_SCHEMA_VERSION,
   MANIFEST_SCHEMA_PATH,
   INVENTORY_SCHEMA_PATH,
   FINDINGS_CATALOG_SCHEMA_PATH,
@@ -70,6 +71,7 @@ export interface InventoryEntry {
     review: string;
     probePlan?: string;
     sourceMap?: string;
+    responseCatalog?: string;
   };
 }
 
@@ -151,6 +153,7 @@ export function buildInventory(
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
           probePlan: entry.probePlan,
+          responseCatalog: entry.responseCatalog,
         },
       };
     }),
@@ -260,6 +263,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       probePlan: PROBE_PLAN_SCHEMA_VERSION,
       extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_VERSION,
       sourceMap: SOURCE_MAP_SCHEMA_VERSION,
+      responseCatalog: RESPONSE_CATALOG_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
