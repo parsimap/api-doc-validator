@@ -164,3 +164,14 @@ test('state-changing plugin probes stay subject to the write-method policy', () 
   assert.deepEqual(bulk?.request.body, { items: [1, 2] });
   assert.equal(executionSafety(bulk!.request, config()).code, 'write-method-blocked');
 });
+
+test('header-only plugin probes are kept, and header names deduplicate case-insensitively', () => {
+  const headerProbe = (id: string, headers: Record<string, string | null>): ProbeDefinition => ({ id, reason: 'Acme honors a preferred region header.', basis: { parameters: ['region'] }, expectedAcceptance: 'accepted', safety: 'read-only', change: { headers } });
+  const result = plan(regionProvider({ generate: () => [headerProbe('prefer-us', { 'X-Acme-Region': 'us' }), headerProbe('prefer-us-again', { 'x-acme-region': 'us' })] }));
+  const kept = result.cases.filter((testCase) => testCase.rule === 'plugin:acme-regions');
+  assert.deepEqual(kept.map((testCase) => testCase.id), ['plugin-acme-plugin-acme-regions-prefer-us']);
+  assert.equal(kept[0].request.headers['X-Acme-Region'], 'us');
+  assert.match(result.omissionReasons?.['plugin-acme-plugin-acme-regions-prefer-us-again'] ?? '', /duplicates plugin-acme-plugin-acme-regions-prefer-us/);
+  assert.notEqual(requestSignature(kept[0].request), requestSignature(result.baseline!));
+  assert.equal(requestSignature({ method: 'get', url: 'https://a.test/x?b=1&a=2', headers: { Accept: 'json' } }), requestSignature({ method: 'GET', url: 'https://a.test/x?a=2&b=1', headers: { accept: 'json' } }));
+});

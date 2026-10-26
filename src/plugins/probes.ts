@@ -87,11 +87,12 @@ function applyChange(baseline: MaterializedRequest, probe: ProbeDefinition): Mat
   return { ...structuredClone(baseline), url: url.toString(), headers, ...(probe.change.body !== undefined ? { body: structuredClone(probe.change.body) } : {}) };
 }
 
-/** A request's identity for deduplication: method, URL with sorted query, and body. */
+/** A request's identity for deduplication: method, URL with sorted query, headers (names case-insensitive), and body. */
 export function requestSignature(request: MaterializedRequest): string {
   const url = new URL(request.url);
   url.searchParams.sort();
-  return canonicalJson({ method: request.method.toUpperCase(), url: url.toString(), body: request.body ?? null });
+  const headers = Object.fromEntries(Object.entries(request.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+  return canonicalJson({ method: request.method.toUpperCase(), url: url.toString(), headers, body: request.body ?? null });
 }
 
 function probeCase(entry: Registered<ProbeProviderDefinition>, probe: ProbeDefinition, baseline: MaterializedRequest): VerificationCase {
