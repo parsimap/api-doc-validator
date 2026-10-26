@@ -25,7 +25,10 @@ export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
 export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
-export const INSPECTION_REPORT_SCHEMA_VERSION = '1.0.0' as const;
+export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
+export const RESPONSE_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
+export const OPENAPI_PROVENANCE_SCHEMA_VERSION = '1.0.0' as const;
+export const OPENAPI_UNRESOLVED_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -62,6 +65,9 @@ export const PROBE_PLAN_SCHEMA_PATH = 'schemas/probe-plan.schema.json' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_PATH = 'schemas/extraction-coverage.schema.json' as const;
 export const SOURCE_MAP_SCHEMA_PATH = 'schemas/source-map.schema.json' as const;
 export const INSPECTION_REPORT_SCHEMA_PATH = 'schemas/inspection-report.schema.json' as const;
+export const RESPONSE_CATALOG_SCHEMA_PATH = 'schemas/response-catalog.schema.json' as const;
+export const OPENAPI_PROVENANCE_SCHEMA_PATH = 'schemas/openapi-provenance.schema.json' as const;
+export const OPENAPI_UNRESOLVED_SCHEMA_PATH = 'schemas/openapi-unresolved.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -315,10 +321,43 @@ export const endpointContractSchema: JsonSchema = {
         examples: { type: 'array', items: { type: 'object', required: ['value', 'evidenceIds'], properties: { value: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, evidenceIds: evidenceIdsSchema }, additionalProperties: false } },
         fields: { type: 'array', items: { $ref: '#/$defs/responseField' } },
         binary: { type: 'object', required: ['kind', 'evidenceIds'], properties: { kind: nonEmptyString, type: { type: 'string' }, format: { type: 'string' }, mediaTypes: { type: 'array', items: { type: 'string' } }, evidenceIds: evidenceIdsSchema }, additionalProperties: false },
+        variants: {
+          type: 'array',
+          items: {
+            type: 'object', required: ['status', 'content', 'evidenceIds'],
+            properties: { status: { type: 'string', pattern: '^(?:[1-5](?:\\d\\d|XX)|default)$' }, description: { type: 'string' }, content: { $ref: '#/$defs/bodyContent' }, evidenceIds: evidenceIdsSchema },
+            additionalProperties: false,
+          },
+        },
       },
       additionalProperties: false,
     },
     applicationStatus: { $ref: '#/$defs/applicationStatus' },
+    metadata: {
+      type: 'object', required: ['evidenceIds'],
+      properties: { operationId: nonEmptyString, summary: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, deprecated: { type: 'boolean' }, evidenceIds: evidenceIdsSchema },
+      additionalProperties: false,
+    },
+    requestBody: {
+      type: 'object', required: ['content', 'evidenceIds'],
+      properties: { required: { type: 'boolean' }, description: { type: 'string' }, content: { $ref: '#/$defs/bodyContent' }, evidenceIds: evidenceIdsSchema },
+      additionalProperties: false,
+    },
+    security: {
+      type: 'object', required: ['alternatives', 'evidenceIds'],
+      properties: {
+        alternatives: {
+          type: 'array',
+          items: {
+            type: 'array',
+            items: { type: 'object', required: ['scheme', 'scopes'], properties: { scheme: nonEmptyString, type: { type: 'string' }, in: { type: 'string' }, name: { type: 'string' }, httpScheme: { type: 'string' }, scopes: { type: 'array', items: { type: 'string' } } }, additionalProperties: false },
+          },
+        },
+        evidenceIds: evidenceIdsSchema,
+      },
+      additionalProperties: false,
+    },
+    servers: { type: 'object', required: ['urls', 'evidenceIds'], properties: { urls: { type: 'array', items: nonEmptyString }, evidenceIds: evidenceIdsSchema }, additionalProperties: false },
     semanticAssertions: { type: 'array', items: { $ref: '#/$defs/semanticAssertion' } },
     completeness: {
       type: 'object', required: ['parameters', 'responses', 'semantics'],
@@ -340,8 +379,12 @@ export const endpointContractSchema: JsonSchema = {
   $defs: {
     parameter: {
       type: 'object', required: ['name', 'location', 'evidenceIds'],
-      properties: { name: nonEmptyString, location: { enum: ['path', 'query', 'header', 'cookie', 'body', 'unknown'] }, type: { type: 'string' }, itemsType: { type: 'string' }, required: { type: 'boolean' }, description: { type: 'string' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, default: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, minimum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, maximum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, enum: { type: 'array', items: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, evidenceIds: evidenceIdsSchema },
+      properties: { name: nonEmptyString, location: { enum: ['path', 'query', 'header', 'cookie', 'body', 'unknown'] }, type: { type: 'string' }, itemsType: { type: 'string' }, required: { type: 'boolean' }, description: { type: 'string' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, default: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, minimum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, maximum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, enum: { type: 'array', items: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, format: { type: 'string' }, nullable: { type: 'boolean' }, evidenceIds: evidenceIdsSchema },
       additionalProperties: false,
+    },
+    bodyContent: {
+      type: 'array',
+      items: { type: 'object', required: ['mediaType'], properties: { mediaType: nonEmptyString, schema: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, additionalProperties: false },
     },
     requestExample: {
       type: 'object', required: ['evidenceIds'],
@@ -434,6 +477,7 @@ export const inventorySchema: JsonSchema = {
               review: artifactPath,
               probePlan: artifactPath,
               sourceMap: artifactPath,
+              responseCatalog: artifactPath,
             },
             additionalProperties: false,
           },
@@ -967,6 +1011,145 @@ export const sourceMapSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+const jsonValue = { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } as const;
+
+export const responseCatalogSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: RESPONSE_CATALOG_SCHEMA_PATH,
+  title: 'ResponseCatalog',
+  type: 'object',
+  required: ['schemaVersion', 'operationId', 'documented', 'observed', 'summary'],
+  properties: {
+    schemaVersion: { const: RESPONSE_CATALOG_SCHEMA_VERSION },
+    operationId: nonEmptyString,
+    documented: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'status', 'mediaTypes', 'evidenceIds'],
+        properties: {
+          id: nonEmptyString,
+          status: { type: 'string', pattern: '^(?:[1-5](?:\\d\\d|XX)|default|unspecified)$' },
+          description: { type: 'string' },
+          mediaTypes: { type: 'array', items: nonEmptyString },
+          schema: jsonValue,
+          fields: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, type: { type: 'string' }, required: { type: 'boolean' } }, additionalProperties: false } },
+          sample: jsonValue,
+          evidenceIds: { type: 'array', items: nonEmptyString },
+        },
+        additionalProperties: false,
+      },
+    },
+    observed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'httpStatus', 'acceptance', 'schema', 'conditionalFields', 'executions'],
+        properties: {
+          id: nonEmptyString,
+          httpStatus: { type: 'integer', minimum: 100, maximum: 599 },
+          acceptance: { enum: ['accepted', 'application-error', 'rejected', 'unknown'] },
+          mediaType: nonEmptyString,
+          applicationStatus: { type: 'array', items: jsonValue },
+          schema: {
+            type: 'object',
+            required: ['executions', 'fields'],
+            properties: {
+              executions: { type: 'integer', minimum: 1 },
+              fields: { type: 'array', items: { type: 'object', required: ['path', 'types', 'observedIn'], properties: { path: nonEmptyString, types: { type: 'array', items: nonEmptyString }, observedIn: { type: 'integer', minimum: 1 } }, additionalProperties: false } },
+            },
+            additionalProperties: false,
+          },
+          conditionalFields: { type: 'array', items: nonEmptyString },
+          sample: jsonValue,
+          matchesDocumented: nonEmptyString,
+          executions: { type: 'array', minItems: 1, items: { type: 'object', required: ['executionId', 'artifact'], properties: { executionId: nonEmptyString, artifact: artifactPath }, additionalProperties: false } },
+        },
+        additionalProperties: false,
+      },
+    },
+    summary: {
+      type: 'object',
+      required: ['documentedStatuses', 'observedStatuses', 'documentedOnly', 'observedOnly'],
+      properties: {
+        documentedStatuses: { type: 'array', items: { type: 'string' } },
+        observedStatuses: { type: 'array', items: { type: 'integer' } },
+        documentedOnly: { type: 'array', items: { type: 'string' } },
+        observedOnly: { type: 'array', items: { type: 'integer' } },
+      },
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+};
+
+const stringArray = { type: 'array', items: nonEmptyString } as const;
+
+export const openApiProvenanceSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: OPENAPI_PROVENANCE_SCHEMA_PATH,
+  title: 'OpenApiCandidateProvenance',
+  type: 'object',
+  required: ['schemaVersion', 'specification', 'candidate', 'entries'],
+  properties: {
+    schemaVersion: { const: OPENAPI_PROVENANCE_SCHEMA_VERSION },
+    specification: nonEmptyString,
+    candidate: { const: true },
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['pointer', 'evidenceIds', 'resolutionRules', 'claimGroupIds', 'projectionRules', 'humanDecision'],
+        properties: {
+          pointer: { type: 'string', pattern: '^/' },
+          operationId: nonEmptyString,
+          evidenceIds: stringArray,
+          resolutionRules: stringArray,
+          claimGroupIds: stringArray,
+          projectionRules: stringArray,
+          humanDecision: { type: 'boolean' },
+        },
+        // Every generated fact is backed by evidence or a named deterministic projection rule.
+        anyOf: [{ properties: { evidenceIds: { minItems: 1 } } }, { properties: { projectionRules: { minItems: 1 } } }],
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
+export const openApiUnresolvedSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: OPENAPI_UNRESOLVED_SCHEMA_PATH,
+  title: 'OpenApiCandidateUnresolved',
+  type: 'object',
+  required: ['schemaVersion', 'specification', 'entries'],
+  properties: {
+    schemaVersion: { const: OPENAPI_UNRESOLVED_SCHEMA_VERSION },
+    specification: nonEmptyString,
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'operationId', 'kind', 'summary', 'subjectIds', 'claimGroupIds', 'evidenceIds', 'executions'],
+        properties: {
+          id: nonEmptyString,
+          operationId: nonEmptyString,
+          kind: { enum: ['conflicting-evidence', 'observed-undocumented-status', 'inexpressible-fact', 'undeclared-path-parameter', 'no-documented-response', 'circular-schema', 'unstructured-authentication', 'duplicate-operation-id', 'conflicting-security-scheme', 'body-parameter-not-projected'] },
+          summary: nonEmptyString,
+          pointer: { type: 'string', pattern: '^/' },
+          subjectIds: stringArray,
+          claimGroupIds: stringArray,
+          evidenceIds: stringArray,
+          executions: { type: 'array', items: { type: 'object', required: ['executionId', 'artifact'], properties: { executionId: nonEmptyString, artifact: artifactPath }, additionalProperties: false } },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
 const sectionStatus = { enum: ['complete', 'partial', 'unavailable'] } as const;
 
 export const inspectionReportSchema: JsonSchema = {
@@ -1021,7 +1204,7 @@ export const inspectionReportSchema: JsonSchema = {
                 operationId: nonEmptyString,
                 method: nonEmptyString,
                 path: nonEmptyString,
-                endpointIdentity: { enum: ['detected', 'declared-attribute', 'explicit-contract'] },
+                endpointIdentity: { enum: ['detected', 'declared-attribute', 'explicit-contract', 'specification'] },
                 requestExamples: { type: 'object', required: ['detected', 'parsed'], properties: { detected: count, parsed: count }, additionalProperties: false },
                 parameters: { type: 'object', required: ['count', 'status'], properties: { count, status: sectionStatus }, additionalProperties: false },
                 responses: {
@@ -1096,6 +1279,9 @@ export const foundationalArtifactSchemas = {
   extractionCoverage: { path: EXTRACTION_COVERAGE_SCHEMA_PATH, schema: extractionCoverageSchema },
   sourceMap: { path: SOURCE_MAP_SCHEMA_PATH, schema: sourceMapSchema },
   inspectionReport: { path: INSPECTION_REPORT_SCHEMA_PATH, schema: inspectionReportSchema },
+  responseCatalog: { path: RESPONSE_CATALOG_SCHEMA_PATH, schema: responseCatalogSchema },
+  openapiProvenance: { path: OPENAPI_PROVENANCE_SCHEMA_PATH, schema: openApiProvenanceSchema },
+  openapiUnresolved: { path: OPENAPI_UNRESOLVED_SCHEMA_PATH, schema: openApiUnresolvedSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

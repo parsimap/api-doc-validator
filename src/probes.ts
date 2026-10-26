@@ -134,6 +134,22 @@ function selectFairly(cases: VerificationCase[], limit: number): VerificationCas
 }
 
 export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig): ProbePlan {
+  try {
+    return planVerificationCases(contract, config);
+  } catch (error) {
+    // A relative endpoint path cannot become a request URL without a configured API base URL.
+    if (!(error instanceof TypeError)) throw error;
+    return {
+      baseline: null,
+      cases: [],
+      blockedReason: config.apiBaseUrl
+        ? `Unable to construct a request URL from documented evidence: ${error.message}`
+        : 'Unable to construct a request URL: the documented request has no absolute URL and no apiBaseUrl is configured.',
+    };
+  }
+}
+
+function planVerificationCases(contract: DocumentationContract, config: ProbeConfig): ProbePlan {
   const baseline = baselineFromContract(contract, config);
   if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
 

@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html><head><title>API reference</title><link rel="stylesheet" href="./swagger-ui.css"></head>
+<body><div id="swagger-ui"></div>
+<script src="./swagger-ui-bundle.js"></script>
+<script>
+  window.onload = function () {
+    window.ui = SwaggerUIBundle({ url: "../specs/openapi.yaml", dom_id: "#swagger-ui", deepLinking: true });
+  };
+</script></body></html>

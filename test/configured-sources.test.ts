@@ -228,3 +228,30 @@ test('dangling source lineage fails core artifact reference integrity', () => {
   });
   assert.deepEqual(issues.map((issue) => [issue.artifact, issue.reference]), [['sources.json', 'docs-a']]);
 });
+
+test('registers OpenAPI documents from files or URLs with scoped import settings', async (t) => {
+  const config = await load(t, {
+    sources: [
+      { id: 'spec-file', kind: 'openapi/document', location: '$DIR/collection.json', openapi: { pathPrefix: 'none', references: { external: 'none' } } },
+      { id: 'spec-remote', kind: 'openapi/document', location: 'https://specs.example.test/openapi.yaml' },
+      { id: 'docs', kind: 'documentation/html', location: 'https://docs.example.test/', openapiDiscovery: { allow: ['https://specs.example.test/'] } },
+    ],
+  });
+  assert.deepEqual(config.sources.map((source) => [source.id, source.provider]), [
+    ['spec-file', 'openapi-document'],
+    ['spec-remote', 'openapi-document'],
+    ['docs', 'html-documentation'],
+  ]);
+  assert.equal(config.sources[1].location, 'https://specs.example.test/openapi.yaml');
+
+  const issues = await issuesOf(load(t, {
+    sources: [
+      { id: 'collection', kind: 'collection/postman', location: '$DIR/collection.json', openapi: { pathPrefix: 'none' } },
+      { id: 'spec', kind: 'openapi/document', location: '$DIR/collection.json', openapiDiscovery: { enabled: false } },
+    ],
+  }));
+  assert.ok(issues.some((issue) => issue.path === 'sources.0.openapi'));
+  assert.ok(issues.some((issue) => issue.path === 'sources.1.openapiDiscovery'));
+  const shapeIssues = await issuesOf(load(t, { sources: [{ id: 'bad-prefix', kind: 'openapi/document', location: '$DIR/collection.json', openapi: { pathPrefix: 'v1' } }] }));
+  assert.ok(shapeIssues.some((issue) => issue.path.startsWith('sources.0.openapi.pathPrefix')));
+});

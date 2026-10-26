@@ -52,6 +52,9 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/extraction-coverage.schema.json',
     'schemas/source-map.schema.json',
     'schemas/inspection-report.schema.json',
+    'schemas/response-catalog.schema.json',
+    'schemas/openapi-provenance.schema.json',
+    'schemas/openapi-unresolved.schema.json',
   ]);
 });
 
@@ -79,7 +82,7 @@ test('publishes run-level schemas from their independent artifact versions', () 
 test('publishes reconciliation and contract projections with independent versions', () => {
   assert.equal((claimGroupSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.equal((sourceConflictSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
-  assert.equal((endpointContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  assert.equal((endpointContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.1.0');
   assert.equal((planningContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '2.0.0');
   assert.equal((resolvedContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.notEqual((planningContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const, (resolvedContractSchema.properties as Record<string, { const?: string }>).schemaVersion.const);

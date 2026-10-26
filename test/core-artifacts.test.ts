@@ -53,7 +53,7 @@ test('writes versioned core artifacts through the shared redaction boundary', as
   assert.ok(!planningText.includes('runtime-secret'));
   const planning = JSON.parse(planningText);
   assert.equal(planning.schemaVersion, '2.0.0');
-  assert.equal(planning.contract.schemaVersion, '1.0.0');
+  assert.equal(planning.contract.schemaVersion, '1.1.0');
   const resolved = JSON.parse(await fs.readFile(path.join(outputDir, 'endpoints/get-items/resolved-contract.json'), 'utf8'));
   assert.equal(resolved.schemaVersion, '1.0.0');
   assert.equal(resolved.stage, 'resolved');

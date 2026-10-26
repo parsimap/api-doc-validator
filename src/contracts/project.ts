@@ -2,7 +2,11 @@ import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { operationId } from '../evidence/identity.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
-import type { DocumentationContract, JsonValue, ResponseField } from '../types.js';
+import type { BodyContent, DocumentationContract, JsonValue, ResponseField, SecurityRequirement } from '../types.js';
+
+function definedOnly<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
+}
 import {
   ENDPOINT_CONTRACT_SCHEMA_VERSION,
   type CompletenessStatus,
@@ -103,9 +107,41 @@ export function projectEndpointContract(
       minimum: projectedValue(`${base}:minimum`, parameter.min),
       maximum: projectedValue(`${base}:maximum`, parameter.max),
       enum: projectedValue(`${base}:enum`, parameter.allowedValues ? structuredClone(parameter.allowedValues) : undefined),
+      format: projectedValue(`${base}:format`, parameter.format),
+      nullable: projectedValue(`${base}:nullable`, parameter.nullable),
       evidenceIds: parameterEvidence(location, parameter.name),
     };
   });
+  const metadataSource = legacy.operationMetadata ?? {};
+  const metadataValues = {
+    operationId: projectedValue(`${operation}#operationId`, metadataSource.operationId),
+    summary: projectedValue(`${operation}#summary`, metadataSource.summary),
+    description: projectedValue(`${operation}#description`, metadataSource.description),
+    tags: projectedValue(`${operation}#tags`, metadataSource.tags ? [...metadataSource.tags] : undefined),
+    deprecated: projectedValue(`${operation}#deprecated`, metadataSource.deprecated),
+  };
+  const bodyContent = (subjectBase: string, content: readonly BodyContent[]) => {
+    materialized.add(`${subjectBase}:media-types`);
+    return content.map((entry) => definedOnly({
+      mediaType: entry.mediaType,
+      schema: projectedValue(`${subjectBase}:${entry.mediaType}:schema`, entry.schema === undefined ? undefined : structuredClone(entry.schema)),
+      example: entry.example === undefined ? undefined : structuredClone(entry.example),
+    }));
+  };
+  const requestBody = legacy.requestBody ? definedOnly({
+    required: projectedValue(`${operation}#request-body:required`, legacy.requestBody.required),
+    description: legacy.requestBody.description,
+    content: bodyContent(`${operation}#request-body`, legacy.requestBody.content),
+    evidenceIds: generalEvidence('operation-request-body'),
+  }) : undefined;
+  const variants = legacy.documentedResponses?.length ? legacy.documentedResponses.map((response) => definedOnly({
+    status: response.status,
+    description: response.description,
+    content: bodyContent(`${operation}#response:${response.status}`, response.content),
+    evidenceIds: evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation-response' && item.subject.path?.[0] === response.status, fallback),
+  })) : undefined;
+  const security = projectedValue(`${operation}#security`, legacy.security as unknown as JsonValue | undefined) as unknown as SecurityRequirement[][] | undefined;
+  const servers = projectedValue(`${operation}#servers`, legacy.servers ? [...legacy.servers] : undefined);
   const applicationStatus = legacy.successCriteria?.applicationStatus;
   const service = projectedValue(`${operation}#service`, legacy.service);
   const fields = (legacy.documentedResponseFields ?? []).map((field) => {
@@ -163,7 +199,14 @@ export function projectEndpointContract(
         mediaTypes: legacy.documentedResponse.mediaTypes ? [...legacy.documentedResponse.mediaTypes] : undefined,
         evidenceIds: generalEvidence('operation-binary-response'),
       } : undefined,
+      variants,
     },
+    metadata: Object.values(metadataValues).some((value) => value !== undefined)
+      ? definedOnly({ ...metadataValues, evidenceIds: generalEvidence('operation-metadata') })
+      : undefined,
+    requestBody,
+    security: security ? { alternatives: security, evidenceIds: generalEvidence('operation-security') } : undefined,
+    servers: servers ? { urls: servers, evidenceIds: generalEvidence('operation-servers') } : undefined,
     applicationStatus: applicationStatus ? {
       path: applicationStatus.path ?? null,
       name: applicationStatus.name,

@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html><body><div id="swagger-ui"></div>
+<script src="./swagger-ui-bundle.js"></script>
+<script>
+  const base = window.location.origin;
+  window.ui = SwaggerUIBundle({ url: base + "/openapi.json", dom_id: "#swagger-ui" });
+</script></body></html>

@@ -109,3 +109,14 @@ test('generates array-item enum probes without wrapper fragments', () => {
   assert.deepEqual(values, ['104', '101', '121', '120']);
   assert.ok(values.every((value) => !/[<>]/.test(value)));
 });
+
+test('blocks the plan instead of failing when no request URL can be built', () => {
+  const contract = {
+    endpoint: { method: 'GET', path: '/items' },
+    parameters: [{ name: 'limit', location: 'query', type: 'integer', example: 1, evidence: { class: 'documented' } }],
+  };
+  const plan = generateVerificationCases(contract, { ...config, docsRoot: null, apiBaseUrl: null });
+  assert.equal(plan.baseline, null);
+  assert.deepEqual(plan.cases, []);
+  assert.match(plan.blockedReason, /no apiBaseUrl is configured/);
+});

@@ -131,6 +131,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
     dryRun: cli.dryRun,
     maxPages: cli.maxPages,
     pages: cli.allSite ? [] : cli.pages,
+    openapiOutput: cli.openapiOutput ? { enabled: true } : undefined,
   };
   config = merge(config as ConfigValue, Object.fromEntries(Object.entries(direct).filter(([, v]) => v !== undefined)) as ConfigValue) as ValidatorConfig;
   config = pruneEmptyAuth(interpolate(config as ConfigValue) as ValidatorConfig);
@@ -208,6 +209,7 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--report': out.reportPath = take(i++); break;
       case '--save-fixtures': out.fixturesDir = take(i++); break;
       case '--dry-run': out.dryRun = true; break;
+      case '--openapi-output': out.openapiOutput = true; break;
       case '--help': out.help = true; break;
       default: throw new Error(`Unknown argument: ${arg}`);
     }
@@ -240,6 +242,7 @@ Options:
   --all                  Force whole-site crawl even if config contains pages
   --source <id>          Use only this configured source; repeatable
   --dry-run             Crawl/extract only; do not call API endpoints
+  --openapi-output      Also write the candidate OpenAPI package under openapi/
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
   --help                Show this help

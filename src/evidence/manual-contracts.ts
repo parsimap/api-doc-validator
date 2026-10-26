@@ -41,6 +41,10 @@ function union<T>(contracts: readonly DocumentationContract[], pick: (contract: 
   return values;
 }
 
+function nonEmpty<T>(values: T[]): T[] | undefined {
+  return values.length ? values : undefined;
+}
+
 function withoutEvidence(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const { evidence: _evidence, ...rest } = value as Record<string, unknown>;
@@ -82,6 +86,12 @@ export function mergeContracts(contracts: readonly DocumentationContract[]): { c
   if (binary.conflict) conflicts.push('documentedResponse');
   const applicationStatus = agreed(ordered, (contract) => contract.successCriteria?.applicationStatus);
   if (applicationStatus.conflict) conflicts.push('successCriteria.applicationStatus');
+  const singleValued = {
+    operationMetadata: agreed(ordered, (contract) => contract.operationMetadata),
+    requestBody: agreed(ordered, (contract) => contract.requestBody),
+    security: agreed(ordered, (contract) => contract.security),
+  };
+  for (const [fact, result] of Object.entries(singleValued)) if (result.conflict) conflicts.push(fact);
   const parameters = union(ordered, (contract) => contract.parameters, parameterKey);
   const fields = union<ResponseField>(ordered, (contract) => contract.documentedResponseFields, (field) => field.path ?? field.name);
   const unresolvedPathCount = fields.filter((field) => !field.synthetic && (!field.path || field.pathConfidence === 'unresolved')).length;
@@ -99,6 +109,12 @@ export function mergeContracts(contracts: readonly DocumentationContract[]): { c
       referencedUrls: union<string>(ordered, (contract) => list<unknown>(contract.referencedUrls).map(String)),
       applicationStatusLiterals: union<string>(ordered, (contract) => list<unknown>(contract.applicationStatusLiterals).map(String)),
       documentedResponse: binary.value,
+      operationMetadata: singleValued.operationMetadata.value,
+      requestBody: singleValued.requestBody.value,
+      // One entry per status; differing schemas for a status surface as claim-group conflicts.
+      documentedResponses: nonEmpty(union(ordered, (contract) => contract.documentedResponses, (response) => response.status)),
+      security: singleValued.security.value,
+      servers: nonEmpty(union<string>(ordered, (contract) => contract.servers)),
       successCriteria: {
         ...(base.successCriteria ?? {}),
         applicationStatus: applicationStatus.value,

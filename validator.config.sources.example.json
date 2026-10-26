@@ -31,7 +31,16 @@
         "ignoreSelectors": [".announcement-banner"],
         "endpointSelector": ".api-operation",
         "attributes": { "method": "data-method", "path": "data-path" }
-      }
+      },
+      "openapiDiscovery": { "allow": ["https://specs.example.test/"] }
+    },
+    {
+      "id": "public-spec",
+      "kind": "openapi/document",
+      "location": "https://specs.example.test/release-a/openapi.yaml",
+      "label": "Published OpenAPI description, release A",
+      "revision": "release-a",
+      "openapi": { "pathPrefix": "servers", "references": { "external": "same-location", "maxDocuments": 20 } }
     },
     {
       "id": "supporting-collection",

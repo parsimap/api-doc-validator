@@ -21,6 +21,8 @@ async function fixtureServer(): Promise<{ origin: string; requests: string[]; cl
   const pages: Record<string, string> = {
     ...JSON.parse(await fs.readFile(path.resolve('test', 'fixtures', 'inspect', 'problem-pages.json'), 'utf8')),
     '/docs/widgets': await fs.readFile(path.resolve('test', 'fixtures', 'profiles', 'docusaurus', 'list-widgets.html'), 'utf8'),
+    '/docs/reference': await fs.readFile(path.resolve('test', 'fixtures', 'discovery', 'swagger-inline.html'), 'utf8'),
+    '/specs/openapi.yaml': await fs.readFile(path.resolve('test', 'fixtures', 'openapi', 'catalog-3.0.yaml'), 'utf8'),
   };
   const requests: string[] = [];
   const server = http.createServer((request, response) => {
@@ -150,4 +152,25 @@ test('fixture sanitization strips executable content before redaction', () => {
 
 test('inspect-only flags are rejected for validation runs', async () => {
   await assert.rejects(execFileAsync(process.execPath, [cliPath, '--report', 'x.json']), /only available with the inspect command/);
+});
+
+test('inspect explains a Swagger UI page through its discovered specification without calling the API', async (t) => {
+  const server = await fixtureServer();
+  t.after(() => server.close());
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-inspect-openapi-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const config = await writeConfig(dir, server.origin, [{ id: 'docs', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['reference'] }]);
+  const reportPath = path.join(dir, 'inspection.json');
+  const { stdout } = await execFileAsync(process.execPath, [cliPath, 'inspect', '--config', config, '--report', reportPath], { timeout: 60_000 });
+  const report = JSON.parse(await fs.readFile(reportPath, 'utf8'));
+  assert.deepEqual(validateArtifact(INSPECTION_REPORT_SCHEMA_PATH, report), []);
+  const [page, specification] = report.inputs;
+  assert.equal(page.locator, `${server.origin}/docs/reference`);
+  assert.ok(page.diagnostics.some((diagnostic: { code: string }) => diagnostic.code === 'OPENAPI_SPECIFICATION_DISCOVERED'));
+  assert.equal(specification.kind, 'openapi/document');
+  assert.equal(specification.locator, `${server.origin}/specs/openapi.yaml`);
+  assert.equal(specification.operations.length, 4);
+  assert.ok(specification.operations.every((operation: { endpointIdentity: string }) => operation.endpointIdentity === 'specification'));
+  assert.deepEqual(server.requests.sort(), ['/docs/reference', '/specs/openapi.yaml']);
+  assert.match(stdout, /openapi\/document/);
 });

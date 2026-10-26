@@ -168,6 +168,18 @@ export async function validateOutputPackageReferences(outputDir: string): Promis
       }
     }
 
+    const catalogReference = strings(artifacts.responseCatalog)[0];
+    const catalogPath = catalogReference ? await check('inventory.json', catalogReference) : undefined;
+    if (catalogPath) {
+      const catalog = await readJson(catalogPath, catalogReference, issues);
+      if (catalog?.operationId !== operation.operationId) issues.push({ artifact: catalogReference, reference: String(catalog?.operationId), message: 'Response catalog operation identity does not match inventory' });
+      for (const variant of Array.isArray(catalog?.observed) ? catalog.observed : []) {
+        for (const execution of Array.isArray(record(variant).executions) ? record(variant).executions as unknown[] : []) {
+          for (const reference of strings(record(execution).artifact)) await check(catalogReference, reference, path.dirname(catalogPath));
+        }
+      }
+    }
+
     const openapiReference = strings(artifacts.openapiInput)[0];
     const openapiPath = openapiReference ? await check('inventory.json', openapiReference) : undefined;
     if (openapiPath) {

@@ -19,6 +19,9 @@ import {
   EXTRACTION_COVERAGE_SCHEMA_VERSION,
   SOURCE_MAP_SCHEMA_PATH,
   SOURCE_MAP_SCHEMA_VERSION,
+  RESPONSE_CATALOG_SCHEMA_VERSION,
+  OPENAPI_PROVENANCE_SCHEMA_VERSION,
+  OPENAPI_UNRESOLVED_SCHEMA_VERSION,
   MANIFEST_SCHEMA_PATH,
   INVENTORY_SCHEMA_PATH,
   FINDINGS_CATALOG_SCHEMA_PATH,
@@ -70,6 +73,7 @@ export interface InventoryEntry {
     review: string;
     probePlan?: string;
     sourceMap?: string;
+    responseCatalog?: string;
   };
 }
 
@@ -89,6 +93,8 @@ export interface RunArtifactInput {
   coreArtifacts: CoreArtifactReferences;
   run: { id: string; startedAt: string; completedAt: string };
   extractionCoverage?: ExtractionCoverageArtifact;
+  /** Output-relative paths of the optional candidate OpenAPI package. */
+  openapiCandidate?: { specification: string; provenance: string; unresolved: string };
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
@@ -151,6 +157,7 @@ export function buildInventory(
           report: `endpoints/${entry.slug}/report.json`,
           review: `endpoints/${entry.slug}/review.md`,
           probePlan: entry.probePlan,
+          responseCatalog: entry.responseCatalog,
         },
       };
     }),
@@ -260,6 +267,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       probePlan: PROBE_PLAN_SCHEMA_VERSION,
       extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_VERSION,
       sourceMap: SOURCE_MAP_SCHEMA_VERSION,
+      responseCatalog: RESPONSE_CATALOG_SCHEMA_VERSION,
+      openapiProvenance: OPENAPI_PROVENANCE_SCHEMA_VERSION,
+      openapiUnresolved: OPENAPI_UNRESOLVED_SCHEMA_VERSION,
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
@@ -291,6 +301,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       releaseReadiness: 'release-readiness.json',
       runReview: 'run-review.md',
       extractionCoverage: input.extractionCoverage ? 'extraction-coverage.json' : undefined,
+      openapiCandidateSpecification: input.openapiCandidate?.specification,
+      openapiCandidateProvenance: input.openapiCandidate?.provenance,
+      openapiCandidateUnresolved: input.openapiCandidate?.unresolved,
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },

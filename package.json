@@ -15,8 +15,13 @@
     "test": "npm run build && node scripts/run-tests.mjs"
   },
   "dependencies": {
+    "@apidevtools/json-schema-ref-parser": "^16.0.5",
+    "@seriousme/openapi-schema-validator": "^2.11.0",
+    "acorn": "^8.19.0",
+    "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
-    "cheerio": "^1.0.0"
+    "cheerio": "^1.0.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
