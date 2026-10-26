@@ -112,3 +112,56 @@ test('a redirected documentation root is not fetched twice against the maxPages 
   assert.deepEqual(acquisition.crawl.pages.map((page) => new URL(page.url).pathname), ['/docs/', '/docs/one']);
   assert.equal(acquisition.crawl.truncated, false);
 });
+
+test('an alias queued before its redirect target does not leave a false truncation', async (t) => {
+  const requests: string[] = [];
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://fixture.invalid').pathname;
+    requests.push(pathname);
+    if (pathname === '/docs/alias') {
+      response.writeHead(301, { location: '/docs/target' });
+      response.end();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(pathname === '/docs/'
+      ? '<html><body><a href="alias">Alias</a><a href="target">Target</a></body></html>'
+      : '<html><body><h1>Target</h1></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
+
+  const [acquisition] = await acquireDocumentation(config);
+
+  assert.deepEqual(requests, ['/docs/', '/docs/alias', '/docs/target']);
+  assert.deepEqual(acquisition.crawl.pages.map((page) => new URL(page.url).pathname), ['/docs/', '/docs/target']);
+  assert.equal(acquisition.crawl.truncated, false);
+  assert.equal(acquisition.crawl.stats.remaining, 0);
+});
+
+test('a byte cap inside a multi-byte character drops the partial character', async (t) => {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    // `€` is three UTF-8 bytes; a 5-byte cap ends two bytes into it.
+    response.end(request.url === '/api/split' ? 'abc€def' : 'abc€');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true });
+  const executor = (maxResponseBytes: number) => createHttpExecutor({
+    ...base,
+    request: { ...base.request, retries: 0, minIntervalMsPerHost: 0, maxResponseBytes },
+  });
+
+  const split = await executor(5).execute({ method: 'GET', url: `${origin}/api/split`, headers: {} });
+  assert.equal(split.response.bodyText, 'abc');
+  assert.equal(split.response.bodyBytes, 5);
+  assert.equal(split.response.bodyTruncated, true);
+
+  const whole = await executor(6).execute({ method: 'GET', url: `${origin}/api/whole`, headers: {} });
+  assert.equal(whole.response.bodyText, 'abc€');
+  assert.equal(whole.response.bodyTruncated, false);
+});
