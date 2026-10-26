@@ -101,3 +101,16 @@ test('large payloads become schemas and compact samples, not copied bodies', () 
   assert.deepEqual(catalog.observed[0].schema.fields.map((field) => field.path), ['$', 'items', 'items[]', 'items[].id', 'items[].nested', 'items[].nested.a', 'items[].nested.a.b', 'items[].nested.a.b.c', 'items[].nested.a.b.c.d', 'items[].text']);
   assert.deepEqual(compactSample(Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`k${index}`, index])))?.['…' as never], '5 more');
 });
+
+test('records an unknown acceptance variant without treating it as success or rejection', () => {
+  const catalog = buildResponseCatalog('operation:get:/v1/items', specificationContract, [
+    execution('unrecognized-status', 200, 'unknown', { status: 'MAYBE', items: [] }, 'MAYBE'),
+  ]);
+  assert.deepEqual(validateArtifact(RESPONSE_CATALOG_SCHEMA_PATH, catalog), []);
+  assert.equal(catalog.observed.length, 1);
+  assert.deepEqual(
+    [catalog.observed[0].httpStatus, catalog.observed[0].acceptance, catalog.observed[0].applicationStatus, catalog.observed[0].matchesDocumented],
+    [200, 'unknown', ['MAYBE'], 'documented:200'],
+  );
+  assert.deepEqual(catalog.observed[0].executions, [{ executionId: 'unrecognized-status', artifact: 'evidence/unrecognized-status.json' }]);
+});

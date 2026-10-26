@@ -8,6 +8,8 @@ import { definedOnly, dereference, diagnose, isObject, nullableBranch, resolveSc
 
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
 const PARAMETER_LOCATIONS = new Set(['path', 'query', 'header', 'cookie']);
+// Schema constraints that parameter facts cannot express yet; their omission is reported, never silent.
+const UNIMPORTED_PARAMETER_CONSTRAINTS = ['minLength', 'maxLength', 'pattern', 'multipleOf', 'exclusiveMinimum', 'exclusiveMaximum'] as const;
 // Operation keywords this mapper reads; anything else that changes behavior is diagnosed.
 const IGNORED_OPERATION_FEATURES = ['callbacks', 'links'] as const;
 
@@ -201,13 +203,21 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
           continue;
         }
         let schemaNode: unknown = value.schema;
+        let schemaPointer = `${pointer}/schema`;
         if (schemaNode === undefined && isObject(value.content)) {
           const [mediaType, media] = Object.entries(value.content)[0] ?? [];
           if (isObject(media)) schemaNode = media.schema;
+          schemaPointer = `${pointer}/content/${String(mediaType).replaceAll('~', '~0').replaceAll('/', '~1')}/schema`;
           diagnose(ctx, 'OPENAPI_PARAMETER_CONTENT', 'info', `Parameter ${name} is serialized as ${mediaType}; only its schema is recorded.`, pointer);
         }
-        const resolvedSchema = resolveSchema(schemaNode, uri, ctx, `${pointer}/schema`);
+        const resolvedSchema = resolveSchema(schemaNode, uri, ctx, schemaPointer);
         const schema = isObject(resolvedSchema) ? (nullableBranch(resolvedSchema as JsonObject) ?? resolvedSchema as JsonObject) : {};
+        const omittedConstraints = UNIMPORTED_PARAMETER_CONSTRAINTS.filter((keyword) => schema[keyword] !== undefined);
+        if (omittedConstraints.length) {
+          diagnose(ctx, 'OPENAPI_PARAMETER_CONSTRAINT_NOT_IMPORTED', 'info',
+            `Parameter ${name} declares ${omittedConstraints.join(', ')}; these constraints are kept in the source but not imported as parameter facts.`,
+            schemaPointer);
+        }
         const { type, nullable } = schemaType(schema);
         const items = isObject(schema.items) ? schema.items as JsonObject : undefined;
         if (refs.length) parameterRefs.set(parameters.length, refs);

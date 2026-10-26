@@ -35,7 +35,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 | Parameter `schema` | Supported | Type, format, enum (or `const`), default, minimum, maximum, array item type, nullability |
 | Parameter `content` | Partial | Schema of the first media type; `OPENAPI_PARAMETER_CONTENT` |
 | `example`, `examples` | Supported | First example value (parameter, media type, or schema) |
-| `minLength`, `maxLength`, `pattern`, `multipleOf`, `exclusiveMinimum/Maximum` | Partial | Kept in request-body and response schemas; not imported for parameters |
+| `minLength`, `maxLength`, `pattern`, `multipleOf`, `exclusiveMinimum/Maximum` | Partial | Kept in request-body and response schemas; not imported for parameters, reported as `OPENAPI_PARAMETER_CONSTRAINT_NOT_IMPORTED` |
 | `requestBody` | Supported | Required flag, description, and resolved schema and example per media type (JSON, form, multipart, text) |
 | `responses` with status codes, ranges (`4XX`), and `default` | Supported | Documented response variants with resolved schema and example per media type |
 | Success response fields | Supported | Lowest documented `2xx` JSON schema flattened into canonical field paths (`items[].id`) |
