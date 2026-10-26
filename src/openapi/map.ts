@@ -1,6 +1,6 @@
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import { operationId } from '../evidence/identity.js';
-import { normalizeDocumentedContractValues } from '../semantic.js';
+import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import type { BodyContent, DocumentationContract, DocumentedResponse, JsonValue, ParameterContract, ResponseField, SecurityRequirement } from '../types.js';
 import type { OpenApiVersion } from './document.js';
 import { encodePointer, ReferenceResolver, type DocumentSet } from './references.js';

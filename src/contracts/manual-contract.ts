@@ -1,5 +1,5 @@
 import type { DocumentationContract, JsonValue, ParameterContract, ResponseField } from '../types.js';
-import { normalizeDocumentedContractValues } from '../semantic.js';
+import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import { arrayContainerPath, canonicalPath } from '../path-model.js';
 
 export const MANUAL_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;

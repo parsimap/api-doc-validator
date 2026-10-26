@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveSemanticAssertions, normalizeDocumentedContractValues, parseParameterTokenSection, parseResponseFieldTokenSection } from '../src/semantic.js';
+import { deriveSemanticAssertions, parseParameterTokenSection, parseResponseFieldTokenSection } from '../src/html-sections.js';
 import type { SemanticToken } from '../src/types.js';
 
 const c = (text: string, listDepth?: number): SemanticToken => ({ kind: 'code', text, ...(listDepth === undefined ? {} : { listDepth }) });
@@ -117,17 +117,6 @@ test('uses list hierarchy to root a top-level status field instead of inheriting
   assert.equal(status.pathConfidence, 'structural-root');
 });
 
-test('normalizes values introduced by final contract overrides', () => {
-  const contract = normalizeDocumentedContractValues({
-    parameters: [{ name: 'limit', type: 'integer', default: '0', min: '0', max: '3', allowedValues: ['0', '1', '2', '3'] }],
-    documentedResponseFields: [{ name: 'value', type: 'number', example: '42' }],
-  });
-  assert.deepEqual(contract.parameters[0], {
-    name: 'limit', type: 'integer', default: 0, min: 0, max: 3, example: undefined, allowedValues: [0, 1, 2, 3],
-  });
-  assert.equal(contract.documentedResponseFields[0].example, 42);
-});
-
 test('parses quoted numeric unions as strings, including array item unions', () => {
   const scalar = parseParameterTokenSection([
     c('type'), c('"100" | "104" | "101" | "121" | "120"'),
@@ -211,24 +200,4 @@ test('parses balanced nested arrays and derives conditional response presence', 
   assert.ok(assertions.some((assertion) => assertion.when.parameter === 'latencies'
     && assertion.when.equals === true
     && assertion.assert.path === 'latencies'));
-});
-
-test('normalizes Persian and Arabic-Indic digits in documented numeric values only', () => {
-  const contract = normalizeDocumentedContractValues({
-    documentationUrl: 'https://docs.example.test/items',
-    endpoint: { method: 'GET', path: '/items' },
-    parameters: [
-      { name: 'limit', location: 'query', type: 'integer', example: '۲۵', default: '٠', min: '۱', max: '١٠٠', allowedValues: ['۱', '1', '٢'] },
-      { name: 'ratio', location: 'query', type: 'number', example: '۰.۵' },
-      { name: 'code', location: 'query', type: 'string', example: '۱۲۳' },
-    ],
-    documentedResponseFields: [{ name: 'total', path: 'total', type: 'integer', example: '۴۲' }],
-  });
-
-  assert.deepEqual(contract.parameters.map((p) => [p.example, p.default ?? null, p.min ?? null, p.max ?? null, p.allowedValues ?? null]), [
-    [25, 0, 1, 100, [1, 2]],
-    [0.5, null, null, null, null],
-    ['۱۲۳', null, null, null, null],
-  ]);
-  assert.equal(contract.documentedResponseFields[0].example, 42);
 });

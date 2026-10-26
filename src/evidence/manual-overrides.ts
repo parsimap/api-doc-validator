@@ -9,7 +9,7 @@ import {
   type SourceDescriptor,
 } from './model.js';
 import type { ConfigValue, DocumentationContract, JsonValue } from '../types.js';
-import { normalizeDocumentedContractValues } from '../semantic.js';
+import { normalizeDocumentedContractValues } from '../value-normalization.js';
 
 type MergeRecord = Record<string, ConfigValue>;
 const SUPPORTED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
