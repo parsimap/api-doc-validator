@@ -291,6 +291,7 @@ async function main(): Promise<void> {
     },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
     duplicateEndpointPages: merged.duplicates,
+    mergedFactConflicts: merged.conflicts,
     nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator) && !manualContracts.rescuedLocators.has(result.source.locator)).length,
   }, collectSecrets(config));
 

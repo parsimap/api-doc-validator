@@ -233,3 +233,44 @@ test('duplicate operation candidates merge into one canonical candidate without 
   assert.deepEqual(merged.candidates[0].contract.parameters.map((parameter) => parameter.name), ['limit', 'page']);
   assert.deepEqual(merged.duplicates, [{ key: operation, kept: 'https://docs.example.test/v1/items', duplicate: 'https://docs.example.test/v2/items' }]);
 });
+
+test('merging two snapshots is independent of their order and never lets order pick conflicting facts', () => {
+  const snapshot = (url: string, example: string, response: number, mediaType: string, successValue: string, responses: string) => ({
+    id: operation,
+    contract: {
+      documentationUrl: url,
+      endpoint: { method: 'GET', path: '/items' },
+      parameters: [{ name: 'limit', location: 'query' }],
+      sampleRequests: [{ method: 'GET', url: example }],
+      sampleResponses: [{ value: { total: response } }],
+      documentedResponse: { kind: 'binary', mediaTypes: [mediaType] },
+      successCriteria: { http: '2xx-3xx', applicationStatus: { name: 'status', successValues: [successValue] } },
+      semanticAssertions: [{ id: `assertion-${response}` }],
+      behavioralStatements: [{ text: `Returns ${response} rows by default.` }],
+      sourceCompleteness: { parameters: { status: 'complete' }, responses: { status: responses } },
+    },
+    sourceEvidenceIds: [`e:${response}`],
+    confidence: 'high' as const,
+  });
+  const releaseA = snapshot('https://docs.example.test/v1/items', 'https://api.example.test/items?limit=1', 1, 'image/png', 'OK', 'complete');
+  const releaseB = snapshot('https://docs.example.test/v2/items', 'https://api.example.test/items?limit=2', 2, 'image/webp', 'SUCCESS', 'partial');
+
+  const forward = mergeDuplicateCandidates([releaseA, releaseB]);
+  const reverse = mergeDuplicateCandidates([releaseB, releaseA]);
+  assert.deepEqual(forward, reverse);
+
+  const [merged] = forward.candidates;
+  // Every documented example is kept, so each is executed; none is chosen by arrival order.
+  assert.deepEqual(merged.contract.sampleRequests.map((request) => request.url), ['https://api.example.test/items?limit=1', 'https://api.example.test/items?limit=2']);
+  assert.deepEqual(merged.contract.sampleResponses.map((response) => response.value), [{ total: 1 }, { total: 2 }]);
+  assert.equal(merged.contract.semanticAssertions.length, 2);
+  assert.equal((merged.contract.behavioralStatements as unknown[]).length, 2);
+  // Disagreeing single-valued facts are left unset and reported instead of taken from either release.
+  assert.equal(merged.contract.documentedResponse, undefined);
+  assert.equal(merged.contract.successCriteria?.applicationStatus, undefined);
+  assert.deepEqual(forward.conflicts.map((conflict) => conflict.fact), ['documentedResponse', 'successCriteria.applicationStatus']);
+  assert.deepEqual(forward.conflicts[0].documentationUrls, ['https://docs.example.test/v1/items', 'https://docs.example.test/v2/items']);
+  const completeness = merged.contract.sourceCompleteness as Record<string, { status: string }>;
+  assert.equal(completeness.parameters.status, 'complete');
+  assert.equal(completeness.responses.status, 'partial');
+});
