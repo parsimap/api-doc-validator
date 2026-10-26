@@ -160,10 +160,11 @@ If an endpoint cannot be discovered, or no supporting parameter/request/response
 
 Primary modules:
 
-- `src/semantic.js`
+- `src/value-normalization.js`
+- `src/html-sections.js`
 - `src/path-model.js`
 
-This layer converts loosely documented values into consistent machine-readable representations.
+This layer converts loosely documented values into consistent machine-readable representations. `src/value-normalization.js` holds the source-neutral value helpers (digits, type expressions, examples, defaults, enums, and bounds) shared by HTML extraction, OpenAPI mapping, manual contracts, overrides, and output. `src/html-sections.js` parses HTML semantic-token sections into parameters, response fields, and assertions, and only the HTML extractor imports it.
 
 It normalizes:
 

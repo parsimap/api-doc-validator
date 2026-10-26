@@ -1,5 +1,5 @@
 import { isHttpSuccess, sha256, slugify, unique } from './util.js';
-import { normalizeDocumentedValue } from './semantic.js';
+import { normalizeDocumentedValue } from './value-normalization.js';
 import { responseSnapshot } from './response-diff.js';
 import { executionEvidenceArtifact } from './output/evidence-index.js';
 import { ENDPOINT_REPORT_SCHEMA_VERSION, EXECUTION_EVIDENCE_SCHEMA_VERSION } from './output/artifact-schemas.js';

@@ -30,7 +30,7 @@ import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
-import { normalizeDocumentedContractValues } from './semantic.js';
+import { normalizeDocumentedContractValues } from './value-normalization.js';
 import { EvidenceLedger } from './evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
 import { associateManualContracts, mergeDuplicateCandidates } from './evidence/manual-contracts.js';
