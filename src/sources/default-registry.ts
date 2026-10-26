@@ -8,13 +8,28 @@ import { manualContractProvider } from './providers/manual-contract.js';
 import { openApiDocumentProvider } from './providers/openapi-document.js';
 import { DeterministicHandlerRegistry } from './registry.js';
 import type { Endpoint, PostmanCollectionEvidence } from '../types.js';
+import { EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from '../plugins/registry.js';
+import { guardedDocumentationAdapter, guardedEvidenceProvider } from '../plugins/guard.js';
+import type { PluginDiagnostics } from '../plugins/diagnostics.js';
+import type { PluginIdentity } from '../plugins/load.js';
+
+/** No registered provider could take the input; carries the selection diagnostic. */
+export class ProviderSelectionError extends Error {
+  constructor(readonly diagnostic: ExtractionResult['diagnostics'][number]) {
+    super(diagnostic.message);
+    this.name = 'ProviderSelectionError';
+  }
+}
 
 export class EvidenceProviderRegistry {
-  constructor(private readonly providers: DeterministicHandlerRegistry<SourceInput, EvidenceProvider>) {}
+  constructor(
+    private readonly providers: DeterministicHandlerRegistry<SourceInput, EvidenceProvider>,
+    private readonly extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY,
+  ) {}
 
   async extract(input: SourceInput, capturedAt = new Date().toISOString()): Promise<ExtractionResult> {
     const selection = this.providers.select(input, input.selectedProvider, 'evidence provider');
-    if (!selection.handler) throw new Error(selection.diagnostic.message);
+    if (!selection.handler) throw new ProviderSelectionError(selection.diagnostic);
     const result = await selection.handler.extract(input, { capturedAt });
     return { ...result, diagnostics: [selection.diagnostic, ...result.diagnostics] };
   }
@@ -23,17 +38,28 @@ export class EvidenceProviderRegistry {
     const provider = this.providers.find(name);
     return provider ? { name: provider.name, version: provider.version } : undefined;
   }
+
+  /** The plugin that contributed a provider; undefined for built-in providers. */
+  providerPlugin(name: string): PluginIdentity | undefined {
+    return this.extensions.providerPlugin(name);
+  }
 }
 
-export function createDefaultProviderRegistry(): EvidenceProviderRegistry {
-  const adapters = new DeterministicHandlerRegistry<DocumentationPage, DocumentationAdapter>()
-    .register(semanticHtmlAdapter, 'fallback');
+/**
+ * Built-in providers plus plugin contributions. Plugin adapters and providers register at the
+ * `registered` tier behind guards that validate their output and record their failures.
+ */
+export function createDefaultProviderRegistry(extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY, pluginDiagnostics?: PluginDiagnostics): EvidenceProviderRegistry {
+  const adapters = new DeterministicHandlerRegistry<DocumentationPage, DocumentationAdapter>();
+  for (const entry of extensions.documentationAdapters) adapters.register(guardedDocumentationAdapter(entry, pluginDiagnostics), 'registered');
+  adapters.register(semanticHtmlAdapter, 'fallback');
   const providers = new DeterministicHandlerRegistry<SourceInput, EvidenceProvider>()
-    .register(createHtmlDocumentationProvider(adapters), 'built-in-format')
+    .register(createHtmlDocumentationProvider(adapters, pluginDiagnostics), 'built-in-format')
     .register(postmanCollectionProvider, 'built-in-format')
     .register(manualContractProvider, 'built-in-format')
     .register(openApiDocumentProvider, 'built-in-format');
-  return new EvidenceProviderRegistry(providers);
+  for (const entry of extensions.evidenceProviders) providers.register(guardedEvidenceProvider(entry, pluginDiagnostics), 'registered');
+  return new EvidenceProviderRegistry(providers, extensions);
 }
 
 export function htmlDocumentationSource(page: DocumentationPage): SourceInput {

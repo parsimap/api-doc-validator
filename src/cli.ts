@@ -17,7 +17,9 @@ import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
-import { isOpenApiSource } from './configuration/sources.js';
+import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
+import { PluginDiagnostics } from './plugins/diagnostics.js';
+import { extractPluginSource } from './plugins/sources.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -169,7 +171,8 @@ async function main(): Promise<void> {
   const documentationRootByPage = new Map(acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => [page.url, source.location] as const)));
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
-  const providerRegistry = createDefaultProviderRegistry();
+  const pluginDiagnostics = new PluginDiagnostics();
+  const providerRegistry = createDefaultProviderRegistry(config.extensions, pluginDiagnostics);
   const extractionCapturedAt = nowIso();
   const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
   const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
@@ -207,9 +210,25 @@ async function main(): Promise<void> {
     evidenceLedger.addProviderResult(entry.result);
     providerResults.push(entry);
   }
+  // Plugin source kinds are read by the core and mapped by their plugin provider; a failing
+  // provider leaves its source unavailable without stopping the run.
+  const pluginSourceResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = [];
+  for (const source of config.sources.filter(isPluginSource)) {
+    const { result, failure } = await extractPluginSource(source, providerRegistry, fetchText, extractionCapturedAt, pluginDiagnostics);
+    console.log(failure
+      ? `[plugin] source=${source.id} provider=${source.provider} failed; continuing without it`
+      : `[plugin] source=${source.id} provider=${source.provider} loaded ${result.operationCandidates.length} operations`);
+    evidenceLedger.addProviderResult(result);
+    pluginSourceResults.push({ configuredSourceId: source.id, result });
+    providerResults.push({ configuredSourceId: source.id, result });
+  }
   const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
   // Specification operations are ordinary candidates; same-operation candidates merge below without precedence.
-  const extractedCandidates = [...manualContracts.candidates, ...openApiResults.flatMap(({ result }) => result.operationCandidates)];
+  const extractedCandidates = [
+    ...manualContracts.candidates,
+    ...openApiResults.flatMap(({ result }) => result.operationCandidates),
+    ...pluginSourceResults.flatMap(({ result }) => result.operationCandidates),
+  ];
   const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
   const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
     const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
@@ -297,6 +316,16 @@ async function main(): Promise<void> {
       sourceId: result.source.id,
       locator: result.source.locator,
       lineage: result.source.lineage ?? [],
+      completeness: result.completeness,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: result.diagnostics,
+    })),
+    pluginSources: pluginSourceResults.map(({ configuredSourceId, result }) => ({
+      configuredSourceId,
+      sourceId: result.source.id,
+      locator: result.source.locator,
+      provider: result.source.provider,
+      plugin: result.source.plugin,
       completeness: result.completeness,
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,

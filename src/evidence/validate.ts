@@ -28,6 +28,11 @@ export function validateSourceDescriptor(source: SourceDescriptor): ValidationIs
   if (!isIsoDate(source.capturedAt)) issues.push({ path: 'capturedAt', message: 'Capture time must be an ISO-compatible date' });
   if (!source.provider?.name.trim()) issues.push({ path: 'provider.name', message: 'Provider name is required' });
   if (!source.provider?.version.trim()) issues.push({ path: 'provider.version', message: 'Provider version is required' });
+  if (source.plugin !== undefined) {
+    for (const key of ['name', 'version', 'apiVersion'] as const) {
+      if (typeof source.plugin?.[key] !== 'string' || !source.plugin[key].trim()) issues.push({ path: `plugin.${key}`, message: 'Plugin identity requires name, version, and apiVersion' });
+    }
+  }
   for (const [index, lineage] of (source.lineage ?? []).entries()) {
     if (!lineage.sourceId.trim()) issues.push({ path: `lineage.${index}.sourceId`, message: 'Lineage source ID is required' });
     if (!lineage.relation.trim()) issues.push({ path: `lineage.${index}.relation`, message: 'Lineage relation is required' });

@@ -58,7 +58,7 @@ test('wraps the legacy semantic extractor in a versioned provider result', async
   const first = await registry.extract(htmlDocumentationSource(page), '2026-10-24T10:00:00.000Z');
   const second = await registry.extract(htmlDocumentationSource(page), '2026-10-24T11:00:00.000Z');
 
-  assert.equal(first.source.schemaVersion, '1.1.0');
+  assert.equal(first.source.schemaVersion, '1.2.0');
   assert.equal(first.source.kind, 'documentation/html');
   assert.equal(first.operationCandidates.length, 1);
   assert.equal(first.operationCandidates[0].contract.endpoint?.path, '/items');

@@ -104,6 +104,12 @@ export const sourceDescriptorSchema: JsonSchema = {
         additionalProperties: false,
       },
     },
+    plugin: {
+      type: 'object',
+      required: ['name', 'version', 'apiVersion'],
+      properties: { name: nonEmptyString, version: nonEmptyString, apiVersion: nonEmptyString },
+      additionalProperties: false,
+    },
   },
   additionalProperties: false,
 };

@@ -39,6 +39,7 @@ export function configuredSourceDescriptor(
   provider: { name: string; version: string },
   capturedAt: string,
   memberRevisions: readonly string[],
+  plugin?: SourceDescriptor['plugin'],
 ): SourceDescriptor {
   return definedOnly({
     schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
@@ -55,6 +56,7 @@ export function configuredSourceDescriptor(
     provider,
     scope: source.environment ? { environment: source.environment } : undefined,
     lineage: source.lineage?.length ? source.lineage.map((entry) => ({ ...entry })) : undefined,
+    plugin: plugin ? { name: plugin.name, version: plugin.version, apiVersion: plugin.apiVersion } : undefined,
   });
 }
 

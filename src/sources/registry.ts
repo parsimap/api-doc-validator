@@ -37,8 +37,9 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
     return this.registrations.find((entry) => entry.handler.name === name)?.handler;
   }
 
-  select(input: Input, explicitName?: string, kind = 'handler'): SelectedHandler<Handler> {
-    if (explicitName) {
+  /** Selects a handler; `exclude` drops handlers that already failed for this input. */
+  select(input: Input, explicitName?: string, kind = 'handler', exclude: ReadonlySet<string> = new Set()): SelectedHandler<Handler> {
+    if (explicitName && !exclude.has(explicitName)) {
       const explicit = this.registrations.find((entry) => entry.handler.name === explicitName);
       if (!explicit) return { diagnostic: this.diagnostic('HANDLER_NOT_FOUND', 'error', `Explicit ${kind} not found: ${explicitName}`) };
       if (!confidence(explicit.handler.canHandle(input))) {
@@ -47,7 +48,7 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
       return { handler: explicit.handler, diagnostic: this.diagnostic('HANDLER_SELECTED', 'info', `Selected explicit ${kind} ${explicitName}`, { reason: 'explicit user selection', handler: explicitName, handlerKind: kind }) };
     }
 
-    const candidates = this.registrations.flatMap((entry) => {
+    const candidates = this.registrations.filter((entry) => !exclude.has(entry.handler.name)).flatMap((entry) => {
       const match = confidence(entry.handler.canHandle(input));
       return match ? [{ ...entry, confidence: match, rank: TIER_SCORE[entry.tier] + match.score }] : [];
     }).sort((a, b) => b.rank - a.rank || a.order - b.order);

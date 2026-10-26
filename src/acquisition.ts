@@ -75,6 +75,6 @@ export function registerConfiguredSources(
       .filter((descriptor) => descriptor.lineage?.some((entry) => entry.relation === MEMBER_OF_RELATION && entry.sourceId === source.id))
       .map((descriptor) => descriptor.revision.value);
     const provider = registry.provider(source.provider) ?? { name: source.provider, version: 'unknown' };
-    ledger.addSource(configuredSourceDescriptor(source, provider, capturedAt, memberRevisions));
+    ledger.addSource(configuredSourceDescriptor(source, provider, capturedAt, memberRevisions, registry.providerPlugin(source.provider)));
   }
 }

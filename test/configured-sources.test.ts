@@ -219,7 +219,7 @@ test('dangling source lineage fails core artifact reference integrity', () => {
   const issues = validateCoreArtifactReferences({
     ledger: {
       schemaVersion: '1.0.0',
-      sources: [{ schemaVersion: '1.1.0', id: 'docs-b', kind: 'documentation/html', locator: 'https://docs.example.test/', revision: { kind: 'label', value: 'b' }, capturedAt: '2026-01-01T00:00:00.000Z', provider: { name: 'html-documentation', version: '1.0.0' }, lineage: [{ relation: 'supersedes', sourceId: 'docs-a' }] }],
+      sources: [{ schemaVersion: '1.2.0', id: 'docs-b', kind: 'documentation/html', locator: 'https://docs.example.test/', revision: { kind: 'label', value: 'b' }, capturedAt: '2026-01-01T00:00:00.000Z', provider: { name: 'html-documentation', version: '1.0.0' }, lineage: [{ relation: 'supersedes', sourceId: 'docs-a' }] }],
       evidence: [],
     },
     claimGroups: [],
