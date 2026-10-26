@@ -175,6 +175,8 @@ export interface ValidatorConfig {
   profiles?: Record<string, ProfileDefinition>;
   reconciliation?: ReconciliationConfiguration;
   readiness?: ReadinessConfiguration;
+  /** Optional candidate OpenAPI package projected from resolved contracts. */
+  openapiOutput?: { enabled?: boolean; title?: string; version?: string };
   [key: string]: unknown;
 }
 
@@ -221,6 +223,7 @@ export interface CliArgs {
   command?: 'validate' | 'inspect';
   reportPath?: string;
   fixturesDir?: string;
+  openapiOutput?: boolean;
 }
 
 export interface RequestInput {

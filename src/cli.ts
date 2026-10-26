@@ -23,7 +23,8 @@ import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
 import { endpointArtifactSlug } from './output/paths.js';
-import { buildResponseCatalog, writeResponseCatalog } from './output/response-catalog.js';
+import { buildResponseCatalog, writeResponseCatalog, type ResponseCatalogArtifact } from './output/response-catalog.js';
+import { buildOpenApiCandidate, writeOpenApiCandidate } from './output/openapi-candidate.js';
 import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
 import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
@@ -332,6 +333,7 @@ async function main(): Promise<void> {
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
+  const responseCatalogs = new Map<string, ResponseCatalogArtifact>();
 
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
@@ -376,7 +378,9 @@ async function main(): Promise<void> {
       },
     });
     entry.probePlan = probePlanReference;
-    entry.responseCatalog = await writeResponseCatalog(config, entry.slug, buildResponseCatalog(probePlanArtifact.operationId, planningContracts[i].contract, executions));
+    const responseCatalog = buildResponseCatalog(probePlanArtifact.operationId, planningContracts[i].contract, executions);
+    responseCatalogs.set(responseCatalog.operationId, responseCatalog);
+    entry.responseCatalog = await writeResponseCatalog(config, entry.slug, responseCatalog);
     coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
     entries.push(entry);
     operationRunEvidence.push({
@@ -401,6 +405,15 @@ async function main(): Promise<void> {
   const resolvedPolicy = configuredPolicyResolver(config.reconciliation, 'resolved', ledgerSnapshot.evidence, ledgerSnapshot.sources);
   const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence, resolvedPolicy));
   coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
+  const openapiCandidate = config.openapiOutput?.enabled
+    ? await writeOpenApiCandidate(config, buildOpenApiCandidate({
+      contracts: resolvedContracts,
+      catalogs: responseCatalogs,
+      title: config.openapiOutput.title,
+      version: config.openapiOutput.version,
+      runId: run.id,
+    }))
+    : undefined;
 
   const runArtifacts = await writeRunArtifacts({
     config,
@@ -412,6 +425,7 @@ async function main(): Promise<void> {
     resolvedContracts,
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
+    openapiCandidate,
     extractionCoverage: buildExtractionCoverage({
       sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
       results: providerResults,

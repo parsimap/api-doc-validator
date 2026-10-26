@@ -219,6 +219,11 @@ export const configurationFileSchema = {
     profiles: { type: 'object', additionalProperties: profileSchema },
     reconciliation: reconciliationSchema,
     readiness: readinessConfigurationSchema,
+    openapiOutput: {
+      type: 'object',
+      properties: { enabled: { type: 'boolean' }, title: nonEmptyString, version: nonEmptyString },
+      additionalProperties: false,
+    },
   },
   additionalProperties: false,
 } as const;
