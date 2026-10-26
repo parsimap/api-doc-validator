@@ -12,7 +12,6 @@
   },
   {
     "fixture": "persian-values.html",
-    "skip": "Known Phase 1 contract discrepancy: Persian digits are not normalized by the HTML extraction path.",
     "expected": {
       "endpoint": ["GET", "/items"],
       "parameters": [

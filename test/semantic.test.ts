@@ -195,3 +195,23 @@ test('parses balanced nested arrays and derives conditional response presence', 
     && assertion.when.equals === true
     && assertion.assert.path === 'latencies'));
 });
+
+test('normalizes Persian and Arabic-Indic digits in documented numeric values only', () => {
+  const contract = normalizeDocumentedContractValues({
+    documentationUrl: 'https://docs.example.test/items',
+    endpoint: { method: 'GET', path: '/items' },
+    parameters: [
+      { name: 'limit', location: 'query', type: 'integer', example: '۲۵', default: '٠', min: '۱', max: '١٠٠', allowedValues: ['۱', '1', '٢'] },
+      { name: 'ratio', location: 'query', type: 'number', example: '۰.۵' },
+      { name: 'code', location: 'query', type: 'string', example: '۱۲۳' },
+    ],
+    documentedResponseFields: [{ name: 'total', path: 'total', type: 'integer', example: '۴۲' }],
+  });
+
+  assert.deepEqual(contract.parameters.map((p) => [p.example, p.default ?? null, p.min ?? null, p.max ?? null, p.allowedValues ?? null]), [
+    [25, 0, 1, 100, [1, 2]],
+    [0.5, null, null, null, null],
+    ['۱۲۳', null, null, null, null],
+  ]);
+  assert.equal(contract.documentedResponseFields[0].example, 42);
+});
