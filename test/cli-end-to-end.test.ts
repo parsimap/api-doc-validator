@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -33,8 +34,16 @@ function documentationPages(origin: string): Record<string, string> {
   };
 }
 
-async function startFixtureServer(): Promise<{ origin: string; close: () => Promise<void> }> {
+interface FixtureServer {
+  origin: string;
+  /** Called for every runtime API request before it is answered. */
+  onApiRequest?: (pathname: string) => void;
+  close: () => Promise<void>;
+}
+
+async function startFixtureServer(): Promise<FixtureServer> {
   let pages: Record<string, string> = {};
+  let fixture: FixtureServer;
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fixture.invalid');
     if (pages[url.pathname]) {
@@ -43,6 +52,7 @@ async function startFixtureServer(): Promise<{ origin: string; close: () => Prom
       return;
     }
     if (url.pathname.startsWith('/api/')) {
+      fixture.onApiRequest?.(url.pathname);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok' }));
       return;
@@ -53,7 +63,8 @@ async function startFixtureServer(): Promise<{ origin: string; close: () => Prom
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   pages = documentationPages(origin);
-  return { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  fixture = { origin, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  return fixture;
 }
 
 async function runCli(origin: string, workDir: string, dryRun: boolean): Promise<string> {
@@ -299,7 +310,15 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
   await assertCorePackage(dryOutput);
   assert.equal((await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode, 'dry-run');
 
+  const plansAtRequestTime: boolean[] = [];
+  const liveDir = path.join(workDir, 'live');
+  server.onApiRequest = (pathname) => {
+    const slug = `get-${pathname.replace(/^\//, '').replaceAll('/', '-')}`;
+    plansAtRequestTime.push(existsSync(path.join(liveDir, 'endpoints', slug, 'probe-plan.json')));
+  };
   const liveOutput = await runCli(server.origin, workDir, false);
+  assert.ok(plansAtRequestTime.length > 0);
+  assert.ok(plansAtRequestTime.every(Boolean), 'every live request must have a persisted probe plan');
   await assertCorePackage(liveOutput);
   assert.equal((await readJson(path.join(liveOutput, 'manifest.json'))).execution.mode, 'live');
   const findings = await readJson(path.join(liveOutput, 'findings.json'));

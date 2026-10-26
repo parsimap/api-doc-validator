@@ -18,6 +18,7 @@ import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
+import { endpointArtifactSlug } from './output/paths.js';
 import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
 import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
@@ -303,6 +304,10 @@ async function main(): Promise<void> {
     console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
     const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
     const probePlan = generateVerificationCases(contract, { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot });
+    // The plan is validated and persisted before any request is sent, so proposed network activity
+    // is reviewable even if the run is interrupted.
+    const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
+    const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
     let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
     executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
     executions = enrichExecutionEvidence(contract, executions);
@@ -336,8 +341,7 @@ async function main(): Promise<void> {
         plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
       },
     });
-    const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
-    entry.probePlan = await writeProbePlan(config, entry.slug, probePlanArtifact);
+    entry.probePlan = probePlanReference;
     coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
     entries.push(entry);
     operationRunEvidence.push({
