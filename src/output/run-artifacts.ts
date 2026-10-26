@@ -244,6 +244,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       maxPages: input.config.maxPages,
       request: input.config.request,
       probe: input.config.probe,
+      acceptance: { classifier: input.config.acceptance?.classifier ?? 'application-status' },
       authentication: {
         type: input.config.auth.type ?? 'static',
         provider: input.config.auth.provider,

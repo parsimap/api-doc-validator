@@ -11,6 +11,7 @@ import type { SourceConfig } from './configuration/model.js';
 import { loadPlugins, type PluginConfig } from './plugins/load.js';
 import { BUILT_IN_EXTENSION_NAMES, createExtensionRegistry } from './plugins/registry.js';
 import { resolveAuthentication, validateAuthenticationConfiguration } from './configuration/authentication.js';
+import { validateAcceptanceConfiguration } from './acceptance.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -150,6 +151,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   issues.push(...loaded.issues, ...extensions.issues);
   const pluginAuthenticationProviders = extensions.registry.names('authentication-provider').filter((name) => !BUILT_IN_EXTENSION_NAMES['authentication-provider'].includes(name));
   issues.push(...validateAuthenticationConfiguration(config.auth, pluginAuthenticationProviders));
+  issues.push(...validateAcceptanceConfiguration(config.acceptance, extensions.registry.names('acceptance-classifier')));
   const resolution = await resolveSources({
     config,
     fileConfig: fileConfig && typeof fileConfig === 'object' && !Array.isArray(fileConfig) ? fileConfig as Record<string, unknown> : {},

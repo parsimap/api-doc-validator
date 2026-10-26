@@ -171,7 +171,13 @@ export interface ValidatorConfig {
   deny?: string[];
   request?: RequestSettings;
   probe?: ProbeSettings;
-  acceptance?: { applicationStatus?: ApplicationStatusPolicy };
+  acceptance?: {
+    /** Acceptance classifier: `application-status` (default), `http-status`, `boolean-field`, or a plugin classifier. */
+    classifier?: string;
+    applicationStatus?: ApplicationStatusPolicy;
+    /** Settings for the `boolean-field` classifier. */
+    booleanField?: { path: string; acceptedValue?: boolean };
+  };
   auth: AuthenticationConfig;
   manualOverrides?: Record<string, unknown>;
   sources?: SourceConfig[];

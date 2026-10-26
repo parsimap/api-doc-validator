@@ -23,6 +23,7 @@ import { extractPluginSource } from './plugins/sources.js';
 import { createRequestMaterializer } from './plugins/requests.js';
 import { createAuthenticator, type Authenticator } from './plugins/authentication.js';
 import { EMPTY_EXTENSION_REGISTRY } from './plugins/registry.js';
+import { createAcceptanceClassifier } from './plugins/classifiers.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -376,6 +377,7 @@ async function main(): Promise<void> {
   const executor = createHttpExecutor(config);
   const authenticationProvider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
   const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics) : undefined;
+  const classify = createAcceptanceClassifier(config.acceptance, extensions, pluginDiagnostics);
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
@@ -394,7 +396,7 @@ async function main(): Promise<void> {
     const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
     const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
     let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor, probePlanArtifact.operationId, authenticator) : [];
-    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
+    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution, classify) }));
     executions = enrichExecutionEvidence(contract, executions);
     const observedShape = aggregateObservedShape(executions, contract);
     const documentedShape = aggregateDocumentedResponseShape(contract.sampleResponses, contract.documentedResponseFields, contract.sourceCompleteness);

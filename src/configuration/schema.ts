@@ -206,6 +206,13 @@ export const configurationFileSchema = {
     acceptance: {
       type: 'object',
       properties: {
+        classifier: nonEmptyString,
+        booleanField: {
+          type: 'object',
+          required: ['path'],
+          properties: { path: nonEmptyString, acceptedValue: { type: 'boolean' } },
+          additionalProperties: false,
+        },
         applicationStatus: {
           type: 'object',
           properties: {

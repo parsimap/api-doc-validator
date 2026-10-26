@@ -15,7 +15,10 @@ interface StatusResolution extends Record<string, unknown> {
 }
 interface ContractCheck { check: string; result: string; expected?: string[]; observed?: string; observedBytes?: number; path?: string }
 
-function resolveCanonicalValues(root: OptionalJsonValue, path: string): OptionalJsonValue[] {
+/** Classifies a completed (or failed) response as accepted, rejected, or unknown. */
+export type AcceptanceClassifierFn = (contract: DocumentationContract, response: ExecutionResponse) => AcceptanceResult;
+
+export function resolveCanonicalValues(root: OptionalJsonValue, path: string): OptionalJsonValue[] {
   if (!path || path === '$') return path === '$' ? [root] : [];
   const components = pathSegments(path);
   let current: OptionalJsonValue[] = [root];
@@ -213,7 +216,7 @@ function expectationEvaluation(expectedAcceptance: string | undefined, acceptanc
   };
 }
 
-export function evaluateExecution(contract: DocumentationContract, execution: Execution): ValidationResult {
+export function evaluateExecution(contract: DocumentationContract, execution: Execution, classify: AcceptanceClassifierFn = classifyAcceptance): ValidationResult {
   const response = execution?.response;
   if (!response) {
     return {
@@ -244,7 +247,8 @@ export function evaluateExecution(contract: DocumentationContract, execution: Ex
     contentType: response.contentType,
     reason: response.networkError ? response.error : undefined,
   };
-  const acceptance = classifyAcceptance(contract, response);
+  // Network failures never reach a configured classifier; they are rejected by the core.
+  const acceptance = response.networkError ? classifyAcceptance(contract, response) : classify(contract, response);
   const basic = basicContract(contract, response, acceptance);
   const expectation = expectationEvaluation(execution?.expectedAcceptance, acceptance);
 
