@@ -26,6 +26,15 @@ export interface DocumentationAdapter {
 
 export type HandlerTier = 'registered' | 'built-in-format' | 'fallback';
 
+/** A source file or response read by core acquisition for a plugin-provided source kind. */
+export interface SourceDocument {
+  locator: string;
+  /** SHA-256 of the document text. */
+  revision: string;
+  mediaType?: string;
+  text: string;
+}
+
 export interface SourceInput {
   kind: string;
   documentationPage?: DocumentationPage;
@@ -37,6 +46,7 @@ export interface SourceInput {
   configuredSource?: ConfiguredSourceReference;
   manualContract?: { locator: string; revision: string; document: ManualContractDocument };
   openapiDocument?: OpenApiDocumentInput;
+  document?: SourceDocument;
 }
 
 export interface EvidenceProviderContext {
