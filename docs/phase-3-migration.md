@@ -76,15 +76,64 @@ Each step lands as its own conventional commit with tests.
    `openapi/unresolved.json`, validated with an independent OpenAPI validator in tests.
 9. **End-to-end coverage and documentation** — discovery-to-dry-run runs, README, format support matrix.
 
+### Reuse of existing tools
+
+Generic problems use maintained libraries; project code covers only what is specific to the evidence model:
+
+| Problem | Tool | Project code |
+|---|---|---|
+| YAML parsing | [`yaml`](https://eemeli.org/yaml/) core schema | Rejecting custom tags and duplicate keys |
+| Loading external documents and resolving `$ref` pointers | [`@apidevtools/json-schema-ref-parser`](https://github.com/APIDevTools/json-schema-ref-parser) | A guard resolver that applies the reference policy, document limit, size bound, and redirect check |
+| Validating imported and generated OpenAPI | [`@seriousme/openapi-schema-validator`](https://github.com/seriousme/openapi-schema-validator) | Turning violations into diagnostics |
+| Reading Swagger UI and Redoc bootstrap scripts | [`acorn`](https://github.com/acornjs/acorn) and `acorn-walk` | Recognizing bootstrap calls and literal arguments |
+| Writing the candidate specification | `yaml` | Projection, provenance, and unresolved catalogs |
+
+Swagger 2.0 is pointed at existing converters (such as `swagger2openapi`) rather than reimplemented.
+
 ## Status
 
 - [x] Gap analysis and plan
-- [ ] Blocked plans instead of crashes
-- [ ] OpenAPI documents and references
-- [ ] Contract model extension
-- [ ] OpenAPI provider
-- [ ] Swagger UI and Redoc discovery
-- [ ] Collection provider coverage
-- [ ] Response catalog
-- [ ] Candidate OpenAPI package
-- [ ] End-to-end coverage and documentation
+- [x] Blocked plans instead of crashes — `fix(probes): block plans when no request URL can be built`
+- [x] OpenAPI documents and references — `feat(openapi): parse specifications and resolve references safely`
+- [x] Contract model extension — `feat(contracts): carry request bodies, response variants, and security`
+- [x] OpenAPI provider — `feat(sources): import OpenAPI 3.0 and 3.1 documents as declared evidence`
+- [x] Swagger UI and Redoc discovery — `feat(discovery): read specifications behind Swagger UI and Redoc pages`
+- [x] Collection provider coverage — `test(sources): cover multiple collections as ordinary providers`
+- [x] Response catalog — `feat(output): publish per-operation response catalogs`
+- [x] Candidate OpenAPI package — `feat(output): generate an optional candidate OpenAPI package`
+- [x] End-to-end coverage and documentation — `test(cli): discover a specification from documentation end to end`, README, [format support matrix](openapi-support.md)
+
+### Schema version changes
+
+| Schema | Before | After | Reason |
+|---|---|---|---|
+| Endpoint contract projection | 1.0.0 | 1.1.0 | Optional `metadata`, `requestBody`, `response.variants`, `security`, `servers`, parameter `format` and `nullable` |
+| Inspection report | 1.0.0 | 1.1.0 | `specification` endpoint identity |
+| Response catalog, OpenAPI provenance, OpenAPI unresolved | — | 1.0.0 | New artifacts |
+
+Inventory gains an optional `responseCatalog` link; the manifest gains optional `openapiCandidate*` references and
+`discovery.json` gains a `specifications` list. Existing artifact paths are unchanged. Configuration gains the
+`openapi/document` source kind, per-source `openapi` and `openapiDiscovery` settings, and top-level `openapiOutput`.
+
+## Exit criteria
+
+| Roadmap exit criterion | Evidence |
+|---|---|
+| OpenAPI 3.0 and 3.1 fixture suites pass | `test/openapi-provider.test.ts` maps the same API from `catalog-3.0.yaml` and `catalog-3.1.json`; both fixtures pass the independent validator |
+| Swagger UI and Redoc discovery work for documented supported patterns | `test/openapi-discovery.test.ts` covers inline, initializer-script, embedded, `configUrl`, `spec-url`, `Redoc.init`, and bundled-state fixtures, ambiguity, cross-origin, and client-only cases; `test/openapi-end-to-end.test.ts` discovers and runs a specification from a crawl |
+| External references have explicit safety controls | `test/openapi-references.test.ts` covers `same-location`, `none`, `allow-list`, document limits, redirects, and remote-to-local refusal |
+| Unsupported OpenAPI constructs produce structured diagnostics | Composition, keyword, version, syntax, schema-violation, undeclared-parameter, and webhook diagnostics are asserted in the reference and provider suites |
+| The documentation contains an accurate feature-support matrix | [docs/openapi-support.md](openapi-support.md) |
+| Generated OpenAPI, provenance, unresolved decisions, and response catalogs pass schema and reference-integrity tests | `test/openapi-candidate.test.ts` (independent validation, provenance coverage, unresolved conflicts, runtime-only observations, round trip), `test/response-catalog.test.ts`, and package integrity in both end-to-end suites |
+
+## Known limitations carried into Phase 4
+
+- Body parameters extracted from HTML (`location: body`) are not projected into generated request bodies; they are
+  listed in `openapi/unresolved.json`.
+- `oauth2` and `openIdConnect` schemes keep their names, types, and scopes, but their flows are not normalized, so the
+  generated specification omits them and lists them as unresolved.
+- Parameter-level `minLength`, `maxLength`, and `pattern` are not imported as facts.
+- Discovery reads only literal bootstrap values; pages that compute the specification URL in the browser need an
+  explicit `openapi/document` source. Browser-backed rendering remains a Phase 5 item.
+- `openapi-input.json` still carries the legacy `authorityOrder` field, which ranks documentation above Postman.
+  Reconciliation never uses it, but generator authors should ignore it; removing it needs a schema version change.

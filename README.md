@@ -335,9 +335,12 @@ To register any number of sources, use a `sources` array instead. Each entry has
 
 | Kind | Provider | Location | Source-specific settings |
 |---|---|---|---|
-| `documentation/html` | `html-documentation` (adapter `html-semantic`) | Absolute documentation URL | `pages`, `maxPages`, `allow`, `deny`, `profile`, `html`, `adapter` |
+| `documentation/html` | `html-documentation` (adapter `html-semantic`) | Absolute documentation URL | `pages`, `maxPages`, `allow`, `deny`, `profile`, `html`, `adapter`, `openapiDiscovery`, `openapi` |
+| `openapi/document` | `openapi-document` | OpenAPI 3.0/3.1 JSON or YAML file, or http(s) URL | `openapi` |
 | `collection/postman` | `postman-collection` | Collection JSON file | — |
 | `manual/contract` | `manual-contract` | Contract JSON file | — |
+
+Any number of sources of the same kind may be configured, for example two collection exports or two specification releases; each keeps its own identity and content hash, and none outranks another.
 
 `sources` cannot be combined with `docsRoot`, `pages`, or `postmanCollection`, nor with `--docs` or `--postman`; the validator stops with a migration message instead of guessing. Top-level `maxPages`, `allow`, and `deny` act as defaults for documentation sources.
 
@@ -414,6 +417,52 @@ Each operation declares its endpoint and any parameters, request examples, respo
 - stand alone when no page is associated.
 
 Contract claims keep their manual source identity. When they disagree with documentation, the disagreement stays visible in `source-conflicts.json` until a reconciliation policy or human decision resolves it. Contract operations take part in planning, probes, comparison, reports, and readiness like any other operation.
+
+## OpenAPI specifications
+
+An `openapi/document` source imports an OpenAPI 3.0 or 3.1 document as declared evidence. Projects with a specification need no HTML scraping:
+
+```json
+{
+  "apiBaseUrl": "https://api.example.test/v1/",
+  "sources": [
+    { "id": "spec", "kind": "openapi/document", "location": "./openapi.yaml", "revision": "2026.1" }
+  ]
+}
+```
+
+The provider maps operations, path/query/header/cookie parameters (type, format, requiredness, examples, defaults, enums, bounds, nullability), request bodies per media type, documented responses per status and media type, security requirement sets and schemes, servers, tags, summaries, descriptions, deprecation, and operation IDs. Every evidence item points into the specification (`#/paths/~1items/get/parameters/0`); facts reached through `$ref` keep their references in `openapi:refs` metadata, and resolved schemas keep them in `x-source-ref`. Imported documents are checked with [`@seriousme/openapi-schema-validator`](https://github.com/seriousme/openapi-schema-validator). Violations, unsupported versions (including Swagger 2.0), and constructs the mapper cannot normalize become diagnostics instead of guesses. See the [format support matrix](docs/openapi-support.md).
+
+A machine-readable source is not an authority. Its claims join the same claim groups as documentation pages, collections, contract files, and runtime observations; disagreements stay in `source-conflicts.json` until an explicit reconciliation policy or a human decision resolves them.
+
+| `openapi` setting | Purpose |
+|---|---|
+| `pathPrefix` | `servers` (default) prefixes operation paths with the base path all servers share (`/v1`), so identities match documentation that shows full request paths; `none` keeps specification paths; a literal such as `/api` is used as is |
+| `references.external` | `same-location` (default) loads external `$ref` targets only under the specification's directory (files) or URL directory (same origin); `none` loads none; `allow-list` also admits `references.allow` prefixes |
+| `references.allow` | URL prefixes or absolute directories for `allow-list` |
+| `references.maxDocuments`, `references.maxBytes` | Bounds on how many documents, and how many bytes per document, are read (defaults 20 and 5 MB) |
+
+References are resolved with [`@apidevtools/json-schema-ref-parser`](https://github.com/APIDevTools/json-schema-ref-parser) behind a guard that applies these limits before anything is read. Redirects may not leave the allowed locations, and a remote specification can never reference local files. Circular references stay references and are diagnosed. YAML is parsed with the [`yaml`](https://eemeli.org/yaml/) core schema: duplicate keys and custom tags are rejected and alias expansion is bounded.
+
+### Swagger UI and Redoc pages
+
+Documentation sources discover the specification behind Swagger UI and Redoc pages instead of scraping their rendered DOM:
+
+| Front end | Recognized pattern |
+|---|---|
+| Swagger UI | `SwaggerUIBundle({ url })`, `urls: [...]`, embedded `spec: {...}`, and `configUrl`, inline or in `swagger-initializer.js`-style scripts |
+| Redoc | `<redoc spec-url>`, `Redoc.init(url or spec)`, and bundled `__redoc_state` |
+
+Bootstrap scripts are parsed with [acorn](https://github.com/acornjs/acorn), never executed. Values computed in the browser (such as `window.location.origin + "/openapi.json"`) produce an `OPENAPI_DISCOVERY_UNRESOLVED` diagnostic that suggests configuring an `openapi/document` source. Several specifications on one page are each registered and reported as `OPENAPI_DISCOVERY_MULTIPLE_CANDIDATES`.
+
+The page and each specification are related but distinct snapshots in `sources.json`: the page records `generated-from` lineage to the specification, and the specification records `discovered-from` lineage to the page. Both are members of the configured documentation source.
+
+| `openapiDiscovery` setting | Purpose |
+|---|---|
+| `enabled` | `false` turns discovery off for the source |
+| `allow` | URL prefixes besides the page origin from which scripts, configuration, and specifications may be fetched |
+| `extractHtml` | Also run HTML extraction on discovered pages, for prose and examples next to the specification |
+| `maxSpecifications` | Upper bound on specifications read per page (default 5) |
 
 ## Reconciliation policies
 
@@ -502,7 +551,7 @@ Suggested actions:
   - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
 ```
 
-Inspection is read-only: it fetches documentation pages and reads local source files, never sends runtime API requests, and never writes a validation package. Every known extraction failure class has a catalogued corrective action.
+Inspection is read-only: it fetches documentation pages, the specifications they expose, and local source files, never sends runtime API requests, and never writes a validation package. Configured and discovered OpenAPI documents are listed as their own inputs. Every known extraction failure class has a catalogued corrective action.
 
 - `--report <file>` writes a machine-readable report (`schemas/inspection-report.schema.json`).
 - `--save-fixtures <dir>` opts into sanitized copies of the inspected pages for issue reports. Scripts, frames, forms, and event handlers are removed and the files pass through the shared redaction boundary. Fixtures are unstable debug output.
@@ -525,12 +574,17 @@ validation-output/
 ├── run-review.md                 human starting point for the run
 ├── index.json                    compatibility index during the migration period
 ├── schemas/                      published JSON schemas for every artifact above
+├── openapi/                      optional candidate specification (openapiOutput / --openapi-output)
+│   ├── generated.yaml
+│   ├── provenance.json
+│   └── unresolved.json
 └── endpoints/
     └── get-catalog-item/
         ├── planning-contract.json
         ├── resolved-contract.json
         ├── probe-plan.json       reviewable pre-execution plan, also in dry-run mode
         ├── source-map.json       contract facts → evidence, sources, and reconciliation rules
+        ├── response-catalog.json documented and observed response variants
         ├── openapi-input.json
         ├── report.json
         ├── review.md
@@ -547,7 +601,15 @@ validation-output/
 
 `extraction-coverage.json` reports parameter and response completeness, explicit, structural, and unresolved response paths, request examples, reproducible baselines, tested claims, extraction warnings, and the configuration or provider each gap needs, for every source, input, and operation. It deliberately has no aggregate quality score.
 
-`openapi-input.json` is the primary interface for OpenAPI generation. It is serialized without presentation whitespace and contains normalized operation/authentication facts, parameters, response fields, response variants, deviation-only response observations, conditional behavior, verified behavior, findings, source conflicts, decisions, and evidence references. Synthetic array-item records are collapsed into `itemsType` on their array field.
+`response-catalog.json` keeps two lists apart. `documented` holds the response variants sources declare (status code, range, `default`, or `unspecified` for prose), with media types, schema or fields, a compact sample, and ledger evidence IDs. `observed` holds what executions returned, grouped by HTTP status, acceptance class (`accepted`, `application-error`, `rejected`, `unknown`), media type, and application status, with the observed structure, conditional fields, a compact sample, and links to execution evidence. An observation names a documented variant only when its status and media type fall within it. The summary lists documented-only and observed-only statuses. Large payloads appear only as structure and bounded samples.
+
+With `"openapiOutput": { "enabled": true }` (optional `title` and `version`) or `--openapi-output`, the run also writes a candidate OpenAPI 3.1 package projected from the resolved contracts:
+
+- `openapi/generated.yaml` is labeled a candidate in its header and `info`. It contains only selected facts. Requiredness comes only from documented evidence, and documented response statuses are written as declared; prose documentation without a status becomes a `2XX` response.
+- `openapi/provenance.json` gives every operation, parameter, request body, response, and security requirement (by JSON pointer) its ledger evidence, the reconciliation rules that selected it, whether a human decision was involved, and any named deterministic projection rule.
+- `openapi/unresolved.json` lists what was not projected: conflicting evidence, facts the contract cannot express, undocumented statuses observed at run time (with their executions), undeclared path parameters, missing responses, circular schemas, prose-only authentication, and conflicting security schemes.
+
+`openapi-input.json` remains the primary interface for generators that apply their own projection rules. It is serialized without presentation whitespace and contains normalized operation/authentication facts, parameters, response fields, response variants, deviation-only response observations, conditional behavior, verified behavior, findings, source conflicts, decisions, and evidence references. Synthetic array-item records are collapsed into `itemsType` on their array field.
 
 Documented response fields carry a conservative `presence` classification: explicitly documented `required` or `optional`, documented `conditional`, runtime-only `always-observed`, or `unknown`. Runtime observations do not silently become OpenAPI requirements. Conditional parent classifications also apply to their descendants.
 

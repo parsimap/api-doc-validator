@@ -1291,6 +1291,8 @@ At the end of Phase 2:
 
 ## Phase 3: common machine-readable evidence providers
 
+> **Status:** implemented. See [docs/phase-3-migration.md](docs/phase-3-migration.md) for the gap analysis, delivery order, reused tools, schema changes, exit-criteria evidence, and known limitations, and [docs/openapi-support.md](docs/openapi-support.md) for the format support matrix.
+
 ### Objective
 
 Support common machine-readable inputs and documentation front ends through built-in evidence providers, without treating machine readability as proof of authority.
