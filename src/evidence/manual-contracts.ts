@@ -16,7 +16,7 @@ function parameterKey(parameter: { name: string; location?: string }): string {
  * Adds contract-file facts that the extracted contract lacks. Values the page already states are
  * kept as they are; competing values remain visible as claim-group conflicts in the ledger.
  */
-function attach(base: DocumentationContract, manual: DocumentationContract): DocumentationContract {
+export function supplementContract(base: DocumentationContract, manual: DocumentationContract): DocumentationContract {
   const parameterKeys = new Set((base.parameters ?? []).map(parameterKey));
   const fieldPaths = new Set((base.documentedResponseFields ?? []).map((field) => field.path ?? field.name));
   return {
@@ -28,6 +28,35 @@ function attach(base: DocumentationContract, manual: DocumentationContract): Doc
     sampleRequests: base.sampleRequests?.length ? base.sampleRequests : manual.sampleRequests,
     sampleResponses: base.sampleResponses?.length ? base.sampleResponses : manual.sampleResponses,
   };
+}
+
+export interface MergedCandidates {
+  candidates: OperationCandidate[];
+  duplicates: Array<{ key: string; kept?: string; duplicate?: string }>;
+}
+
+/**
+ * Collapses candidates that share an operation identity (for example the same endpoint in two
+ * documentation snapshots) into one candidate per operation. Facts from later candidates fill
+ * gaps only; competing values are left to claim groups and reconciliation, never to arrival order.
+ */
+export function mergeDuplicateCandidates(candidates: readonly OperationCandidate[]): MergedCandidates {
+  const merged = new Map<string, OperationCandidate>();
+  const duplicates: MergedCandidates['duplicates'] = [];
+  for (const candidate of candidates) {
+    const existing = merged.get(candidate.id);
+    if (!existing) {
+      merged.set(candidate.id, candidate);
+      continue;
+    }
+    duplicates.push({ key: candidate.id, kept: existing.contract.documentationUrl, duplicate: candidate.contract.documentationUrl });
+    merged.set(candidate.id, {
+      ...existing,
+      contract: supplementContract(existing.contract, candidate.contract),
+      sourceEvidenceIds: [...new Set([...existing.sourceEvidenceIds, ...candidate.sourceEvidenceIds])].sort(),
+    });
+  }
+  return { candidates: [...merged.values()], duplicates };
 }
 
 export function associateManualContracts(
@@ -49,7 +78,7 @@ export function associateManualContracts(
         const existing = candidates[existingIndex];
         candidates[existingIndex] = {
           ...existing,
-          contract: attach(existing.contract, manual.contract),
+          contract: supplementContract(existing.contract, manual.contract),
           sourceEvidenceIds: [...new Set([...existing.sourceEvidenceIds, ...manual.sourceEvidenceIds])].sort(),
         };
         diagnostics.push({

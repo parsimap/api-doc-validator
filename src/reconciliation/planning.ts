@@ -1,4 +1,4 @@
-import type { JsonValue } from '../types.js';
+import type { DocumentationContract, JsonValue } from '../types.js';
 import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { OperationCandidate } from '../evidence/model.js';
 import type { EvidenceItem } from '../evidence/model.js';
@@ -95,6 +95,40 @@ export function configuredOverridePolicy(
     resolve(group) {
       return resolveConfiguredOverride(group, evidenceById) ?? configured(group) ?? exactAgreementPolicy.resolve(group);
     },
+  };
+}
+
+/**
+ * Builds the contract that drives probes and comparisons from the reconciled planning projection.
+ * Selected values replace candidate values; facts left unresolved are withheld, so execution never
+ * relies on a value the planning contract does not state.
+ */
+export function executionContract(candidate: DocumentationContract, planning: PlanningContractProjection): DocumentationContract {
+  const projected = planning.contract;
+  return {
+    ...candidate,
+    service: projected.service,
+    parameters: (candidate.parameters ?? []).map((parameter, index) => {
+      const value = projected.parameters[index];
+      if (!value || value.name !== parameter.name) return parameter;
+      return {
+        ...parameter,
+        location: value.location,
+        type: value.type,
+        required: value.required,
+        description: value.description,
+        example: value.example,
+        default: value.default,
+        min: value.minimum,
+        max: value.maximum,
+        allowedValues: value.enum ? structuredClone(value.enum) : undefined,
+      };
+    }),
+    documentedResponseFields: (candidate.documentedResponseFields ?? []).map((field, index) => {
+      const value = projected.response.fields[index];
+      if (!value || value.name !== field.name) return field;
+      return { ...field, path: value.path, pathConfidence: value.pathConfidence, type: value.type, required: value.required };
+    }),
   };
 }
 

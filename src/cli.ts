@@ -26,12 +26,12 @@ import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './semantic.js';
 import { EvidenceLedger } from './evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
-import { associateManualContracts } from './evidence/manual-contracts.js';
+import { associateManualContracts, mergeDuplicateCandidates } from './evidence/manual-contracts.js';
 import { sha256 } from './evidence/identity.js';
 import type { ExtractionResult } from './evidence/model.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
-import { configuredOverridePolicy, projectPlanningContract } from './reconciliation/planning.js';
+import { configuredOverridePolicy, executionContract, projectPlanningContract } from './reconciliation/planning.js';
 import { projectResolvedContract } from './reconciliation/resolved.js';
 import { configuredPolicyResolver } from './reconciliation/configured.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
@@ -135,22 +135,6 @@ function enrichExecutionEvidence(contract: DocumentationContract, executions: Ex
   });
 }
 
-function dedupeContracts(contracts: DocumentationContract[]): { unique: DocumentationContract[]; duplicates: Array<{ key: string; kept?: string; duplicate?: string }> } {
-  const seen = new Map<string, DocumentationContract>();
-  const unique: DocumentationContract[] = [];
-  const duplicates: Array<{ key: string; kept?: string; duplicate?: string }> = [];
-  for (const c of contracts) {
-    const key = `${c.endpoint?.method ?? '?'} ${c.endpoint?.path ?? c.documentationUrl}`;
-    if (seen.has(key)) {
-      duplicates.push({ key, kept: seen.get(key).documentationUrl, duplicate: c.documentationUrl });
-      continue;
-    }
-    seen.set(key, c);
-    unique.push(c);
-  }
-  return { unique, duplicates };
-}
-
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -209,10 +193,11 @@ async function main(): Promise<void> {
   for (const application of overrideApplications) {
     if (application.result) evidenceLedger.addProviderResult(application.result);
   }
-  const operationCandidates = overrideApplications.map((application) => ({
+  const merged = mergeDuplicateCandidates(overrideApplications.map((application) => ({
     ...application.candidate,
     contract: normalizeDocumentedContractValues(application.candidate.contract),
-  }));
+  })));
+  const operationCandidates = merged.candidates;
   const postmanCollections: PostmanCollectionEvidence[] = [];
   const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
   for (const source of config.sources.filter((candidate) => candidate.kind === 'collection/postman')) {
@@ -233,9 +218,8 @@ async function main(): Promise<void> {
   const planningPolicy = configuredOverridePolicy(ledgerSnapshot.evidence, configuredPolicyResolver(config.reconciliation, 'planning', ledgerSnapshot.evidence, ledgerSnapshot.sources));
   const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [planningPolicy], ledgerSnapshot.evidence));
   let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
-  let contracts = operationCandidates.map((candidate) => applyAcceptancePolicy(candidate.contract, config));
-  const deduped = dedupeContracts(contracts);
-  contracts = deduped.unique;
+  // One canonical candidate per operation; probes and comparisons use its reconciled planning values.
+  const contracts = operationCandidates.map((candidate, index) => applyAcceptancePolicy(executionContract(candidate.contract, planningContracts[index]), config));
   const rescuedDocumentationUrls = new Set(rescuedOverrideApplications.map((application) => application.matchedKey));
 
   await writeJson(path.join(config.outputDir, 'discovery.json'), {
@@ -305,7 +289,7 @@ async function main(): Promise<void> {
       })),
     },
     endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
-    duplicateEndpointPages: deduped.duplicates,
+    duplicateEndpointPages: merged.duplicates,
     nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator) && !manualContracts.rescuedLocators.has(result.source.locator)).length,
   }, collectSecrets(config));
 

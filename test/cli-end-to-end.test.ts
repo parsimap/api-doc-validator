@@ -208,7 +208,7 @@ test('CLI registers arbitrary configured sources with stable identities and line
   await fs.writeFile(contract, JSON.stringify({
     schemaVersion: '1.0.0',
     operations: [
-      { endpoint: { method: 'GET', path: '/api/item' }, parameters: [{ name: 'limit', location: 'query', type: 'string' }, { name: 'verbose', location: 'query', type: 'boolean' }] },
+      { endpoint: { method: 'GET', path: '/api/item' }, parameters: [{ name: 'limit', location: 'query', type: 'string', enum: ['5', '6'] }, { name: 'verbose', location: 'query', type: 'boolean' }] },
       { documentationUrl: `${server.origin}/docs/about`, service: 'About', endpoint: { method: 'GET', path: '/api/about' }, requestExamples: [{ url: `${server.origin}/api/about?lang=en` }] },
     ],
   }));
@@ -224,7 +224,10 @@ test('CLI registers arbitrary configured sources with stable identities and line
       { id: 'manual-contract-fragment', kind: 'manual/contract', location: contract, revision: 'review-draft-1' },
     ],
     reconciliation: {
-      policies: [{ id: 'contract-parameter-types', match: { subject: 'operation:get:/api/item#parameter:*:type' }, prefer: { sources: ['manual-contract-fragment'] } }],
+      policies: [
+        { id: 'contract-parameter-types', match: { subject: 'operation:get:/api/item#parameter:*:type' }, prefer: { sources: ['manual-contract-fragment'] } },
+        { id: 'contract-parameter-enums', match: { subject: 'operation:get:/api/item#parameter:*:enum' }, prefer: { sources: ['manual-contract-fragment'] } },
+      ],
     },
   }));
   await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
@@ -273,6 +276,15 @@ test('CLI registers arbitrary configured sources with stable identities and line
   assert.equal(policyResolution?.selectedValue, 'string');
   assert.equal(itemResolved.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit').type, 'string');
   assert.equal(manifest.configuration.reconciliation.policies[0].id, 'contract-parameter-types');
+
+  // Planning policies drive the probes that are actually planned and sent.
+  const itemPlanningLimit = itemPlanning.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit');
+  assert.deepEqual(itemPlanningLimit.enum, ['5', '6']);
+  const itemPlan = await readJson(path.join(outputDir, item.artifacts.probePlan));
+  const enumValues = itemPlan.cases
+    .filter((testCase: { rule: string; change?: { parameter: string } }) => testCase.rule === 'documented-enum' && testCase.change?.parameter === 'limit')
+    .map((testCase: { change: { value: unknown } }) => String(testCase.change.value));
+  assert.deepEqual(enumValues.sort(), ['5', '6']);
 });
 
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {

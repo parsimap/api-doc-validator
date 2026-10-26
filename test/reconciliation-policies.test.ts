@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { buildClaimGroups, findSourceConflicts, type ClaimGroup } from '../src/evidence/claim-groups.js';
 import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION, type EvidenceItem, type SourceDescriptor } from '../src/evidence/model.js';
 import { configuredPolicyResolver, validateReconciliationConfiguration, type ReconciliationConfiguration } from '../src/reconciliation/configured.js';
-import { configuredOverridePolicy } from '../src/reconciliation/planning.js';
+import { configuredOverridePolicy, executionContract, projectPlanningContract } from '../src/reconciliation/planning.js';
+import { mergeDuplicateCandidates } from '../src/evidence/manual-contracts.js';
 import { projectResolvedContract } from '../src/reconciliation/resolved.js';
 import { validateConfigurationShape } from '../src/configuration/schema.js';
 
@@ -196,4 +197,39 @@ test('a selection the contract cannot express stays unresolved instead of passin
   assert.match(resolution.reason, /no place in this contract projection/);
   assert.deepEqual(projection.unresolvedClaimGroupIds, [resolution.claimGroupId]);
   assert.equal(projection.publicationCandidate, false);
+});
+
+test('execution uses reconciled planning values and withholds unresolved facts', () => {
+  const planningEvidence = evidence.filter((entry) => entry.subject.id.includes('sort:enum') || entry.subject.id.includes('limit:required'));
+  const groups = buildClaimGroups(planningEvidence);
+  const candidate = {
+    id: operation,
+    contract: {
+      endpoint: { method: 'GET', path: '/items' },
+      parameters: [
+        { name: 'limit', location: 'query', required: false, example: 10 },
+        { name: 'sort', location: 'query', allowedValues: ['name', 'created'] },
+      ],
+    },
+    sourceEvidenceIds: planningEvidence.map((entry) => entry.id),
+    confidence: 'high' as const,
+  };
+  const planning = projectPlanningContract(candidate, groups, [configuredOverridePolicy(planningEvidence, configuredPolicyResolver(policies, 'planning', planningEvidence, sources))], planningEvidence);
+  const executed = executionContract(candidate.contract, planning);
+  // The enum policy applies at planning time; requiredness is resolved-only, so it stays unresolved here.
+  assert.deepEqual(executed.parameters[1].allowedValues, ['name', 'created', 'updated']);
+  assert.equal(executed.parameters[0].required, undefined);
+  assert.equal(executed.parameters[0].example, 10);
+  assert.deepEqual(candidate.contract.parameters[1].allowedValues, ['name', 'created'], 'the candidate itself is not mutated');
+});
+
+test('duplicate operation candidates merge into one canonical candidate without picking values by order', () => {
+  const merged = mergeDuplicateCandidates([
+    { id: operation, contract: { documentationUrl: 'https://docs.example.test/v1/items', endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', type: 'integer' }] }, sourceEvidenceIds: ['e:1'], confidence: 'high' },
+    { id: operation, contract: { documentationUrl: 'https://docs.example.test/v2/items', endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', type: 'string' }, { name: 'page', location: 'query' }] }, sourceEvidenceIds: ['e:2'], confidence: 'high' },
+  ]);
+  assert.equal(merged.candidates.length, 1);
+  assert.deepEqual(merged.candidates[0].sourceEvidenceIds, ['e:1', 'e:2']);
+  assert.deepEqual(merged.candidates[0].contract.parameters.map((parameter) => parameter.name), ['limit', 'page']);
+  assert.deepEqual(merged.duplicates, [{ key: operation, kept: 'https://docs.example.test/v1/items', duplicate: 'https://docs.example.test/v2/items' }]);
 });
