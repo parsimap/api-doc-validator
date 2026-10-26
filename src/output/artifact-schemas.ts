@@ -14,7 +14,7 @@ export type JsonSchema = Readonly<Record<string, unknown>>;
 export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
 export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
 export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
-export const MANIFEST_SCHEMA_VERSION = '1.0.0' as const;
+export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
 export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
@@ -22,13 +22,14 @@ export const RELEASE_READINESS_SCHEMA_VERSION = '1.1.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
 export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
-export const PROBE_PLAN_SCHEMA_VERSION = '1.0.0' as const;
+export const PROBE_PLAN_SCHEMA_VERSION = '1.1.0' as const;
 export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
 export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
 export const RESPONSE_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const OPENAPI_PROVENANCE_SCHEMA_VERSION = '1.0.0' as const;
 export const OPENAPI_UNRESOLVED_SCHEMA_VERSION = '1.0.0' as const;
+export const PLUGINS_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -68,6 +69,7 @@ export const INSPECTION_REPORT_SCHEMA_PATH = 'schemas/inspection-report.schema.j
 export const RESPONSE_CATALOG_SCHEMA_PATH = 'schemas/response-catalog.schema.json' as const;
 export const OPENAPI_PROVENANCE_SCHEMA_PATH = 'schemas/openapi-provenance.schema.json' as const;
 export const OPENAPI_UNRESOLVED_SCHEMA_PATH = 'schemas/openapi-unresolved.schema.json' as const;
+export const PLUGINS_SCHEMA_PATH = 'schemas/plugins.schema.json' as const;
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -103,6 +105,12 @@ export const sourceDescriptorSchema: JsonSchema = {
         properties: { relation: nonEmptyString, sourceId: nonEmptyString },
         additionalProperties: false,
       },
+    },
+    plugin: {
+      type: 'object',
+      required: ['name', 'version', 'apiVersion'],
+      properties: { name: nonEmptyString, version: nonEmptyString, apiVersion: nonEmptyString },
+      additionalProperties: false,
     },
   },
   additionalProperties: false,
@@ -672,9 +680,18 @@ export const manifestSchema: JsonSchema = {
   $id: MANIFEST_SCHEMA_PATH,
   title: 'RunManifest',
   type: 'object',
-  required: ['schemaVersion', 'tool', 'run', 'execution', 'configuration', 'providers', 'adapters', 'schemaVersions', 'statistics', 'warnings', 'artifacts'],
+  required: ['schemaVersion', 'tool', 'run', 'execution', 'configuration', 'providers', 'adapters', 'plugins', 'schemaVersions', 'statistics', 'warnings', 'artifacts'],
   properties: {
     schemaVersion: { const: MANIFEST_SCHEMA_VERSION },
+    plugins: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name', 'version', 'apiVersion'],
+        properties: { name: nonEmptyString, version: nonEmptyString, apiVersion: nonEmptyString },
+        additionalProperties: false,
+      },
+    },
     tool: { type: 'object', required: ['name', 'version'], properties: { name: nonEmptyString, version: nonEmptyString }, additionalProperties: false },
     run: { type: 'object', required: ['id', 'startedAt', 'completedAt', 'status'], properties: { id: nonEmptyString, startedAt: { type: 'string', format: 'date-time' }, completedAt: { type: 'string', format: 'date-time' }, status: { enum: ['completed', 'completed-with-warnings'] } }, additionalProperties: false },
     execution: { type: 'object', required: ['mode', 'allowWriteMethods'], properties: { mode: { enum: ['dry-run', 'live'] }, allowWriteMethods: { type: 'boolean' } }, additionalProperties: false },
@@ -810,6 +827,24 @@ export const probePlanSchema: JsonSchema = {
               classification: { enum: ['executable', 'blocked'] },
               code: { enum: ['dry-run', 'unresolved-placeholder', 'write-method-blocked'] },
               reason: { type: 'string' },
+            },
+            additionalProperties: false,
+          },
+          origin: {
+            type: 'object',
+            required: ['plugin', 'pluginVersion', 'provider', 'probeId', 'safety', 'basis'],
+            properties: {
+              plugin: nonEmptyString,
+              pluginVersion: nonEmptyString,
+              provider: nonEmptyString,
+              probeId: nonEmptyString,
+              safety: { enum: ['read-only', 'state-changing'] },
+              basis: {
+                type: 'object',
+                required: ['parameters', 'examples'],
+                properties: { parameters: { type: 'array', items: nonEmptyString }, examples: { type: 'array', items: { type: 'integer', minimum: 0 } } },
+                additionalProperties: false,
+              },
             },
             additionalProperties: false,
           },
@@ -1254,6 +1289,83 @@ export const inspectionReportSchema: JsonSchema = {
   additionalProperties: false,
 };
 
+const pluginIdentitySchema = {
+  type: 'object',
+  required: ['name', 'version'],
+  properties: { name: nonEmptyString, version: nonEmptyString },
+  additionalProperties: false,
+} as const;
+const extensionKinds = ['documentation-adapter', 'evidence-provider', 'request-builder', 'authentication-provider', 'acceptance-classifier', 'probe-provider'];
+
+export const pluginsSchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: PLUGINS_SCHEMA_PATH,
+  title: 'PluginRegistry',
+  type: 'object',
+  required: ['schemaVersion', 'extensionApiVersion', 'plugins', 'diagnostics'],
+  properties: {
+    schemaVersion: { const: PLUGINS_SCHEMA_VERSION },
+    extensionApiVersion: nonEmptyString,
+    plugins: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name', 'version', 'apiVersion', 'module', 'provides', 'requires', 'extensions'],
+        properties: {
+          name: nonEmptyString,
+          version: nonEmptyString,
+          apiVersion: nonEmptyString,
+          module: nonEmptyString,
+          provides: { type: 'array', uniqueItems: true, items: { enum: extensionKinds } },
+          requires: {
+            type: 'object',
+            required: ['network', 'credentials'],
+            properties: { network: { type: 'boolean' }, credentials: { type: 'array', items: nonEmptyString } },
+            additionalProperties: false,
+          },
+          extensions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['kind', 'name', 'version'],
+              properties: { kind: { enum: extensionKinds }, name: nonEmptyString, version: nonEmptyString, sourceKinds: { type: 'array', items: nonEmptyString } },
+              additionalProperties: false,
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+    diagnostics: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['code', 'severity', 'plugin', 'extension', 'operation', 'message', 'recovery'],
+        properties: {
+          code: { enum: ['PLUGIN_EXTENSION_FAILED', 'PLUGIN_OUTPUT_INVALID', 'PLUGIN_EXTENSION_AMBIGUOUS'] },
+          severity: { const: 'warning' },
+          plugin: pluginIdentitySchema,
+          extension: {
+            type: 'object',
+            required: ['kind', 'name'],
+            properties: { kind: { enum: extensionKinds }, name: nonEmptyString },
+            additionalProperties: false,
+          },
+          operation: nonEmptyString,
+          message: nonEmptyString,
+          recovery: nonEmptyString,
+          operationId: nonEmptyString,
+          configuredSourceId: nonEmptyString,
+          locator: nonEmptyString,
+          endpointReport: artifactPath,
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+};
+
 export const foundationalArtifactSchemas = {
   sourceDescriptor: { path: SOURCE_DESCRIPTOR_SCHEMA_PATH, schema: sourceDescriptorSchema },
   evidenceItem: { path: EVIDENCE_ITEM_SCHEMA_PATH, schema: evidenceItemSchema },
@@ -1282,6 +1394,7 @@ export const foundationalArtifactSchemas = {
   responseCatalog: { path: RESPONSE_CATALOG_SCHEMA_PATH, schema: responseCatalogSchema },
   openapiProvenance: { path: OPENAPI_PROVENANCE_SCHEMA_PATH, schema: openApiProvenanceSchema },
   openapiUnresolved: { path: OPENAPI_UNRESOLVED_SCHEMA_PATH, schema: openApiUnresolvedSchema },
+  plugins: { path: PLUGINS_SCHEMA_PATH, schema: pluginsSchema },
 } as const;
 
 export async function writeFoundationalArtifactSchemas(outputDir: string, secrets: string[]): Promise<void> {

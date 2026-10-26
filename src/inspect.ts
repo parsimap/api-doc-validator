@@ -3,7 +3,9 @@ import path from 'node:path';
 import * as cheerio from 'cheerio';
 import { acquireDocumentation, documentationSourceInput } from './acquisition.js';
 import { createProfileRegistry, detectProfiles, type ProfileMatch } from './configuration/profiles.js';
-import { isHtmlSource, isOpenApiSource } from './configuration/sources.js';
+import { isHtmlSource, isOpenApiSource, isPluginSource } from './configuration/sources.js';
+import { PluginDiagnostics } from './plugins/diagnostics.js';
+import { extractPluginSource } from './plugins/sources.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -230,7 +232,8 @@ function renderText(report: InspectionReport): string {
  */
 export async function runInspection(config: ResolvedValidatorConfig, options: InspectionOptions = {}): Promise<{ report: InspectionReport; text: string }> {
   const secrets = collectSecrets(config);
-  const registry = createDefaultProviderRegistry();
+  const pluginDiagnostics = new PluginDiagnostics();
+  const registry = createDefaultProviderRegistry(config.extensions, pluginDiagnostics);
   const profiles = createProfileRegistry(config.profiles).registry;
   const capturedAt = nowIso();
   const acquisitions = await acquireDocumentation(config);
@@ -263,7 +266,7 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   }
 
   for (const source of config.sources.filter((candidate) => !isHtmlSource(candidate))) {
-    inputs.push(await inspectFileSource(source, registry, fetchText, capturedAt));
+    inputs.push(await inspectFileSource(source, registry, fetchText, capturedAt, pluginDiagnostics));
   }
 
   const failures = acquisitions.flatMap(({ source, crawl }) => crawl.failures.map((failure) => ({
@@ -308,9 +311,11 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   return { report, text: renderText(report) };
 }
 
-async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, fetchText: TextFetcher, capturedAt: string): Promise<InspectedInput> {
+async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, fetchText: TextFetcher, capturedAt: string, pluginDiagnostics: PluginDiagnostics): Promise<InspectedInput> {
   let result: ExtractionResult;
-  if (isOpenApiSource(source)) {
+  if (isPluginSource(source)) {
+    result = (await extractPluginSource(source, registry, fetchText, capturedAt, pluginDiagnostics)).result;
+  } else if (isOpenApiSource(source)) {
     result = await extractSpecification({ location: source.location, locator: source.configuredLocation, settings: source.openapi, configuredSource: configuredSourceReference(source) }, registry, fetchText, capturedAt);
   } else if (source.kind === 'manual/contract') {
     const text = await fs.readFile(source.location, 'utf8');

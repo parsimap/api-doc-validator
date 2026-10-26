@@ -62,9 +62,10 @@ function shouldRetry(result: ExecutionResponse): boolean {
 
 export function createHttpExecutor(config: ResolvedValidatorConfig): { execute: (request: MaterializedRequest, meta?: Partial<VerificationCase>) => Promise<Execution> } {
   const limiter = new HostLimiter(config.request.minIntervalMsPerHost);
-  const secrets = collectSecrets(config);
 
   async function execute(request: MaterializedRequest, meta: Partial<VerificationCase> = {}): Promise<Execution> {
+    // Read per request: credentials acquired during the run join the redaction set as they appear.
+    const secrets = collectSecrets(config);
     const method = String(request.method ?? 'GET').toUpperCase();
     const attempts: ExecutionResponse[] = [];
 

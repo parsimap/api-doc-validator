@@ -22,6 +22,8 @@ import {
   RESPONSE_CATALOG_SCHEMA_VERSION,
   OPENAPI_PROVENANCE_SCHEMA_VERSION,
   OPENAPI_UNRESOLVED_SCHEMA_VERSION,
+  PLUGINS_SCHEMA_PATH,
+  PLUGINS_SCHEMA_VERSION,
   MANIFEST_SCHEMA_PATH,
   INVENTORY_SCHEMA_PATH,
   FINDINGS_CATALOG_SCHEMA_PATH,
@@ -31,6 +33,7 @@ import {
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
 import { assertValidArtifact } from './artifact-validation.js';
+import type { PluginsArtifact } from './plugins-artifact.js';
 import { collectSecrets } from '../redact.js';
 import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
 import { nowIso, writeJson, writeText } from '../util.js';
@@ -95,6 +98,8 @@ export interface RunArtifactInput {
   extractionCoverage?: ExtractionCoverageArtifact;
   /** Output-relative paths of the optional candidate OpenAPI package. */
   openapiCandidate?: { specification: string; provenance: string; unresolved: string };
+  /** The plugin registry; written as plugins.json when plugins are configured. */
+  plugins?: PluginsArtifact;
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
@@ -204,6 +209,7 @@ function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessAr
     readiness.outcome === 'blocked' ? { code: 'RELEASE_BLOCKED', count: readiness.operations.filter((operation) => operation.outcome === 'blocked').length || 1 } : null,
     readiness.outcome === 'review-required' ? { code: 'RELEASE_REVIEW_REQUIRED', count: readiness.operations.filter((operation) => operation.outcome === 'review-required').length } : null,
     readiness.unusedExceptions.length ? { code: 'UNUSED_READINESS_EXCEPTIONS', count: readiness.unusedExceptions.length } : null,
+    input.plugins?.diagnostics.length ? { code: 'PLUGIN_FAILURES', count: input.plugins.diagnostics.length } : null,
   ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
 }
 
@@ -244,13 +250,17 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       maxPages: input.config.maxPages,
       request: input.config.request,
       probe: input.config.probe,
+      acceptance: { classifier: input.config.acceptance?.classifier ?? 'application-status' },
       authentication: {
+        type: input.config.auth.type ?? 'static',
+        provider: input.config.auth.provider,
         headerNames: Object.keys(input.config.auth.headers).sort(),
         queryNames: Object.keys(input.config.auth.query).sort(),
       },
     },
     providers,
     adapters,
+    plugins: (input.plugins?.plugins ?? []).map((plugin) => ({ name: plugin.name, version: plugin.version, apiVersion: plugin.apiVersion })),
     schemaVersions: {
       manifest: MANIFEST_SCHEMA_VERSION,
       inventory: INVENTORY_SCHEMA_VERSION,
@@ -273,6 +283,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       findings: FINDINGS_CATALOG_SCHEMA_VERSION,
       decisions: DECISIONS_CATALOG_SCHEMA_VERSION,
       releaseReadiness: RELEASE_READINESS_SCHEMA_VERSION,
+      plugins: PLUGINS_SCHEMA_VERSION,
       compatibilityIndex: 6,
     },
     statistics: {
@@ -304,6 +315,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       openapiCandidateSpecification: input.openapiCandidate?.specification,
       openapiCandidateProvenance: input.openapiCandidate?.provenance,
       openapiCandidateUnresolved: input.openapiCandidate?.unresolved,
+      plugins: input.plugins?.plugins.length ? 'plugins.json' : undefined,
       planningContracts: input.coreArtifacts.planningContracts,
       resolvedContracts: input.coreArtifacts.resolvedContracts,
     },
@@ -353,6 +365,8 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
   assertValidArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness, 'release-readiness.json');
   for (const entry of maps) assertValidArtifact(SOURCE_MAP_SCHEMA_PATH, entry.artifact, entry.reference);
   if (input.extractionCoverage) assertValidArtifact(EXTRACTION_COVERAGE_SCHEMA_PATH, input.extractionCoverage, 'extraction-coverage.json');
+  const writePlugins = Boolean(input.plugins?.plugins.length);
+  if (writePlugins) assertValidArtifact(PLUGINS_SCHEMA_PATH, input.plugins, 'plugins.json');
   const secrets = collectSecrets(input.config);
   await Promise.all([
     writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
@@ -364,6 +378,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ mani
     writeText(path.join(input.config.outputDir, 'run-review.md'), runReview, secrets),
     ...maps.map((entry) => writeJson(path.join(input.config.outputDir, ...entry.reference.split('/')), entry.artifact, secrets)),
     ...(input.extractionCoverage ? [writeJson(path.join(input.config.outputDir, 'extraction-coverage.json'), input.extractionCoverage, secrets)] : []),
+    ...(writePlugins ? [writeJson(path.join(input.config.outputDir, 'plugins.json'), input.plugins, secrets)] : []),
   ]);
   return { manifest: runManifest, inventory, index, readiness };
 }

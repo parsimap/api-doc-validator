@@ -1,6 +1,9 @@
 import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
 import type { ReconciliationConfiguration } from './reconciliation/configured.js';
 import type { ReadinessConfiguration } from './output/release-readiness.js';
+import type { PluginConfig } from './plugins/load.js';
+import type { ExtensionRegistry } from './plugins/registry.js';
+import type { AuthenticationConfig } from './configuration/authentication.js';
 
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
@@ -153,6 +156,8 @@ export interface ProbeSettings {
   testEnums: boolean;
   testInvalidEnums: boolean;
   testDocumentedBounds: boolean;
+  /** Upper bound on probes each plugin probe provider may add per operation. */
+  maxProbesPerProvider?: number;
 }
 
 export interface ValidatorConfig {
@@ -168,8 +173,14 @@ export interface ValidatorConfig {
   deny?: string[];
   request?: RequestSettings;
   probe?: ProbeSettings;
-  acceptance?: { applicationStatus?: ApplicationStatusPolicy };
-  auth: { headers: Record<string, string>; query: Record<string, string> };
+  acceptance?: {
+    /** Acceptance classifier: `application-status` (default), `http-status`, `boolean-field`, or a plugin classifier. */
+    classifier?: string;
+    applicationStatus?: ApplicationStatusPolicy;
+    /** Settings for the `boolean-field` classifier. */
+    booleanField?: { path: string; acceptedValue?: boolean };
+  };
+  auth: AuthenticationConfig;
   manualOverrides?: Record<string, unknown>;
   sources?: SourceConfig[];
   profiles?: Record<string, ProfileDefinition>;
@@ -177,6 +188,10 @@ export interface ValidatorConfig {
   readiness?: ReadinessConfiguration;
   /** Optional candidate OpenAPI package projected from resolved contracts. */
   openapiOutput?: { enabled?: boolean; title?: string; version?: string };
+  /** Explicitly configured local plugins. */
+  plugins?: PluginConfig[];
+  /** Credentials acquired during the run (for example by authentication providers), redacted from every output. */
+  runtimeSecrets?: Set<string>;
   [key: string]: unknown;
 }
 
@@ -198,6 +213,8 @@ export interface ResolvedValidatorConfig extends ValidatorConfig {
   sources: ResolvedSourceConfig[];
   /** Unselected sources kept in the registry because selected sources' lineage references them. */
   referencedSources?: ResolvedSourceConfig[];
+  /** Loaded plugins and their contributions; never serialized. */
+  extensions?: ExtensionRegistry;
 }
 
 export interface MaterializeConfig {
@@ -316,6 +333,8 @@ export interface ProbePlan {
   generatedSelected?: number;
   /** Generated cases left out by bounded selection, kept so plans can explain omissions. */
   omitted?: VerificationCase[];
+  /** Specific omission reasons by case ID; cases without one were cut by the global cap. */
+  omissionReasons?: Record<string, string>;
 }
 
 export interface ShapeField {

@@ -189,6 +189,32 @@ export async function validateOutputPackageReferences(outputDir: string): Promis
     }
   }
 
+  // Plugin identity must resolve: every plugin-attributed source names a loaded plugin, and every
+  // plugin diagnostic names a loaded plugin and, when operation-scoped, a known operation.
+  const pluginsReference = typeof manifestArtifacts.plugins === 'string' ? manifestArtifacts.plugins : undefined;
+  const pluginsPath = pluginsReference ? path.resolve(root, pluginsReference) : undefined;
+  const pluginRegistry = pluginsPath && checked.get(pluginsPath) ? await readJson(pluginsPath, 'plugins.json', issues) : undefined;
+  const loadedPlugins = new Map((Array.isArray(pluginRegistry?.plugins) ? pluginRegistry.plugins.map(record) : []).map((plugin) => [String(plugin.name), plugin]));
+  for (const plugin of Array.isArray(manifest?.plugins) ? manifest.plugins.map(record) : []) {
+    const loaded = loadedPlugins.get(String(plugin.name));
+    if (!loaded || loaded.version !== plugin.version) issues.push({ artifact: 'manifest.json', reference: String(plugin.name), message: 'Manifest plugin is not described by plugins.json' });
+  }
+  for (const diagnostic of Array.isArray(pluginRegistry?.diagnostics) ? pluginRegistry.diagnostics.map(record) : []) {
+    const name = String(record(diagnostic.plugin).name);
+    if (!loadedPlugins.has(name)) issues.push({ artifact: 'plugins.json', reference: name, message: 'Plugin diagnostic names a plugin that was not loaded' });
+    if (typeof diagnostic.operationId === 'string' && !inventoryByOperation.has(diagnostic.operationId)) issues.push({ artifact: 'plugins.json', reference: diagnostic.operationId, message: 'Plugin diagnostic references an unknown operation' });
+    for (const reference of strings(diagnostic.endpointReport)) await check('plugins.json', reference);
+  }
+  if (sourcesPath) {
+    const registry = await readJson(sourcesPath, 'sources.json', issues);
+    for (const source of Array.isArray(registry?.sources) ? registry.sources.map(record) : []) {
+      const plugin = record(source.plugin);
+      if (source.plugin === undefined) continue;
+      const loaded = loadedPlugins.get(String(plugin.name));
+      if (!loaded || loaded.version !== plugin.version) issues.push({ artifact: 'sources.json', reference: String(source.id), message: `Source is attributed to plugin ${String(plugin.name)}, which plugins.json does not describe` });
+    }
+  }
+
   const readinessIds = new Set<string>();
   for (const operationValue of Array.isArray(readiness?.operations) ? readiness.operations : []) {
     const operation = record(operationValue);

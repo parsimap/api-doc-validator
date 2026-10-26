@@ -119,6 +119,18 @@ const subjectMatchSchema = {
   additionalProperties: false,
 } as const;
 
+const pluginSchema = {
+  type: 'object',
+  required: ['module'],
+  properties: {
+    module: nonEmptyString,
+    options: { type: 'object' },
+    allowNetwork: { type: 'boolean' },
+    secrets: { type: 'object', additionalProperties: { type: 'string' } },
+  },
+  additionalProperties: false,
+} as const;
+
 export const reconciliationSchema = {
   type: 'object',
   properties: {
@@ -188,12 +200,20 @@ export const configurationFileSchema = {
         testEnums: { type: 'boolean' },
         testInvalidEnums: { type: 'boolean' },
         testDocumentedBounds: { type: 'boolean' },
+        maxProbesPerProvider: { type: 'integer', minimum: 0 },
       },
       additionalProperties: false,
     },
     acceptance: {
       type: 'object',
       properties: {
+        classifier: nonEmptyString,
+        booleanField: {
+          type: 'object',
+          required: ['path'],
+          properties: { path: nonEmptyString, acceptedValue: { type: 'boolean' } },
+          additionalProperties: false,
+        },
         applicationStatus: {
           type: 'object',
           properties: {
@@ -209,8 +229,16 @@ export const configurationFileSchema = {
     auth: {
       type: 'object',
       properties: {
+        type: { enum: ['static', 'bearer', 'basic', 'api-key', 'cookie', 'plugin'] },
         headers: { type: 'object', additionalProperties: { type: 'string' } },
         query: { type: 'object', additionalProperties: { type: 'string' } },
+        token: { type: 'string' },
+        username: { type: 'string' },
+        password: { type: 'string' },
+        in: { enum: ['header', 'query'] },
+        name: nonEmptyString,
+        value: { type: 'string' },
+        provider: nonEmptyString,
       },
       additionalProperties: false,
     },
@@ -224,6 +252,7 @@ export const configurationFileSchema = {
       properties: { enabled: { type: 'boolean' }, title: nonEmptyString, version: nonEmptyString },
       additionalProperties: false,
     },
+    plugins: { type: 'array', items: pluginSchema },
   },
   additionalProperties: false,
 } as const;
@@ -258,6 +287,15 @@ const RENAMED_FIELDS: Record<string, Record<string, string>> = {
     selectors: 'html',
     version: 'revision',
   },
+  plugin: {
+    path: 'module',
+    file: 'module',
+    package: 'module',
+    config: 'options',
+    settings: 'options',
+    network: 'allowNetwork',
+    env: 'secrets',
+  },
   html: {
     content: 'contentSelector',
     contentRoot: 'contentSelector',
@@ -270,6 +308,7 @@ const RENAMED_FIELDS: Record<string, Record<string, string>> = {
 function renameContext(instancePath: string): string | undefined {
   if (instancePath === '') return '';
   if (/^\/sources\/\d+$/.test(instancePath)) return 'source';
+  if (/^\/plugins\/\d+$/.test(instancePath)) return 'plugin';
   if (/\/html$/.test(instancePath)) return 'html';
   return undefined;
 }

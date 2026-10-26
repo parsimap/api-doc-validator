@@ -1,4 +1,5 @@
 import type { OptionalScalar, ValidatorConfig } from './types.js';
+import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
 
 const SENSITIVE_KEY = /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
 const SENSITIVE_PARAMETER_NAME = /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
@@ -17,7 +18,8 @@ function redactCredentialAssignments(value: string): string {
     sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match);
 }
 
-export function collectSecrets(config: Pick<ValidatorConfig, 'auth'>): string[] {
+/** Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime. */
+export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>): string[] {
   const secrets = new Set<string>();
   const visit = <T>(v: T): void => {
     if (typeof v === 'string') {
@@ -29,6 +31,11 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'>): string[] 
   };
   visit(config.auth?.headers ?? {});
   visit(config.auth?.query ?? {});
+  visit(CREDENTIAL_FIELDS.map((field) => config.auth?.[field]));
+  // Declared plugin secrets and acquired credentials are known credentials, so they are redacted at
+  // any length; the length heuristic above applies only to unclassified configured values.
+  const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
+  for (const value of known) if (typeof value === 'string' && value && !value.includes('${')) secrets.add(value);
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 

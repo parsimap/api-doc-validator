@@ -17,7 +17,15 @@ import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
-import { isOpenApiSource } from './configuration/sources.js';
+import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
+import { PluginDiagnostics } from './plugins/diagnostics.js';
+import { extractPluginSource } from './plugins/sources.js';
+import { createRequestMaterializer } from './plugins/requests.js';
+import { createAuthenticator, type Authenticator } from './plugins/authentication.js';
+import { EMPTY_EXTENSION_REGISTRY } from './plugins/registry.js';
+import { createAcceptanceClassifier } from './plugins/classifiers.js';
+import { createPluginProbeGenerator } from './plugins/probes.js';
+import { buildPluginsArtifact, pluginFailureDecisions } from './output/plugins-artifact.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -119,11 +127,21 @@ function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorC
   };
 }
 
-async function executeCases(cases: VerificationCase[], config: ResolvedValidatorConfig, executor: ReturnType<typeof createHttpExecutor>): Promise<Execution[]> {
+async function executeCases(
+  cases: VerificationCase[],
+  config: ResolvedValidatorConfig,
+  executor: ReturnType<typeof createHttpExecutor>,
+  operation: string,
+  authenticator?: Authenticator,
+): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
     const safety = executionSafety(testCase.request, config);
     if (!safety.executable) return skippedExecution(testCase, config, safety.reason ?? 'blocked');
-    return executor.execute(testCase.request, testCase);
+    // Plugin credentials are acquired only for requests that passed the shared safety decision.
+    if (!authenticator) return executor.execute(testCase.request, testCase);
+    const authenticated = await authenticator.authenticate(testCase.request, operation);
+    if (authenticated.ok === false) return skippedExecution(testCase, config, authenticated.reason);
+    return executor.execute(authenticated.request, testCase);
   });
 }
 
@@ -158,6 +176,8 @@ async function main(): Promise<void> {
   }
 
   const config = await loadConfig(args.configPath, args);
+  config.runtimeSecrets = new Set();
+  const extensions = config.extensions ?? EMPTY_EXTENSION_REGISTRY;
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
 
@@ -169,7 +189,8 @@ async function main(): Promise<void> {
   const documentationRootByPage = new Map(acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => [page.url, source.location] as const)));
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
-  const providerRegistry = createDefaultProviderRegistry();
+  const pluginDiagnostics = new PluginDiagnostics();
+  const providerRegistry = createDefaultProviderRegistry(config.extensions, pluginDiagnostics);
   const extractionCapturedAt = nowIso();
   const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
   const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
@@ -207,9 +228,25 @@ async function main(): Promise<void> {
     evidenceLedger.addProviderResult(entry.result);
     providerResults.push(entry);
   }
+  // Plugin source kinds are read by the core and mapped by their plugin provider; a failing
+  // provider leaves its source unavailable without stopping the run.
+  const pluginSourceResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = [];
+  for (const source of config.sources.filter(isPluginSource)) {
+    const { result, failure } = await extractPluginSource(source, providerRegistry, fetchText, extractionCapturedAt, pluginDiagnostics);
+    console.log(failure
+      ? `[plugin] source=${source.id} provider=${source.provider} failed; continuing without it`
+      : `[plugin] source=${source.id} provider=${source.provider} loaded ${result.operationCandidates.length} operations`);
+    evidenceLedger.addProviderResult(result);
+    pluginSourceResults.push({ configuredSourceId: source.id, result });
+    providerResults.push({ configuredSourceId: source.id, result });
+  }
   const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
   // Specification operations are ordinary candidates; same-operation candidates merge below without precedence.
-  const extractedCandidates = [...manualContracts.candidates, ...openApiResults.flatMap(({ result }) => result.operationCandidates)];
+  const extractedCandidates = [
+    ...manualContracts.candidates,
+    ...openApiResults.flatMap(({ result }) => result.operationCandidates),
+    ...pluginSourceResults.flatMap(({ result }) => result.operationCandidates),
+  ];
   const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
   const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
     const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
@@ -301,6 +338,16 @@ async function main(): Promise<void> {
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: result.diagnostics,
     })),
+    pluginSources: pluginSourceResults.map(({ configuredSourceId, result }) => ({
+      configuredSourceId,
+      sourceId: result.source.id,
+      locator: result.source.locator,
+      provider: result.source.provider,
+      plugin: result.source.plugin,
+      completeness: result.completeness,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: result.diagnostics,
+    })),
     configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
       matchedKey: application.matchedKey,
       sourceId: application.result.source.id,
@@ -330,6 +377,10 @@ async function main(): Promise<void> {
   }, collectSecrets(config));
 
   const executor = createHttpExecutor(config);
+  const authenticationProvider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
+  const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics) : undefined;
+  const classify = createAcceptanceClassifier(config.acceptance, extensions, pluginDiagnostics);
+  const pluginProbes = extensions.probeProviders.length ? createPluginProbeGenerator(extensions.probeProviders, config.probe.maxProbesPerProvider, pluginDiagnostics) : undefined;
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
@@ -339,13 +390,17 @@ async function main(): Promise<void> {
     const contract = contracts[i];
     console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
     const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
-    const probePlan = generateVerificationCases(contract, { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot });
+    const probeConfig = { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot };
+    const probePlan = generateVerificationCases(contract, probeConfig, {
+      materialize: createRequestMaterializer(probeConfig, extensions, authenticator?.credentialNames, pluginDiagnostics),
+      pluginProbes,
+    });
     // The plan is validated and persisted before any request is sent, so proposed network activity
     // is reviewable even if the run is interrupted.
     const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
     const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
-    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
-    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
+    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor, probePlanArtifact.operationId, authenticator) : [];
+    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution, classify) }));
     executions = enrichExecutionEvidence(contract, executions);
     const observedShape = aggregateObservedShape(executions, contract);
     const documentedShape = aggregateDocumentedResponseShape(contract.sampleResponses, contract.documentedResponseFields, contract.sourceCompleteness);
@@ -359,6 +414,8 @@ async function main(): Promise<void> {
     });
 
     if (probePlan.blockedReason) comparison.unknowns.unshift(probePlan.blockedReason);
+    // A recoverable plugin failure that touched this operation becomes a pending review decision.
+    comparison.unknowns.push(...pluginFailureDecisions(probePlanArtifact.operationId, contract.documentationUrl, pluginDiagnostics.list()));
 
     const entry = await writeEndpointReport({
       config,
@@ -415,6 +472,8 @@ async function main(): Promise<void> {
     }))
     : undefined;
 
+  const pluginFailures = pluginDiagnostics.list();
+  if (pluginFailures.length) console.log(`[plugin] ${pluginFailures.length} recoverable plugin failure(s); see plugins.json`);
   const runArtifacts = await writeRunArtifacts({
     config,
     entries,
@@ -426,6 +485,7 @@ async function main(): Promise<void> {
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
     openapiCandidate,
+    plugins: buildPluginsArtifact(extensions, pluginFailures, new Map(entries.map((entry) => [operationId(entry.report.operation?.method ?? '', entry.report.operation?.path ?? ''), `endpoints/${entry.slug}/report.json`]))),
     extractionCoverage: buildExtractionCoverage({
       sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
       results: providerResults,

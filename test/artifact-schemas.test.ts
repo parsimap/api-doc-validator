@@ -23,7 +23,8 @@ import {
 import { validateArtifact } from '../src/output/artifact-validation.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
-  assert.equal((sourceDescriptorSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.1.0');
+  // Source descriptor 1.2.0 adds the optional core-stamped plugin identity.
+  assert.equal((sourceDescriptorSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.2.0');
   assert.equal((evidenceItemSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.equal((sourceRegistrySchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   assert.equal((evidenceLedgerSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
@@ -55,6 +56,7 @@ test('publishes independently versioned source and evidence schemas', () => {
     'schemas/response-catalog.schema.json',
     'schemas/openapi-provenance.schema.json',
     'schemas/openapi-unresolved.schema.json',
+    'schemas/plugins.schema.json',
   ]);
 });
 
@@ -66,7 +68,9 @@ test('publishes endpoint report and execution evidence schemas', () => {
 });
 
 test('publishes run-level schemas from their independent artifact versions', () => {
-  for (const schema of [manifestSchema, inventorySchema, findingsCatalogSchema, decisionsCatalogSchema, evidenceIndexSchema]) {
+  // Manifest 1.1.0 adds the plugin registry.
+  assert.equal((manifestSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.1.0');
+  for (const schema of [inventorySchema, findingsCatalogSchema, decisionsCatalogSchema, evidenceIndexSchema]) {
     assert.equal((schema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
   }
   // Release readiness 1.1.0 adds configured gates and approved exceptions.

@@ -1,6 +1,6 @@
 import type { DocumentationContract, JsonValue } from '../types.js';
 
-export const SOURCE_DESCRIPTOR_SCHEMA_VERSION = '1.1.0' as const;
+export const SOURCE_DESCRIPTOR_SCHEMA_VERSION = '1.2.0' as const;
 export const EVIDENCE_ITEM_SCHEMA_VERSION = '1.0.0' as const;
 
 export type EvidenceModality = 'declared' | 'observed' | 'decided' | 'derived';
@@ -36,6 +36,12 @@ export interface SourceDescriptor {
   };
   scope?: SourceScope;
   lineage?: SourceLineage[];
+  /** The plugin whose provider or adapter produced this snapshot; stamped by the core, never by the plugin. */
+  plugin?: {
+    name: string;
+    version: string;
+    apiVersion: string;
+  };
 }
 
 export interface EvidenceSubject {

@@ -6,15 +6,11 @@ import { closestName } from './schema.js';
 import { mergeHtmlSettings, resolveProfile, validateHtmlSettings, type ProfileRegistry } from './profiles.js';
 import type { ConfigurationIssue, ResolvedSourceConfig, SourceConfig } from './model.js';
 import type { CliArgs, ValidatorConfig } from '../types.js';
+import { BUILT_IN_EXTENSION_NAMES, BUILT_IN_SOURCE_KIND_PROVIDERS, EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from '../plugins/registry.js';
 
 /** Built-in providers by source kind. Kinds are namespaced strings, not a closed core enum. */
-export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> = {
-  'documentation/html': 'html-documentation',
-  'collection/postman': 'postman-collection',
-  'manual/contract': 'manual-contract',
-  'openapi/document': 'openapi-document',
-};
-export const DOCUMENTATION_ADAPTERS: readonly string[] = ['html-semantic'];
+export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> = BUILT_IN_SOURCE_KIND_PROVIDERS;
+export const DOCUMENTATION_ADAPTERS: readonly string[] = BUILT_IN_EXTENSION_NAMES['documentation-adapter'];
 
 export const LEGACY_DOCUMENTATION_SOURCE_ID = 'documentation';
 export const LEGACY_POSTMAN_SOURCE_ID = 'postman-collection';
@@ -32,6 +28,11 @@ export function isOpenApiSource(source: Pick<SourceConfig, 'kind'>): boolean {
 
 function isFileSource(source: Pick<SourceConfig, 'kind'>): boolean {
   return !isHtmlSource(source);
+}
+
+/** A source whose kind a plugin evidence provider claims. */
+export function isPluginSource(source: Pick<SourceConfig, 'kind'>): boolean {
+  return !Object.hasOwn(BUILT_IN_SOURCE_KIND_PROVIDERS, source.kind);
 }
 
 /** Synthesizes sources from the pre-Phase 2 top-level fields so simple configurations keep working. */
@@ -68,6 +69,8 @@ export interface SourceResolutionInput {
   fileConfig: Record<string, unknown>;
   cli: CliArgs;
   profiles: ProfileRegistry;
+  /** Plugin-provided source kinds and documentation adapters. */
+  extensions?: ExtensionRegistry;
 }
 
 function absoluteHttpUrl(value: string): string | undefined {
@@ -105,6 +108,9 @@ function lineageClosure(declared: readonly SourceConfig[], selected: ReadonlySet
 
 export async function resolveSources(input: SourceResolutionInput): Promise<SourceResolution> {
   const { config, fileConfig, cli, profiles } = input;
+  const extensions = input.extensions ?? EMPTY_EXTENSION_REGISTRY;
+  const kindProviders = extensions.sourceKindProviders();
+  const adapters = extensions.documentationAdapterNames();
   const issues: ConfigurationIssue[] = [];
   const configured = Array.isArray(config.sources) ? config.sources as SourceConfig[] : undefined;
 
@@ -142,17 +148,17 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
   const resolved: ResolvedSourceConfig[] = [];
   for (const [index, source] of declared.entries()) {
     const at = legacy ? (isHtmlSource(source) ? 'docsRoot' : 'postmanCollection') : `sources.${index}`;
-    const expectedProvider = SOURCE_KIND_PROVIDERS[source.kind];
+    const expectedProvider = kindProviders[source.kind];
     if (!expectedProvider) {
       issues.push({
         path: `${at}.kind`,
         message: `No provider is registered for source kind "${source.kind}".`,
-        suggestion: `Supported kinds: ${Object.keys(SOURCE_KIND_PROVIDERS).join(', ')}`,
+        suggestion: `Supported kinds: ${Object.keys(kindProviders).join(', ')}. Plugin source kinds require the plugin to be configured in "plugins"`,
       });
       continue;
     }
     if (source.provider && source.provider !== expectedProvider) {
-      const known = Object.values(SOURCE_KIND_PROVIDERS);
+      const known = Object.values(kindProviders);
       issues.push({
         path: `${at}.provider`,
         message: known.includes(source.provider)
@@ -169,8 +175,8 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
     if (source.openapi !== undefined && !isHtmlSource(source) && !isOpenApiSource(source)) {
       issues.push({ path: `${at}.openapi`, message: '"openapi" applies only to openapi/document and documentation/html sources.' });
     }
-    if (source.adapter && !DOCUMENTATION_ADAPTERS.includes(source.adapter)) {
-      issues.push({ path: `${at}.adapter`, message: `Unknown documentation adapter "${source.adapter}".`, suggestion: `Available adapters: ${DOCUMENTATION_ADAPTERS.join(', ')}` });
+    if (source.adapter && !adapters.includes(source.adapter)) {
+      issues.push({ path: `${at}.adapter`, message: `Unknown documentation adapter "${source.adapter}".`, suggestion: `Available adapters: ${adapters.join(', ')}` });
     }
     for (const [lineageIndex, lineage] of (source.lineage ?? []).entries()) {
       if (lineage.sourceId === source.id) issues.push({ path: `${at}.lineage.${lineageIndex}.sourceId`, message: 'A source cannot declare lineage to itself' });
@@ -218,7 +224,7 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
         deny: source.deny ?? config.deny ?? [],
         legacy: legacy || undefined,
       });
-    } else if (isOpenApiSource(source) && absoluteHttpUrl(source.location)) {
+    } else if ((isOpenApiSource(source) || isPluginSource(source)) && absoluteHttpUrl(source.location)) {
       // Remote specifications are fetched during acquisition, never during configuration validation.
       resolved.push({ ...source, configuredLocation: source.location, location: absoluteHttpUrl(source.location), provider: expectedProvider, legacy: legacy || undefined });
     } else if (isFileSource(source)) {
@@ -259,7 +265,7 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
   }
   const referencedSources = selectedIds
     ? lineageClosure(declared, new Set(resolved.map((source) => source.id))).flatMap((source): ResolvedSourceConfig[] => {
-      const provider = SOURCE_KIND_PROVIDERS[source.kind];
+      const provider = kindProviders[source.kind];
       return provider ? [{ ...source, configuredLocation: source.location, provider, acquired: false }] : [];
     })
     : [];
