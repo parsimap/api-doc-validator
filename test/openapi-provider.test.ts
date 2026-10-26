@@ -143,3 +143,32 @@ test('unsupported versions, syntax errors, and schema violations become diagnost
   assert.equal(invalid.operationCandidates.length, 1, 'extraction continues past schema violations');
   assert.equal(invalid.completeness, 'partial');
 });
+
+test('schemas nested in externally referenced parameters, bodies, and responses resolve against their own document', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'openapi-nested-'));
+  await fs.mkdir(path.join(dir, 'schemas'));
+  await fs.mkdir(path.join(dir, 'paths'));
+  const write = (name: string, value: unknown) => fs.writeFile(path.join(dir, name), JSON.stringify(value));
+  await write('schemas/common.json', { type: 'integer', minimum: 1 });
+  await write('schemas/param.json', { name: 'limit', in: 'query', schema: { $ref: 'common.json' } });
+  await write('schemas/item.json', { type: 'object', required: ['id'], properties: { id: { $ref: 'common.json' } } });
+  await write('schemas/body.json', { required: true, content: { 'application/json': { schema: { $ref: 'item.json' } } } });
+  await write('schemas/ok.json', { description: 'OK', content: { 'application/json': { schema: { $ref: 'item.json' } } } });
+  await write('paths/items.json', {
+    post: {
+      parameters: [{ $ref: '../schemas/param.json' }],
+      requestBody: { $ref: '../schemas/body.json' },
+      responses: { '201': { $ref: '../schemas/ok.json' } },
+    },
+  });
+  await write('api.json', { openapi: '3.1.0', info: { title: 'Nested', version: '1' }, paths: { '/items': { $ref: 'paths/items.json' } } });
+
+  const result = await extractSpecification({ location: path.join(dir, 'api.json'), locator: 'api.json' }, createDefaultProviderRegistry(), noNetwork, capturedAt);
+  assert.ok(!result.diagnostics.some((diagnostic) => /REFERENCE/.test(diagnostic.code)), JSON.stringify(result.diagnostics.filter((diagnostic) => /REFERENCE/.test(diagnostic.code))));
+  const create = contract(result, 'operation:post:/items');
+  assert.deepEqual(create.parameters?.map((parameter) => [parameter.name, parameter.type, parameter.min]), [['limit', 'integer', 1]]);
+  const bodySchema = create.requestBody?.content[0].schema as Record<string, any>;
+  assert.equal(bodySchema.properties.id.type, 'integer');
+  assert.equal(bodySchema.properties.id['x-source-ref'], 'schemas/common.json#');
+  assert.deepEqual(create.documentedResponseFields?.map((field) => [field.path, field.type, field.required]), [['id', 'integer', true]]);
+});

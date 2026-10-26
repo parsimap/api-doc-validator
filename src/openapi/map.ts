@@ -159,6 +159,8 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
     const pathItem = dereference(rawPathItem, baseUri, rootContext, pathPointer);
     if (!pathItem || !isObject(pathItem.value)) continue;
     const item = pathItem.value as JsonObject;
+    // Everything inside a referenced path item resolves relative to the document that holds it.
+    const itemUri = pathItem.uri;
     const pathServers = serverUrls(item.servers, options.locator);
     for (const method of HTTP_METHODS) {
       const rawOperation = item[method];
@@ -174,23 +176,23 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
       let complete = true;
 
       // Operation parameters override path-level parameters with the same name and location.
-      const parameterEntries = new Map<string, { value: JsonObject; pointer: string; refs: string[] }>();
+      const parameterEntries = new Map<string, { value: JsonObject; pointer: string; refs: string[]; uri: string }>();
       for (const [source, list] of [['path', item.parameters], ['operation', operation.parameters]] as const) {
         if (!Array.isArray(list)) continue;
         list.forEach((entry, index) => {
           const pointer = `${source === 'path' ? pathPointer : operationPointer}/parameters/${index}`;
-          const resolved = dereference(entry, baseUri, ctx, pointer);
+          const resolved = dereference(entry, itemUri, ctx, pointer);
           if (!resolved || !isObject(resolved.value)) {
             complete = false;
             return;
           }
           const value = resolved.value as JsonObject;
-          parameterEntries.set(`${value.in}:${value.name}`, { value, pointer, refs: resolved.refs });
+          parameterEntries.set(`${value.in}:${value.name}`, { value, pointer, refs: resolved.refs, uri: resolved.uri });
         });
       }
       const parameters: ParameterContract[] = [];
       const parameterRefs = new Map<number, string[]>();
-      for (const { value, pointer, refs } of parameterEntries.values()) {
+      for (const { value, pointer, refs, uri } of parameterEntries.values()) {
         const location = String(value.in ?? '');
         const name = text(value.name);
         if (!name || !PARAMETER_LOCATIONS.has(location)) {
@@ -204,7 +206,7 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
           if (isObject(media)) schemaNode = media.schema;
           diagnose(ctx, 'OPENAPI_PARAMETER_CONTENT', 'info', `Parameter ${name} is serialized as ${mediaType}; only its schema is recorded.`, pointer);
         }
-        const resolvedSchema = resolveSchema(schemaNode, baseUri, ctx, `${pointer}/schema`);
+        const resolvedSchema = resolveSchema(schemaNode, uri, ctx, `${pointer}/schema`);
         const schema = isObject(resolvedSchema) ? (nullableBranch(resolvedSchema as JsonObject) ?? resolvedSchema as JsonObject) : {};
         const { type, nullable } = schemaType(schema);
         const items = isObject(schema.items) ? schema.items as JsonObject : undefined;
@@ -234,22 +236,22 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
         }
       }
 
-      const bodyContent = (content: unknown, at: string): BodyContent[] => isObject(content)
+      const bodyContent = (content: unknown, at: string, uri: string): BodyContent[] => isObject(content)
         ? Object.entries(content).map(([mediaType, media]) => definedOnly({
           mediaType,
-          schema: isObject(media) && media.schema !== undefined ? resolveSchema(media.schema, baseUri, ctx, `${at}/${encodePointer([mediaType]).slice(1)}/schema`) : undefined,
+          schema: isObject(media) && media.schema !== undefined ? resolveSchema(media.schema, uri, ctx, `${at}/${encodePointer([mediaType]).slice(1)}/schema`) : undefined,
           example: isObject(media) ? firstExample(media as JsonObject) : undefined,
         }))
         : [];
 
       let requestBody: DocumentationContract['requestBody'];
       if (operation.requestBody !== undefined) {
-        const body = dereference(operation.requestBody, baseUri, ctx, `${operationPointer}/requestBody`);
+        const body = dereference(operation.requestBody, itemUri, ctx, `${operationPointer}/requestBody`);
         if (body && isObject(body.value)) {
           requestBody = definedOnly({
             required: body.value.required === true,
             description: text(body.value.description),
-            content: bodyContent(body.value.content, `${operationPointer}/requestBody/content`),
+            content: bodyContent(body.value.content, `${operationPointer}/requestBody/content`, body.uri),
             evidence: { class: 'openapi', source: `${operationPointer}/requestBody` },
           });
         } else {
@@ -264,7 +266,7 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
           diagnose(ctx, 'OPENAPI_INVALID_RESPONSE_STATUS', 'warning', `Response key ${status} is not a status code, range, or "default".`, responsePointer);
           continue;
         }
-        const response = dereference(rawResponse, baseUri, ctx, responsePointer);
+        const response = dereference(rawResponse, itemUri, ctx, responsePointer);
         if (!response || !isObject(response.value)) {
           complete = false;
           continue;
@@ -272,7 +274,7 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
         documentedResponses.push(definedOnly({
           status: status.toLowerCase() === 'default' ? 'default' : status.toUpperCase(),
           description: text(response.value.description),
-          content: bodyContent(response.value.content, `${responsePointer}/content`),
+          content: bodyContent(response.value.content, `${responsePointer}/content`, response.uri),
           evidence: { class: 'openapi', source: responsePointer },
         }));
       }
