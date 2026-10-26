@@ -144,6 +144,8 @@ export async function loadDocumentSet(
 ): Promise<DocumentSet> {
   const diagnostics: ExtractionDiagnostic[] = [];
   const failed = new Set<string>();
+  /** Requested location → final location, for reference documents that were redirected. */
+  const servedFrom = new Map<string, string>();
   let loaded = 1;
   const diagnostic = (code: string, message: string, reference: string, suggestion?: string): void => {
     diagnostics.push({ code, severity: 'warning', message, sourceId, suggestion, details: { reference } });
@@ -180,6 +182,7 @@ export async function loadDocumentSet(
       // The fetcher refuses disallowed redirect hops itself; this also covers fetchers that follow redirects on their own.
       const escaped = withoutHash(result.finalUrl) !== target ? referenceDenial(withoutHash(result.finalUrl), rootLocation, policy) : undefined;
       if (escaped) fail('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', `External reference ${target} redirected outside the allowed locations (${escaped}).`);
+      if (withoutHash(result.finalUrl) !== target) servedFrom.set(target, withoutHash(result.finalUrl));
       return result.text;
     },
   };
@@ -189,7 +192,20 @@ export async function loadDocumentSet(
     parse(file: FileInfo): unknown {
       const text = typeof file.data === 'string' ? file.data : Buffer.from(file.data as Uint8Array).toString('utf8');
       try {
-        return parseDocumentText(text, locator(file.url)).value;
+        const value = parseDocumentText(text, locator(file.url)).value;
+        // The parser keys each document by the requested URL. A redirected document's relative
+        // references must still resolve against where it was served, so they are made absolute here;
+        // the guard then checks each rebased target like any other reference.
+        const served = servedFrom.get(withoutHash(file.url));
+        if (!served) return value;
+        diagnostics.push({
+          code: 'OPENAPI_EXTERNAL_REFERENCE_REDIRECTED',
+          severity: 'info',
+          message: `External reference ${locator(file.url)} was served from ${served}; its relative references resolve against that location.`,
+          sourceId,
+          details: { reference: locator(file.url), served },
+        });
+        return rebaseReferences(value, served);
       } catch (error) {
         failed.add(withoutHash(file.url));
         diagnostic('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', errorMessage(error), locator(file.url));
@@ -215,6 +231,22 @@ export async function loadDocumentSet(
   }
   const documents = refParser.$refs.paths().filter((location) => !failed.has(withoutHash(location))).map(locator);
   return { rootLocation, refs: refParser.$refs, documents: [rootLocator, ...documents.filter((entry) => entry !== rootLocator)], diagnostics };
+}
+
+/** Rewrites relative non-fragment `$ref` values to absolute URLs against `base`; fragments stay document-local. */
+export function rebaseReferences(value: unknown, base: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => rebaseReferences(item, base));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (key === '$ref' && typeof item === 'string' && !item.startsWith('#')) {
+      try {
+        return [key, new URL(item, base).toString()];
+      } catch {
+        return [key, item];
+      }
+    }
+    return [key, rebaseReferences(item, base)];
+  }));
 }
 
 /** External `$ref` strings in a document, in document order. */

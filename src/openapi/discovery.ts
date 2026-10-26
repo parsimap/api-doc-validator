@@ -229,7 +229,8 @@ export async function discoverSpecifications(page: DocumentationPage, options: D
       diagnostics.push({ code: 'OPENAPI_DISCOVERY_SCRIPT_UNAVAILABLE', severity: 'warning', message: `Configuration script ${scriptUrl} could not be read: ${result.error ?? `HTTP ${result.status}`}.` });
       continue;
     }
-    scanScript(result.text, scriptUrl, findings, diagnostics);
+    // Relative bootstrap values resolve against where the script was served, after any redirect.
+    scanScript(result.text, result.finalUrl, findings, diagnostics);
   }
   for (const { url } of findings.configUrls) {
     if (!admitted(url, page.url, allow)) {
@@ -247,10 +248,12 @@ export async function discoverSpecifications(page: DocumentationPage, options: D
       diagnostics.push({ code: 'OPENAPI_DISCOVERY_SCRIPT_UNAVAILABLE', severity: 'warning', message: `Swagger UI configuration ${url} could not be read as JSON.` });
       continue;
     }
+    // Relative entries resolve against where the configuration was served, after any redirect.
+    const served = result.finalUrl;
     const record = config as { url?: unknown; urls?: unknown };
-    if (typeof record.url === 'string') findings.candidates.push({ framework: 'swagger-ui', mode: 'linked', url: new URL(record.url, url).toString(), foundIn: url, pattern: 'configUrl.url' });
+    if (typeof record.url === 'string') findings.candidates.push({ framework: 'swagger-ui', mode: 'linked', url: new URL(record.url, served).toString(), foundIn: served, pattern: 'configUrl.url' });
     for (const entry of Array.isArray(record.urls) ? record.urls : []) {
-      if (entry && typeof entry.url === 'string') findings.candidates.push({ framework: 'swagger-ui', mode: 'linked', url: new URL(entry.url, url).toString(), foundIn: url, pattern: 'configUrl.urls', name: typeof entry.name === 'string' ? entry.name : undefined });
+      if (entry && typeof entry.url === 'string') findings.candidates.push({ framework: 'swagger-ui', mode: 'linked', url: new URL(entry.url, served).toString(), foundIn: served, pattern: 'configUrl.urls', name: typeof entry.name === 'string' ? entry.name : undefined });
     }
   }
 
