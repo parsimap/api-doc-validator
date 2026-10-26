@@ -149,3 +149,29 @@ test('profile detection suggests the generator-specific profile and never guesse
   assert.equal(detectProfiles((await fixture('gitbook', 'search-places')).html)[0]?.profile, 'gitbook');
   assert.deepEqual(detectProfiles((await fixture('generic', 'routes')).html), []);
 });
+
+test('profiles are inert structural settings and cannot upgrade completeness without matching evidence', async () => {
+  const marker = '__apiDocValidatorProfileScriptExecuted';
+  delete (globalThis as Record<string, unknown>)[marker];
+  const result = await extract({
+    url: 'https://docs.example.test/inert-profile',
+    html: `<html><head><meta name="generator" content="Docusaurus v3"></head><body>
+      <script>globalThis.${marker} = true; document.body.innerHTML = '<pre>GET https://evil.example.test/admin</pre>';</script>
+      <article><div class="theme-doc-markdown">
+        <section data-method="GET" data-path="/v1/widgets"><h1>Widgets</h1>
+          <pre>GET https://api.example.test/v1/widgets</pre>
+          <h2>Inputs</h2><p>No recognized parameter structure.</p>
+          <h2>Outputs</h2><p>No recognized response structure.</p>
+        </section>
+      </div></article>
+    </body></html>`,
+  }, BUILT_IN_PROFILES.docusaurus.html);
+
+  assert.equal((globalThis as Record<string, unknown>)[marker], undefined);
+  assert.equal(result.operationCandidates.length, 1);
+  const contract = result.operationCandidates[0].contract;
+  assert.deepEqual(contract.endpoint && [contract.endpoint.method, contract.endpoint.path], ['GET', '/v1/widgets']);
+  assert.doesNotMatch(JSON.stringify(contract), /evil\.example\.test/);
+  assert.deepEqual(statuses(contract), { parameters: 'unavailable', responses: 'unavailable' });
+  assert.equal(result.completeness, 'partial');
+});
