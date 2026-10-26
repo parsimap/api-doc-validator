@@ -186,7 +186,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.equal(manifest.schemaVersion, '1.0.0');
   assert.equal(manifest.run.status, 'completed-with-warnings');
   assert.deepEqual(manifest.adapters, ['html-semantic']);
-  assert.deepEqual(manifest.configuration.authentication, { headerNames: ['Authorization'], queryNames: ['key'] });
+  assert.deepEqual(manifest.configuration.authentication, { type: 'static', headerNames: ['Authorization'], queryNames: ['key'] });
   assert.equal(manifest.artifacts.inventory, 'inventory.json');
   assert.equal(manifest.schemaVersions.evidenceIndex, '1.0.0');
   assert.equal(manifest.schemaVersions.endpointReport, 6);

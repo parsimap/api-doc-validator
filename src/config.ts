@@ -9,7 +9,8 @@ import { validateReconciliationConfiguration } from './reconciliation/configured
 import { validateReadinessConfiguration } from './configuration/readiness.js';
 import type { SourceConfig } from './configuration/model.js';
 import { loadPlugins, type PluginConfig } from './plugins/load.js';
-import { createExtensionRegistry } from './plugins/registry.js';
+import { BUILT_IN_EXTENSION_NAMES, createExtensionRegistry } from './plugins/registry.js';
+import { resolveAuthentication, validateAuthenticationConfiguration } from './configuration/authentication.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -147,6 +148,8 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   const loaded = await loadPlugins((config.plugins ?? []) as PluginConfig[]);
   const extensions = createExtensionRegistry(loaded.plugins);
   issues.push(...loaded.issues, ...extensions.issues);
+  const pluginAuthenticationProviders = extensions.registry.names('authentication-provider').filter((name) => !BUILT_IN_EXTENSION_NAMES['authentication-provider'].includes(name));
+  issues.push(...validateAuthenticationConfiguration(config.auth, pluginAuthenticationProviders));
   const resolution = await resolveSources({
     config,
     fileConfig: fileConfig && typeof fileConfig === 'object' && !Array.isArray(fileConfig) ? fileConfig as Record<string, unknown> : {},
@@ -171,6 +174,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   config.sources = resolution.sources;
   config.referencedSources = resolution.referencedSources;
   config.extensions = extensions.registry;
+  config.auth = resolveAuthentication(config.auth);
   return config as ResolvedValidatorConfig;
 }
 

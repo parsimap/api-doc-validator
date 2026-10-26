@@ -221,8 +221,16 @@ export const configurationFileSchema = {
     auth: {
       type: 'object',
       properties: {
+        type: { enum: ['static', 'bearer', 'basic', 'api-key', 'cookie', 'plugin'] },
         headers: { type: 'object', additionalProperties: { type: 'string' } },
         query: { type: 'object', additionalProperties: { type: 'string' } },
+        token: { type: 'string' },
+        username: { type: 'string' },
+        password: { type: 'string' },
+        in: { enum: ['header', 'query'] },
+        name: nonEmptyString,
+        value: { type: 'string' },
+        provider: nonEmptyString,
       },
       additionalProperties: false,
     },

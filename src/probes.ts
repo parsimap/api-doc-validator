@@ -1,11 +1,23 @@
 import { deepClone, slugify, unique } from './util.js';
 import { materializeRequest } from './http.js';
-import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
+import { PluginExtensionError } from './plugins/diagnostics.js';
+import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestInput, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
   request: Pick<RequestSettings, 'userAgent'>;
   probe: ProbeSettings;
 };
+
+/**
+ * Turns a documented example (or, with `null`, the documented parameters) into an executable
+ * request. Returns null when no reproducible request can be built.
+ */
+export type RequestMaterializer = (contract: DocumentationContract, example: RequestInput | null) => MaterializedRequest | null;
+
+export interface ProbePlanningOptions {
+  /** Request materialization; defaults to the built-in REST builder. */
+  materialize?: RequestMaterializer;
+}
 
 const INVALID_ENUM_SENTINEL = '__DOC_VALIDATOR_INVALID_ENUM__';
 
@@ -54,11 +66,27 @@ function replacePathParam(path: string, name: string, value: JsonValue): string 
     .replace(new RegExp(`:${name}(?=\\/|$)`, 'g'), encodeURIComponent(String(value)));
 }
 
-function baselineFromContract(contract: DocumentationContract, config: ProbeConfig): MaterializedRequest | null {
-  if (contract.sampleRequests?.length) {
-    const ex = contract.sampleRequests[0];
-    return materializeRequest(ex, contract.endpoint, config);
-  }
+/** Values for documented path and query parameters, chosen the way the built-in baseline chooses them. */
+export function selectedParameterValues(contract: DocumentationContract): Array<{ name: string; location: string; value: JsonValue }> {
+  return (contract.parameters ?? []).flatMap((p) => {
+    if (p.location === 'path') {
+      const value = p.example ?? p.default;
+      return value == null ? [] : [{ name: p.name, location: p.location, value }];
+    }
+    if (p.location === 'query') {
+      const value = p.example ?? p.default ?? p.allowedValues?.[0];
+      return value != null && (p.required || p.example != null || p.default != null) ? [{ name: p.name, location: p.location, value }] : [];
+    }
+    return [];
+  });
+}
+
+/** The built-in REST request builder. */
+export function defaultRequestMaterializer(config: ProbeConfig): RequestMaterializer {
+  return (contract, example) => example ? materializeRequest(example, contract.endpoint, config) : synthesizedBaseline(contract, config);
+}
+
+function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfig): MaterializedRequest | null {
   if (!contract.endpoint) return null;
 
   let endpointPath = contract.endpoint.path;
@@ -133,10 +161,13 @@ function selectFairly(cases: VerificationCase[], limit: number): VerificationCas
   return selected;
 }
 
-export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig): ProbePlan {
+export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig, options: ProbePlanningOptions = {}): ProbePlan {
   try {
-    return planVerificationCases(contract, config);
+    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config));
   } catch (error) {
+    if (error instanceof PluginExtensionError) {
+      return { baseline: null, cases: [], blockedReason: `Unable to construct a request: ${error.message}` };
+    }
     // A relative endpoint path cannot become a request URL without a configured API base URL.
     if (!(error instanceof TypeError)) throw error;
     return {
@@ -149,8 +180,8 @@ export function generateVerificationCases(contract: DocumentationContract, confi
   }
 }
 
-function planVerificationCases(contract: DocumentationContract, config: ProbeConfig): ProbePlan {
-  const baseline = baselineFromContract(contract, config);
+function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer): ProbePlan {
+  const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
   if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
 
   const documentedCases = (contract.sampleRequests?.length ? contract.sampleRequests : [null]).map((sample, index) => ({
@@ -163,7 +194,7 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
       expectedAcceptance: 'accepted',
       description: 'Published example should execute successfully and satisfy the documented generic success contract.',
     },
-    request: sample ? materializeRequest(sample, contract.endpoint, config) : baseline,
+    request: sample ? materialize(contract, sample) : baseline,
   }));
 
   const generated: VerificationCase[] = [];

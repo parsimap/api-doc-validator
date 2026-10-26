@@ -3,6 +3,7 @@ import type { ReconciliationConfiguration } from './reconciliation/configured.js
 import type { ReadinessConfiguration } from './output/release-readiness.js';
 import type { PluginConfig } from './plugins/load.js';
 import type { ExtensionRegistry } from './plugins/registry.js';
+import type { AuthenticationConfig } from './configuration/authentication.js';
 
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
@@ -171,7 +172,7 @@ export interface ValidatorConfig {
   request?: RequestSettings;
   probe?: ProbeSettings;
   acceptance?: { applicationStatus?: ApplicationStatusPolicy };
-  auth: { headers: Record<string, string>; query: Record<string, string> };
+  auth: AuthenticationConfig;
   manualOverrides?: Record<string, unknown>;
   sources?: SourceConfig[];
   profiles?: Record<string, ProfileDefinition>;

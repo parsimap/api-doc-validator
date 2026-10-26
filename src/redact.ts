@@ -1,4 +1,5 @@
 import type { OptionalScalar, ValidatorConfig } from './types.js';
+import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
 
 const SENSITIVE_KEY = /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
 const SENSITIVE_PARAMETER_NAME = /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
@@ -30,6 +31,7 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
   };
   visit(config.auth?.headers ?? {});
   visit(config.auth?.query ?? {});
+  visit(CREDENTIAL_FIELDS.map((field) => config.auth?.[field]));
   visit((config.plugins ?? []).map((plugin) => plugin.secrets ?? {}));
   visit([...(config.runtimeSecrets ?? [])]);
   return [...secrets].sort((a, b) => b.length - a.length);

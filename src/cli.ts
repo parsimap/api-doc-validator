@@ -20,6 +20,9 @@ import { executionSafety } from './execution-safety.js';
 import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
 import { PluginDiagnostics } from './plugins/diagnostics.js';
 import { extractPluginSource } from './plugins/sources.js';
+import { createRequestMaterializer } from './plugins/requests.js';
+import { createAuthenticator, type Authenticator } from './plugins/authentication.js';
+import { EMPTY_EXTENSION_REGISTRY } from './plugins/registry.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -121,11 +124,21 @@ function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorC
   };
 }
 
-async function executeCases(cases: VerificationCase[], config: ResolvedValidatorConfig, executor: ReturnType<typeof createHttpExecutor>): Promise<Execution[]> {
+async function executeCases(
+  cases: VerificationCase[],
+  config: ResolvedValidatorConfig,
+  executor: ReturnType<typeof createHttpExecutor>,
+  operation: string,
+  authenticator?: Authenticator,
+): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
     const safety = executionSafety(testCase.request, config);
     if (!safety.executable) return skippedExecution(testCase, config, safety.reason ?? 'blocked');
-    return executor.execute(testCase.request, testCase);
+    // Plugin credentials are acquired only for requests that passed the shared safety decision.
+    if (!authenticator) return executor.execute(testCase.request, testCase);
+    const authenticated = await authenticator.authenticate(testCase.request, operation);
+    if (authenticated.ok === false) return skippedExecution(testCase, config, authenticated.reason);
+    return executor.execute(authenticated.request, testCase);
   });
 }
 
@@ -160,6 +173,8 @@ async function main(): Promise<void> {
   }
 
   const config = await loadConfig(args.configPath, args);
+  config.runtimeSecrets = new Set();
+  const extensions = config.extensions ?? EMPTY_EXTENSION_REGISTRY;
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
 
@@ -359,6 +374,8 @@ async function main(): Promise<void> {
   }, collectSecrets(config));
 
   const executor = createHttpExecutor(config);
+  const authenticationProvider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
+  const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics) : undefined;
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
@@ -368,12 +385,15 @@ async function main(): Promise<void> {
     const contract = contracts[i];
     console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
     const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
-    const probePlan = generateVerificationCases(contract, { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot });
+    const probeConfig = { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot };
+    const probePlan = generateVerificationCases(contract, probeConfig, {
+      materialize: createRequestMaterializer(probeConfig, extensions, authenticator?.credentialNames, pluginDiagnostics),
+    });
     // The plan is validated and persisted before any request is sent, so proposed network activity
     // is reviewable even if the run is interrupted.
     const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
     const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
-    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor) : [];
+    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor, probePlanArtifact.operationId, authenticator) : [];
     executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution) }));
     executions = enrichExecutionEvidence(contract, executions);
     const observedShape = aggregateObservedShape(executions, contract);

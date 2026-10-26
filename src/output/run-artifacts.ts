@@ -245,6 +245,8 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       request: input.config.request,
       probe: input.config.probe,
       authentication: {
+        type: input.config.auth.type ?? 'static',
+        provider: input.config.auth.provider,
         headerNames: Object.keys(input.config.auth.headers).sort(),
         queryNames: Object.keys(input.config.auth.query).sort(),
       },
