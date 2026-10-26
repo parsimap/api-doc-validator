@@ -6,7 +6,7 @@ import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
 import { htmlPageSourceDescriptor } from '../sources/documentation-adapters/semantic-html.js';
 import type { DocumentationPage } from '../types.js';
 import { extractSpecification, referencePolicy } from './acquire.js';
-import { discoverSpecifications, type DiscoveryResult } from './discovery.js';
+import { discoverSpecifications, discoveryBoundary, type DiscoveryResult } from './discovery.js';
 import type { TextFetcher } from './references.js';
 
 /** The page records that it renders the specification; the specification records where it was found. */
@@ -64,6 +64,8 @@ export async function extractDocumentationPage(
       settings: source.openapi,
       configuredSource,
       discoveredFrom: pageDescriptor.id,
+      // A discovered specification, and any redirect it takes, stays within the page's discovery boundary.
+      boundary: discoveryBoundary(page.url, settings.allow),
     }, registry, fetcher, capturedAt);
     specifications.push(result);
     diagnostics.push({

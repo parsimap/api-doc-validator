@@ -23,7 +23,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 | JSON | Supported |
 | YAML 1.2 (core schema) | Supported; duplicate keys, custom tags, and unbounded alias expansion are rejected |
 | Local file | Supported |
-| http(s) URL | Supported; GET only, with timeout and size bound |
+| http(s) URL | Supported; GET only, with timeout and size bound; redirects stay on the same origin unless `references.allow` admits the target |
 
 ## Mapped constructs
 
@@ -71,7 +71,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 | External URLs on the specification's origin and directory | Supported by default (`same-location`) |
 | Other files or URLs | Only with `references.external: "allow-list"` and a matching `references.allow` entry |
 | Local files referenced from a remote specification | Never loaded |
-| Redirects leaving the allowed locations | Refused |
+| Redirects leaving the allowed locations | Refused before the target is requested; references resolve against the final served location |
 | Non-JSON-pointer fragments (`#Pet` anchors) | `OPENAPI_UNSUPPORTED_REFERENCE` |
 
 ## Discovery from documentation pages

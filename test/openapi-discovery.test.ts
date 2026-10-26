@@ -88,6 +88,22 @@ test('specifications on other origins are fetched only when allowed', async () =
   assert.deepEqual(allowed.candidates.map((candidate) => candidate.url), ['https://specs.example.test/public/openapi.json']);
 });
 
+test('allow entries match hosts and path segments, not string prefixes', async () => {
+  const spoof = (url: string) => ({ url: `${pageBase}spoof.html`, html: `<div id="swagger-ui"></div><script>SwaggerUIBundle({ url: "${url}" });</script>` });
+  const fetched: string[] = [];
+  const allow = ['https://trusted.example', 'https://specs.example.test/public'];
+  for (const url of ['https://trusted.example.evil.test/openapi.json', 'https://specs.example.test/publicity/openapi.json', 'http://trusted.example/openapi.json']) {
+    const result = await discoverSpecifications(spoof(url), { fetcher: fixtureFetcher(fetched), allow });
+    assert.deepEqual(result.candidates, [], `${url} must not be admitted`);
+    assert.ok(result.diagnostics.some((diagnostic) => diagnostic.code === 'OPENAPI_DISCOVERY_BLOCKED'));
+  }
+  for (const url of ['https://trusted.example/openapi.json', 'https://specs.example.test/public/v1/openapi.json']) {
+    const result = await discoverSpecifications(spoof(url), { fetcher: fixtureFetcher(fetched), allow });
+    assert.deepEqual(result.candidates.map((candidate) => candidate.url), [url]);
+  }
+  assert.deepEqual(fetched, []);
+});
+
 test('ordinary documentation pages are not treated as specification shells', async () => {
   const result = await discoverSpecifications({ url: 'https://docs.example.test/guide', html: '<main><h1>Guide</h1><pre>GET https://api.example.test/items</pre></main>' }, { fetcher: fixtureFetcher() });
   assert.deepEqual(result, { frameworks: [], candidates: [], diagnostics: [] });

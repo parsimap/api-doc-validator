@@ -30,7 +30,24 @@ export interface TextFetchResult {
   error?: string;
 }
 
-export type TextFetcher = (url: string, maxBytes: number) => Promise<TextFetchResult>;
+/** Returns why a location may not be fetched, or undefined when it may. */
+export type FetchBoundary = (url: string) => string | undefined;
+
+/** Fetches a document; `admit` is consulted for every redirect target before it is requested. */
+export type TextFetcher = (url: string, maxBytes: number, admit?: FetchBoundary) => Promise<TextFetchResult>;
+
+/**
+ * True when `target` is the URL `prefix` or lies beneath it: same scheme and host, and a pathname
+ * that matches on segment boundaries. Plain string prefixes are never trusted, because
+ * `https://trusted.example` would otherwise admit `https://trusted.example.evil.test`.
+ */
+export function urlWithinPrefix(target: string, prefix: string): boolean {
+  try {
+    return isWithin(new URL(target), new URL(prefix));
+  } catch {
+    return false;
+  }
+}
 
 /** A specification and the external documents it references, resolved by json-schema-ref-parser. */
 export interface DocumentSet {
@@ -157,11 +174,12 @@ export async function loadDocumentSet(
           return fail('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', `External reference ${locator(target)} could not be read: ${errorMessage(error)}.`);
         }
       }
-      const result = await fetcher(target, policy.maxBytes);
+      const result = await fetcher(target, policy.maxBytes, (next) => referenceDenial(withoutHash(next), rootLocation, policy));
       // A redirect must not escape the policy that admitted the original location.
+      if (!result.ok || result.text === undefined) fail('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', `External reference ${target} could not be loaded: ${result.error ?? `HTTP ${result.status}`}.`);
+      // The fetcher refuses disallowed redirect hops itself; this also covers fetchers that follow redirects on their own.
       const escaped = withoutHash(result.finalUrl) !== target ? referenceDenial(withoutHash(result.finalUrl), rootLocation, policy) : undefined;
       if (escaped) fail('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', `External reference ${target} redirected outside the allowed locations (${escaped}).`);
-      if (!result.ok || result.text === undefined) fail('OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE', `External reference ${target} could not be loaded: ${result.error ?? `HTTP ${result.status}`}.`);
       return result.text;
     },
   };

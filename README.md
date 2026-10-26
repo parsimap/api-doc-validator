@@ -442,7 +442,7 @@ A machine-readable source is not an authority. Its claims join the same claim gr
 | `references.allow` | URL prefixes or absolute directories for `allow-list` |
 | `references.maxDocuments`, `references.maxBytes` | Bounds on how many documents, and how many bytes per document, are read (defaults 20 and 5 MB) |
 
-References are resolved with [`@apidevtools/json-schema-ref-parser`](https://github.com/APIDevTools/json-schema-ref-parser) behind a guard that applies these limits before anything is read. Redirects may not leave the allowed locations, and a remote specification can never reference local files. Circular references stay references and are diagnosed. YAML is parsed with the [`yaml`](https://eemeli.org/yaml/) core schema: duplicate keys and custom tags are rejected and alias expansion is bounded.
+References are resolved with [`@apidevtools/json-schema-ref-parser`](https://github.com/APIDevTools/json-schema-ref-parser) behind a guard that applies these limits before anything is read. Every redirect hop is checked before it is requested: a remote specification may redirect only within its own origin (or to `references.allow` prefixes under `allow-list`), a discovered specification only within the page origin and `openapiDiscovery.allow`, and a reference only within the reference policy. References resolve against the location a document was finally served from. A remote specification can never reference local files. Circular references stay references and are diagnosed. YAML is parsed with the [`yaml`](https://eemeli.org/yaml/) core schema: duplicate keys and custom tags are rejected and alias expansion is bounded.
 
 ### Swagger UI and Redoc pages
 
@@ -460,7 +460,7 @@ The page and each specification are related but distinct snapshots in `sources.j
 | `openapiDiscovery` setting | Purpose |
 |---|---|
 | `enabled` | `false` turns discovery off for the source |
-| `allow` | URL prefixes besides the page origin from which scripts, configuration, and specifications may be fetched |
+| `allow` | URL prefixes besides the page origin from which scripts, configuration, and specifications may be fetched; entries match scheme, host, and whole path segments (`https://trusted.example` does not admit `https://trusted.example.evil.test`) |
 | `extractHtml` | Also run HTML extraction on discovered pages, for prose and examples next to the specification |
 | `maxSpecifications` | Upper bound on specifications read per page (default 5) |
 

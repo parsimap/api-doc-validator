@@ -6,7 +6,7 @@ import { applyConfiguredSource, type ConfiguredSourceReference } from '../source
 import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
 import { DISCOVERED_FROM_RELATION } from '../sources/providers/openapi-document.js';
 import { documentVersion, OpenApiParseError, parseSpecification } from './document.js';
-import { DEFAULT_REFERENCE_POLICY, loadDocumentSet, type ReferencePolicy, type TextFetcher } from './references.js';
+import { DEFAULT_REFERENCE_POLICY, loadDocumentSet, urlWithinPrefix, type FetchBoundary, type ReferencePolicy, type TextFetcher } from './references.js';
 
 export function referencePolicy(settings?: OpenApiSourceSettings): ReferencePolicy {
   return { ...DEFAULT_REFERENCE_POLICY, ...(settings?.references ?? {}), allow: settings?.references?.allow ?? [] };
@@ -22,6 +22,24 @@ export interface SpecificationRequest {
   settings?: OpenApiSourceSettings;
   configuredSource?: ConfiguredSourceReference;
   discoveredFrom?: string;
+  /**
+   * Locations the root document may be fetched from, including redirect targets. Defaults to the
+   * location's own origin plus `openapi.references.allow` prefixes when the policy is `allow-list`.
+   */
+  boundary?: FetchBoundary;
+}
+
+/** Default root boundary: stay on the configured origin unless the reference allow list says otherwise. */
+export function rootBoundary(location: string, policy: ReferencePolicy): FetchBoundary {
+  return (url) => {
+    try {
+      if (new URL(url).origin === new URL(location).origin) return undefined;
+    } catch {
+      return 'not a valid URL';
+    }
+    if (policy.external === 'allow-list' && policy.allow.some((prefix) => urlWithinPrefix(url, prefix))) return undefined;
+    return 'outside the specification origin (list the target in openapi.references.allow with external "allow-list")';
+  };
 }
 
 /** A source snapshot that could not be read or interpreted; it is registered so the failure stays visible. */
@@ -46,11 +64,11 @@ function unavailableResult(request: SpecificationRequest, revision: string, capt
   };
 }
 
-async function readText(request: SpecificationRequest, policy: ReferencePolicy, fetcher: TextFetcher): Promise<{ text?: string; error?: string }> {
+async function readText(request: SpecificationRequest, policy: ReferencePolicy, fetcher: TextFetcher): Promise<{ text?: string; error?: string; location?: string }> {
   if (request.text !== undefined) return { text: request.text };
   if (/^https?:\/\//i.test(request.location)) {
-    const result = await fetcher(request.location, policy.maxBytes);
-    return result.ok && result.text !== undefined ? { text: result.text } : { error: result.error ?? `HTTP ${result.status}` };
+    const result = await fetcher(request.location, policy.maxBytes, request.boundary ?? rootBoundary(request.location, policy));
+    return result.ok && result.text !== undefined ? { text: result.text, location: result.finalUrl } : { error: result.error ?? `HTTP ${result.status}` };
   }
   try {
     const stat = await fs.stat(request.location);
@@ -103,8 +121,10 @@ export async function extractSpecification(
       suggestion: version.kind === 'swagger' ? 'Convert the document to OpenAPI 3.x (for example with swagger2openapi) and configure the converted file.' : 'Configure an OpenAPI 3.0 or 3.1 document.',
     }]);
   }
-  const documents = await loadDocumentSet(request.location, request.locator, parsed.value, policy, fetcher);
-  return registry.extract({
+  // Relative references resolve against where the document was actually served after redirects.
+  const location = read.location ?? request.location;
+  const documents = await loadDocumentSet(location, request.locator, parsed.value, policy, fetcher);
+  const result = await registry.extract({
     kind: 'openapi/document',
     openapiDocument: {
       locator: request.locator,
@@ -116,4 +136,15 @@ export async function extractSpecification(
     },
     configuredSource: request.configuredSource,
   }, capturedAt);
+  if (location === request.location) return result;
+  return {
+    ...result,
+    diagnostics: [...result.diagnostics, {
+      code: 'OPENAPI_DOCUMENT_REDIRECTED',
+      severity: 'info',
+      message: `The OpenAPI document was served from ${location} after a redirect; its references resolve against that location.`,
+      sourceId: result.source.id,
+      details: { requested: request.location, served: location },
+    }],
+  };
 }

@@ -3,7 +3,7 @@ import { parse as parseScript, type Expression, type Node, type ObjectExpression
 import { simple as walk } from 'acorn-walk';
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import type { DocumentationPage, JsonValue } from '../types.js';
-import type { TextFetcher } from './references.js';
+import { urlWithinPrefix, type FetchBoundary, type TextFetcher } from './references.js';
 
 export type DocumentationFramework = 'swagger-ui' | 'redoc';
 
@@ -179,10 +179,15 @@ function admitted(url: string, pageUrl: string, allow: readonly string[]): boole
   try {
     const target = new URL(url);
     if (!/^https?:$/.test(target.protocol)) return false;
-    return target.origin === new URL(pageUrl).origin || allow.some((prefix) => url.startsWith(prefix));
+    return target.origin === new URL(pageUrl).origin || allow.some((prefix) => urlWithinPrefix(url, prefix));
   } catch {
     return false;
   }
+}
+
+/** The locations discovery may fetch for a page: its own origin and the configured allow prefixes. */
+export function discoveryBoundary(pageUrl: string, allow: readonly string[] = []): FetchBoundary {
+  return (url) => admitted(url, pageUrl, allow) ? undefined : 'outside the page origin and openapiDiscovery.allow';
 }
 
 function sameCandidate(left: SpecificationCandidate, right: SpecificationCandidate): boolean {
@@ -219,7 +224,7 @@ export async function discoverSpecifications(page: DocumentationPage, options: D
       diagnostics.push({ code: 'OPENAPI_DISCOVERY_BLOCKED', severity: 'warning', message: `Configuration script ${scriptUrl} is outside the page origin and openapiDiscovery.allow; it was not read.`, suggestion: 'Add its URL prefix to openapiDiscovery.allow or configure an openapi/document source.' });
       continue;
     }
-    const result = await options.fetcher(scriptUrl, maxBytes);
+    const result = await options.fetcher(scriptUrl, maxBytes, discoveryBoundary(page.url, allow));
     if (!result.ok || result.text === undefined) {
       diagnostics.push({ code: 'OPENAPI_DISCOVERY_SCRIPT_UNAVAILABLE', severity: 'warning', message: `Configuration script ${scriptUrl} could not be read: ${result.error ?? `HTTP ${result.status}`}.` });
       continue;
@@ -231,7 +236,7 @@ export async function discoverSpecifications(page: DocumentationPage, options: D
       diagnostics.push({ code: 'OPENAPI_DISCOVERY_BLOCKED', severity: 'warning', message: `Swagger UI configuration ${url} is outside the page origin and openapiDiscovery.allow; it was not read.`, suggestion: 'Add its URL prefix to openapiDiscovery.allow.' });
       continue;
     }
-    const result = await options.fetcher(url, maxBytes);
+    const result = await options.fetcher(url, maxBytes, discoveryBoundary(page.url, allow));
     let config: unknown;
     try {
       config = result.ok && result.text ? JSON.parse(result.text) : undefined;
