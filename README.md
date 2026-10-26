@@ -352,7 +352,7 @@ built-in defaults
 
 Configuration order never implies evidence authority. Preferring one source over another is only possible through explicit reconciliation policies.
 
-Use `--source <id>` (repeatable) to run a subset of configured sources. `--page` then applies to the single selected documentation source.
+Use `--source <id>` (repeatable) to run a subset of configured sources. `--page` then applies to the single selected documentation source. Unselected sources that a selected source reaches through `lineage` stay registered in `sources.json` so lineage always resolves. They are not acquired, and without a configured `revision` they record a `not-acquired` revision; the manifest lists them under `configuration.referencedSources`.
 
 Every configured source becomes a stable entry in `sources.json` under its configured ID, with its revision label (or a hash of its members), environment, and lineage. Each fetched page or collection snapshot links to it through `member-of` lineage.
 
@@ -439,6 +439,10 @@ Policies resolve claim groups for matching subjects without writing code:
 
 A policy selects a value only when all of its preferred evidence agrees, and records itself as `config:<id>` in the projection's `reconciliationBasis`. Every contributing claim stays referenced and the conflict stays in `source-conflicts.json`. If preferred evidence is absent, the core rules apply; if preferred evidence disagrees, or two policies match one subject, the subject stays unresolved. Precedence is human decision, configured override, configured policy, then exact agreement. No rule falls back to source order.
 
+Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`.
+
+The planning contract drives execution. Candidates for the same operation from several snapshots are merged into one operation, later snapshots only fill gaps, and probes and comparisons use the reconciled planning values. A fact the planning contract leaves unresolved is withheld from probe generation rather than taken from whichever source arrived first.
+
 ## Readiness gates
 
 `release-readiness.json` evaluates publication readiness separately from execution success: an operation whose probes all pass can still require review. Gates:
@@ -453,7 +457,7 @@ A policy selects a value only when all of its preferred evidence agrees, and rec
 | `response-extraction` | review-required |
 | `reproducible-baseline` | review-required |
 
-Configure gates under `readiness.gates` with `enabled` and `unmet` (`review-required` or `blocked`). Missing runtime proof always requires review. Approved exceptions name the `operation` (`GET /path` or an operation ID), the `gate`, a `reason`, the approver (`approvedBy`), and at least one supporting reference:
+Configure gates under `readiness.gates` with `enabled` and `unmet` (`review-required` or `blocked`). `runtime-validation` cannot be disabled: untested or indeterminate runtime validation always requires review, and no exception waives it. An exception may waive a known runtime failure. Approved exceptions name the `operation` (`GET /path` or an operation ID), the `gate`, a `reason`, the approver (`approvedBy`), and at least one supporting reference:
 
 ```json
 {
@@ -537,7 +541,7 @@ validation-output/
             └── source.json       unstable parser provenance
 ```
 
-`probe-plan.json` lists the redacted baseline request, each planned case with the parameter it changes, its expectation and supporting evidence, whether the safety policy lets it run (`executable`, or `blocked` for dry-run, unresolved placeholders, or write methods), the cases left out by bounded selection, and disabled probe families. Planning and execution share one safety decision, so the plan states exactly which requests a run sends.
+`probe-plan.json` lists the redacted baseline request, each planned case with the parameter it changes, its expectation and supporting evidence, whether the safety policy lets it run (`executable`, or `blocked` for dry-run, unresolved placeholders, or write methods), the cases left out by bounded selection, and disabled probe families. Planning and execution share one safety decision, so the plan states exactly which requests a run sends. Each plan is written before any of its requests is sent.
 
 `source-map.json` maps every fact of the operation's planning and resolved contracts, by JSON pointer, to the ledger evidence behind it, that evidence's source snapshot and configured source, its modality and pointer into the source, and the reconciliation rules applied. Consumers should use it instead of `debug/source.json`.
 

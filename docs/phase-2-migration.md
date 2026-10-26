@@ -102,6 +102,20 @@ Building fixtures and end-to-end runs for Phase 2 exposed Phase 1 defects, each 
 Inventory gains optional `probePlan` and `sourceMap` artifact links; the manifest gains an optional
 `extractionCoverage` reference. Existing artifact paths are unchanged.
 
+### Review follow-up (PR #7)
+
+The Phase 2 review found five issues; each is fixed with regression tests:
+
+- `fix(cli): drive probe execution from reconciled planning contracts` — execution used unreconciled candidates,
+  so configured policies did not affect probes; duplicate snapshots kept whichever candidate arrived first.
+- `fix(reconciliation): materialize only selections the contract can express` — selected descriptions were not
+  applied, and selections for subjects the contract cannot model were reported as resolved.
+- `fix(output): keep missing runtime proof mandatory for readiness` — disabling `runtime-validation` or adding
+  an exception could make an untested operation candidate-ready.
+- `fix(config): keep source lineage resolvable under source selection` — `--source` could leave dangling
+  lineage in `sources.json`; integrity checks now reject dangling lineage.
+- `fix(cli): persist probe plans before sending requests` — plans were written after execution.
+
 ## Exit criteria
 
 | Roadmap exit criterion | Evidence |
