@@ -212,6 +212,10 @@ function collectExternalReferences(value: unknown, found: string[] = []): string
   return [...new Set(found)];
 }
 
+export function encodePointer(segments: ReadonlyArray<string | number>): string {
+  return segments.map((segment) => `/${String(segment).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+}
+
 export interface ResolvedReference {
   value: unknown;
   /** Document location that holds the target, for resolving references nested inside it. */

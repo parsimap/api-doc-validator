@@ -76,6 +76,33 @@ const sourceSchema = {
         additionalProperties: false,
       },
     },
+    openapi: {
+      type: 'object',
+      properties: {
+        pathPrefix: { type: 'string', pattern: '^(?:servers|none|/.*)$' },
+        references: {
+          type: 'object',
+          properties: {
+            external: { enum: ['none', 'same-location', 'allow-list'] },
+            allow: stringList,
+            maxDocuments: { type: 'integer', minimum: 1 },
+            maxBytes: { type: 'integer', minimum: 1 },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    openapiDiscovery: {
+      type: 'object',
+      properties: {
+        enabled: { type: 'boolean' },
+        allow: stringList,
+        extractHtml: { type: 'boolean' },
+        maxSpecifications: { type: 'integer', minimum: 1 },
+      },
+      additionalProperties: false,
+    },
   },
   additionalProperties: false,
 } as const;

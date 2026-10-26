@@ -12,17 +12,22 @@ export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> = {
   'documentation/html': 'html-documentation',
   'collection/postman': 'postman-collection',
   'manual/contract': 'manual-contract',
+  'openapi/document': 'openapi-document',
 };
 export const DOCUMENTATION_ADAPTERS: readonly string[] = ['html-semantic'];
 
 export const LEGACY_DOCUMENTATION_SOURCE_ID = 'documentation';
 export const LEGACY_POSTMAN_SOURCE_ID = 'postman-collection';
 
-const HTML_ONLY_FIELDS = ['profile', 'html', 'pages', 'maxPages', 'allow', 'deny', 'adapter'] as const;
+const HTML_ONLY_FIELDS = ['profile', 'html', 'pages', 'maxPages', 'allow', 'deny', 'adapter', 'openapiDiscovery'] as const;
 const LEGACY_SOURCE_FIELDS = ['docsRoot', 'postmanCollection', 'pages'] as const;
 
 export function isHtmlSource(source: Pick<SourceConfig, 'kind'>): boolean {
   return source.kind === 'documentation/html';
+}
+
+export function isOpenApiSource(source: Pick<SourceConfig, 'kind'>): boolean {
+  return source.kind === 'openapi/document';
 }
 
 function isFileSource(source: Pick<SourceConfig, 'kind'>): boolean {
@@ -161,6 +166,9 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
         if (source[field] !== undefined) issues.push({ path: `${at}.${field}`, message: `"${field}" applies only to documentation/html sources.` });
       }
     }
+    if (source.openapi !== undefined && !isHtmlSource(source) && !isOpenApiSource(source)) {
+      issues.push({ path: `${at}.openapi`, message: '"openapi" applies only to openapi/document and documentation/html sources.' });
+    }
     if (source.adapter && !DOCUMENTATION_ADAPTERS.includes(source.adapter)) {
       issues.push({ path: `${at}.adapter`, message: `Unknown documentation adapter "${source.adapter}".`, suggestion: `Available adapters: ${DOCUMENTATION_ADAPTERS.join(', ')}` });
     }
@@ -210,6 +218,9 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
         deny: source.deny ?? config.deny ?? [],
         legacy: legacy || undefined,
       });
+    } else if (isOpenApiSource(source) && absoluteHttpUrl(source.location)) {
+      // Remote specifications are fetched during acquisition, never during configuration validation.
+      resolved.push({ ...source, configuredLocation: source.location, location: absoluteHttpUrl(source.location), provider: expectedProvider, legacy: legacy || undefined });
     } else if (isFileSource(source)) {
       const location = path.resolve(source.location);
       try {

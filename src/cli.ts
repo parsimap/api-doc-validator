@@ -17,6 +17,9 @@ import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import { executionSafety } from './execution-safety.js';
+import { isOpenApiSource } from './configuration/sources.js';
+import { extractSpecification } from './openapi/acquire.js';
+import { createTextFetcher } from './openapi/fetch.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
@@ -183,8 +186,25 @@ async function main(): Promise<void> {
     manualContractResults.push(result);
     providerResults.push({ configuredSourceId: source.id, result });
   }
+  const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
+  const openApiResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = [];
+  for (const source of config.sources.filter(isOpenApiSource)) {
+    const result = await extractSpecification({
+      location: source.location,
+      locator: source.configuredLocation,
+      settings: source.openapi,
+      configuredSource: configuredSourceReference(source),
+    }, providerRegistry, fetchText, extractionCapturedAt);
+    console.log(`[openapi] source=${source.id} loaded ${result.operationCandidates.length} operations`);
+    openApiResults.push({ configuredSourceId: source.id, result });
+  }
+  for (const entry of openApiResults) {
+    evidenceLedger.addProviderResult(entry.result);
+    providerResults.push(entry);
+  }
   const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
-  const extractedCandidates = manualContracts.candidates;
+  // Specification operations are ordinary candidates; same-operation candidates merge below without precedence.
+  const extractedCandidates = [...manualContracts.candidates, ...openApiResults.flatMap(({ result }) => result.operationCandidates)];
   const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
   const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
     const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
@@ -266,6 +286,15 @@ async function main(): Promise<void> {
       locator: result.source.locator,
       operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
       diagnostics: [...result.diagnostics, ...manualContracts.diagnostics.filter((diagnostic) => diagnostic.sourceId === result.source.id)],
+    })),
+    specifications: openApiResults.map(({ configuredSourceId, result }) => ({
+      configuredSourceId,
+      sourceId: result.source.id,
+      locator: result.source.locator,
+      lineage: result.source.lineage ?? [],
+      completeness: result.completeness,
+      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
+      diagnostics: result.diagnostics,
     })),
     configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
       matchedKey: application.matchedKey,

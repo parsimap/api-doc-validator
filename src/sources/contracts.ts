@@ -3,6 +3,7 @@ import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.j
 import type { HtmlExtractionSettings } from '../configuration/model.js';
 import type { ConfiguredSourceReference } from './configured.js';
 import type { ManualContractDocument } from '../contracts/manual-contract.js';
+import type { OpenApiDocumentInput } from './providers/openapi-document.js';
 
 export interface Confidence {
   score: number;
@@ -35,6 +36,7 @@ export interface SourceInput {
   htmlSettings?: HtmlExtractionSettings;
   configuredSource?: ConfiguredSourceReference;
   manualContract?: { locator: string; revision: string; document: ManualContractDocument };
+  openapiDocument?: OpenApiDocumentInput;
 }
 
 export interface EvidenceProviderContext {

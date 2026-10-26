@@ -29,6 +29,28 @@ export interface ProfileDefinition {
   html: HtmlExtractionSettings;
 }
 
+/** OpenAPI import settings for `openapi/document` sources and for specifications discovered on HTML pages. */
+export interface OpenApiSourceSettings {
+  /** `servers` (default) prefixes operation paths with the servers' shared base path, `none` keeps spec paths, or a literal prefix such as `/v1`. */
+  pathPrefix?: string;
+  references?: {
+    external?: 'none' | 'same-location' | 'allow-list';
+    allow?: string[];
+    maxDocuments?: number;
+    maxBytes?: number;
+  };
+}
+
+/** Swagger UI and Redoc specification discovery on documentation pages. */
+export interface OpenApiDiscoverySettings {
+  enabled?: boolean;
+  /** URL prefixes from which discovered specifications may be fetched besides the page's own origin. */
+  allow?: string[];
+  /** Also run HTML extraction on pages whose specification was discovered. */
+  extractHtml?: boolean;
+  maxSpecifications?: number;
+}
+
 export interface SourceLineageConfig {
   relation: string;
   sourceId: string;
@@ -50,6 +72,8 @@ export interface SourceConfig {
   allow?: string[];
   deny?: string[];
   lineage?: SourceLineageConfig[];
+  openapi?: OpenApiSourceSettings;
+  openapiDiscovery?: OpenApiDiscoverySettings;
 }
 
 export interface ResolvedSourceConfig extends SourceConfig {

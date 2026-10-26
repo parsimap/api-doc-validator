@@ -1,0 +1,180 @@
+openapi: 3.0.3
+info:
+  title: Catalog fixture
+  version: 2026.1.0
+servers:
+  - url: https://{region}.api.example.test/v1
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+security:
+  - apiKey: []
+paths:
+  /items:
+    parameters:
+      - $ref: '#/components/parameters/TraceId'
+    get:
+      operationId: listItems
+      summary: List items
+      description: Returns catalog items.
+      tags: [items]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of items.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+          example: 10
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, created]
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            nullable: true
+        - name: session
+          in: cookie
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemPage'
+              example:
+                items: [{ id: 1, name: Lamp, status: active }]
+                next: null
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createItem
+      summary: Create an item
+      security:
+        - bearer: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewItem'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/NewItem'
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                image: { type: string, format: binary }
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        4XX:
+          $ref: '#/components/responses/Problem'
+  /items/{itemId}:
+    get:
+      operationId: getItem
+      summary: Get an item
+      deprecated: true
+      security: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        default:
+          $ref: '#/components/responses/Problem'
+  /items/{itemId}/image:
+    get:
+      operationId: getItemImage
+      summary: Download an item image
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Image bytes.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+components:
+  parameters:
+    TraceId:
+      name: X-Trace-Id
+      in: header
+      required: false
+      schema: { type: string, format: uuid }
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: query
+      name: key
+    bearer:
+      type: http
+      scheme: bearer
+  responses:
+    Problem:
+      description: Problem details.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              title: { type: string }
+              status: { type: integer }
+  schemas:
+    Item:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string, maxLength: 80 }
+        status: { type: string, enum: [active, retired] }
+        note: { type: string, nullable: true }
+    NewItem:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    ItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+        next:
+          type: string
+          nullable: true

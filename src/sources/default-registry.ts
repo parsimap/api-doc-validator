@@ -5,6 +5,7 @@ import { semanticHtmlAdapter } from './documentation-adapters/semantic-html.js';
 import { createHtmlDocumentationProvider } from './providers/html-documentation.js';
 import { postmanCollectionProvider } from './providers/postman-collection.js';
 import { manualContractProvider } from './providers/manual-contract.js';
+import { openApiDocumentProvider } from './providers/openapi-document.js';
 import { DeterministicHandlerRegistry } from './registry.js';
 import type { Endpoint, PostmanCollectionEvidence } from '../types.js';
 
@@ -30,7 +31,8 @@ export function createDefaultProviderRegistry(): EvidenceProviderRegistry {
   const providers = new DeterministicHandlerRegistry<SourceInput, EvidenceProvider>()
     .register(createHtmlDocumentationProvider(adapters), 'built-in-format')
     .register(postmanCollectionProvider, 'built-in-format')
-    .register(manualContractProvider, 'built-in-format');
+    .register(manualContractProvider, 'built-in-format')
+    .register(openApiDocumentProvider, 'built-in-format');
   return new EvidenceProviderRegistry(providers);
 }
 
