@@ -32,3 +32,31 @@ test('normalizes Persian and Arabic-Indic digits in documented numeric values on
   ]);
   assert.equal(contract.documentedResponseFields[0].example, 42);
 });
+
+test('keeps ambiguous non-ASCII numeric notation as documented strings', () => {
+  const contract = normalizeDocumentedContractValues({
+    parameters: [
+      { name: 'decimal', type: 'number', example: '۱٫۵', default: '۱٫۵' },
+      { name: 'grouped', type: 'integer', example: '۱,۰۰۰', min: '۱,۰۰۰' },
+      { name: 'signed', type: 'integer', example: '−۱', max: '−۱', allowedValues: ['−۱', '۰'] },
+    ],
+    documentedResponseFields: [
+      { name: 'decimal', type: 'number', example: '۱٫۵' },
+      { name: 'grouped', type: 'integer', example: '۱,۰۰۰' },
+      { name: 'signed', type: 'integer', example: '−۱' },
+    ],
+  });
+
+  assert.deepEqual(contract.parameters.map((parameter) => [
+    parameter.example,
+    parameter.default ?? null,
+    parameter.min ?? null,
+    parameter.max ?? null,
+    parameter.allowedValues ?? null,
+  ]), [
+    ['۱٫۵', '۱٫۵', null, null, null],
+    ['۱,۰۰۰', null, '۱,۰۰۰', null, null],
+    ['−۱', null, null, '−۱', ['−۱', 0]],
+  ]);
+  assert.deepEqual(contract.documentedResponseFields.map((field) => field.example), ['۱٫۵', '۱,۰۰۰', '−۱']);
+});

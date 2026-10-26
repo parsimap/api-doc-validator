@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { acquireDocumentation } from '../src/acquisition.js';
+import { loadConfig } from '../src/config.js';
+import { createHttpExecutor } from '../src/http.js';
+
+test('documentation crawling stops at maxPages and reports queued pages as truncated', async (t) => {
+  const requests: string[] = [];
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://fixture.invalid').pathname;
+    requests.push(pathname);
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(pathname === '/docs/'
+      ? '<html><body><a href="one">One</a><a href="two">Two</a><a href="three">Three</a></body></html>'
+      : `<html><body><h1>${pathname}</h1></body></html>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
+
+  const [acquisition] = await acquireDocumentation(config);
+
+  assert.deepEqual(requests, ['/docs/', '/docs/one']);
+  assert.equal(acquisition.crawl.truncated, true);
+  assert.deepEqual(acquisition.crawl.stats, { visited: 2, fetched: 2, failed: 0, remaining: 2 });
+  assert.deepEqual(acquisition.crawl.pages.map((page) => new URL(page.url).pathname), ['/docs/', '/docs/one']);
+});
+
+test('runtime responses are capped at maxResponseBytes and visibly marked truncated', async (t) => {
+  const requests: string[] = [];
+  const server = http.createServer((request, response) => {
+    requests.push(request.url ?? '');
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('abcdefghijklmnop');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true });
+  const config = {
+    ...base,
+    request: { ...base.request, retries: 0, minIntervalMsPerHost: 0, maxResponseBytes: 8 },
+  };
+
+  const execution = await createHttpExecutor(config).execute({
+    method: 'GET',
+    url: `${origin}/api/large`,
+    headers: {},
+  });
+
+  assert.deepEqual(requests, ['/api/large']);
+  assert.equal(execution.response.status, 200);
+  assert.equal(execution.response.bodyText, 'abcdefgh');
+  assert.equal(execution.response.bodyBytes, 8);
+  assert.equal(execution.response.bodyTruncated, true);
+});
