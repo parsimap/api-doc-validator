@@ -2,7 +2,7 @@ import { ExtensionDefinitionError } from '../extension/define.js';
 import type { PluginIdentity } from './load.js';
 import type { ExtensionKind } from './registry.js';
 
-export type PluginDiagnosticCode = 'PLUGIN_EXTENSION_FAILED' | 'PLUGIN_OUTPUT_INVALID';
+export type PluginDiagnosticCode = 'PLUGIN_EXTENSION_FAILED' | 'PLUGIN_OUTPUT_INVALID' | 'PLUGIN_EXTENSION_AMBIGUOUS';
 
 /** A recoverable plugin failure: what failed, what it affected, and how the run recovered. */
 export interface PluginDiagnostic {

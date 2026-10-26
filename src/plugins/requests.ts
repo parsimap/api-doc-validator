@@ -131,7 +131,28 @@ export function createRequestMaterializer(
   const registry = selectionRegistry(extensions.requestBuilders, diagnostics);
   return (contract, example) => {
     const selection = registry.select(contract, undefined, 'request builder');
-    const entry = selection.handler?.entry;
+    if (!selection.handler) {
+      // Builders that claim an operation with equal precedence would serialize it differently;
+      // guessing could send the wrong request, so the operation is blocked instead.
+      const competing = (Array.isArray(selection.diagnostic.details?.candidates) ? selection.diagnostic.details.candidates : []).map(String);
+      const operation = contract.endpoint ? operationId(contract.endpoint.method, contract.endpoint.path) : undefined;
+      const message = `request builders ${competing.join(', ')} claim this operation with equal precedence`;
+      const errors = competing.flatMap((name) => {
+        const competitor = extensions.requestBuilders.find((candidate) => candidate.definition.name === name);
+        return competitor ? [new PluginExtensionError({
+          code: 'PLUGIN_EXTENSION_AMBIGUOUS',
+          severity: 'warning',
+          plugin: { name: competitor.plugin.name, version: competitor.plugin.version },
+          extension: { kind: 'request-builder', name },
+          operation: 'canBuild',
+          message,
+        })] : [];
+      });
+      for (const error of errors) diagnostics?.record(error, 'The operation was not executed; its probe plan is blocked.', { operationId: operation });
+      if (errors.length) throw errors[0];
+      throw new Error(selection.diagnostic.message);
+    }
+    const entry = selection.handler.entry;
     if (!entry) {
       const request = builtIn(contract, example);
       return request ? withoutCredentialPlaceholders(request, credentialNames) : null;

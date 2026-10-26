@@ -55,7 +55,8 @@ export class DeterministicHandlerRegistry<Input, Handler extends NamedHandler<In
 
     if (!candidates.length) return { diagnostic: this.diagnostic('NO_HANDLER', 'error', `No compatible ${kind} was registered`) };
     if (candidates.length > 1 && candidates[0].rank === candidates[1].rank) {
-      return { diagnostic: this.diagnostic('AMBIGUOUS_HANDLER', 'error', `Multiple ${kind}s have equal precedence`, { candidates: [candidates[0].handler.name, candidates[1].handler.name] }) };
+      const tied = candidates.filter((candidate) => candidate.rank === candidates[0].rank).map((candidate) => candidate.handler.name);
+      return { diagnostic: this.diagnostic('AMBIGUOUS_HANDLER', 'error', `Multiple ${kind}s have equal precedence`, { candidates: tied }) };
     }
     const selected = candidates[0];
     return {

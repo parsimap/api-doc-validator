@@ -1342,7 +1342,7 @@ export const pluginsSchema: JsonSchema = {
         type: 'object',
         required: ['code', 'severity', 'plugin', 'extension', 'operation', 'message', 'recovery'],
         properties: {
-          code: { enum: ['PLUGIN_EXTENSION_FAILED', 'PLUGIN_OUTPUT_INVALID'] },
+          code: { enum: ['PLUGIN_EXTENSION_FAILED', 'PLUGIN_OUTPUT_INVALID', 'PLUGIN_EXTENSION_AMBIGUOUS'] },
           severity: { const: 'warning' },
           plugin: pluginIdentitySchema,
           extension: {

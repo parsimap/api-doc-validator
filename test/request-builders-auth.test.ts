@@ -256,3 +256,43 @@ test('acquired credentials never reach persisted execution records', async () =>
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('builders that claim an operation with equal precedence block it instead of falling back', () => {
+  const diagnostics = new PluginDiagnostics();
+  const other = { name: 'other-plugin', version: '2.0.0', apiVersion: '1.0' };
+  const materialize = createRequestMaterializer(config(), {
+    requestBuilders: [
+      { definition: signedBuilder(), plugin },
+      { definition: signedBuilder({ name: 'form-encoded' }), plugin: other },
+    ],
+  }, undefined, diagnostics);
+  const plan = generateVerificationCases(contract, config(), { materialize });
+  assert.equal(plan.baseline, null);
+  assert.equal(plan.cases.length, 0);
+  assert.match(plan.blockedReason ?? '', /request builders signed-query, form-encoded claim this operation with equal precedence/);
+  assert.deepEqual(diagnostics.list().map((entry) => [entry.code, entry.plugin.name, entry.extension.name, entry.operationId]), [
+    ['PLUGIN_EXTENSION_AMBIGUOUS', 'signing-plugin', 'signed-query', 'operation:get:/items/{id}'],
+    ['PLUGIN_EXTENSION_AMBIGUOUS', 'other-plugin', 'form-encoded', 'operation:get:/items/{id}'],
+  ]);
+
+  const ranked = createRequestMaterializer(config(), {
+    requestBuilders: [
+      { definition: signedBuilder(), plugin },
+      { definition: signedBuilder({ name: 'weaker', canBuild: () => ({ score: 0.2, reason: 'fallback' }) }), plugin: other },
+    ],
+  });
+  assert.match(generateVerificationCases(contract, config(), { materialize: ranked }).baseline?.url ?? '', /sig=sig-a1/);
+});
+
+test('declared plugin secrets and acquired credentials are redacted at any length', () => {
+  const secrets = collectSecrets({
+    auth: { headers: { 'x-short': 'xyz' }, query: {} },
+    plugins: [{ module: './plugin.mjs', secrets: { PIN: 'abc', UNSET: '' } }],
+    runtimeSecrets: new Set(['q1']),
+  });
+  assert.ok(secrets.includes('abc'));
+  assert.ok(secrets.includes('q1'));
+  assert.ok(!secrets.includes(''));
+  // Unclassified configured values keep the length heuristic.
+  assert.ok(!secrets.includes('xyz'));
+});
