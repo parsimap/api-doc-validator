@@ -55,6 +55,14 @@ const ledgerEvidence = [
   evidence('e:completeness', 'completeness', 'responses', '/completeness/responses'),
   evidence('e:behavior', 'behavior', 'statement', '/behavior/0'),
   evidence('e:url', 'reference', 'url', '/links/0'),
+  evidence('e:auth', 'authentication', 'statement', '/auth'),
+  evidence('e:request-example', 'request-example', 'example', '/examples/request/0'),
+  evidence('e:response-example', 'response-example', 'example', '/examples/response/0'),
+  evidence('e:binary', 'response-binary', 'kind', '/responses/binary'),
+  evidence('e:variant', 'response:200', 'status', '/responses/200'),
+  evidence('e:status', 'application-status', 'path', '/status'),
+  evidence('e:security', 'security', 'alternatives', '/security'),
+  evidence('e:servers', 'servers', 'urls', '/servers'),
 ];
 
 function contract(stage: 'planning' | 'resolved'): EndpointContractProjection {
@@ -62,14 +70,21 @@ function contract(stage: 'planning' | 'resolved'): EndpointContractProjection {
     schemaVersion: ENDPOINT_CONTRACT_SCHEMA_VERSION,
     stage,
     operation: { id: operationId, method: 'GET', path: '/widgets', evidenceIds: ['e:operation'] },
+    authentication: { statements: ['Send an API key.'], evidenceIds: ['e:auth'] },
     parameters: [{ name: 'limit', location: 'query', type: 'integer', required: false, evidenceIds: ['e:parameter'] }],
-    requestExamples: [],
+    requestExamples: [{ method: 'GET', url: 'https://api.example.test/widgets', evidenceIds: ['e:request-example'] }],
     response: {
-      examples: [],
+      examples: [{ value: { items: [] }, evidenceIds: ['e:response-example'] }],
       fields: [{ name: 'items', path: 'items', pathConfidence: 'explicit', type: 'array', evidenceIds: ['e:response'] }],
+      binary: { kind: 'binary', mediaTypes: ['image/png'], evidenceIds: ['e:binary'] },
+      variants: [{ status: '200', content: [{ mediaType: 'application/json' }], evidenceIds: ['e:variant'] }],
     },
     metadata: { summary: 'List widgets', evidenceIds: ['e:metadata'] },
-    requestBody: { required: false, content: [], evidenceIds: ['e:body'] },
+    // A schema payload that happens to name a property `evidenceIds` is data, not a fact.
+    requestBody: { required: false, content: [{ mediaType: 'application/json', schema: { properties: { evidenceIds: { type: 'array' } } } }], evidenceIds: ['e:body'] },
+    security: { alternatives: [[{ scheme: 'apiKey', scopes: [] }]], evidenceIds: ['e:security'] },
+    servers: { urls: ['https://api.example.test'], evidenceIds: ['e:servers'] },
+    applicationStatus: { path: 'status', pathConfidence: 'explicit', successValues: ['OK'], evidenceIds: ['e:status'] },
     semanticAssertions: [{ id: 'items-present', assert: { operation: 'fieldPresent', path: 'items' }, evidenceIds: ['e:semantic'] }],
     completeness: {
       parameters: { status: 'complete', evidenceIds: ['e:completeness'] },
@@ -164,22 +179,53 @@ test('source maps preserve fact, source, location, modality, provider, adapter, 
   assert.ok(parameterFacts.every((fact) => fact.resolutions.some((entry) => entry.ruleId === 'config:prefer-docs')));
 });
 
-test.skip('source maps include every evidence-backed planning and resolved contract fact', () => {
+/**
+ * Collects the JSON pointer of every evidence-backed node in a contract. Evidence-backed nodes do
+ * not nest, so the walk stops at each one and never reads payloads (schemas, examples) beneath it.
+ */
+function evidenceBackedPointers(value: unknown, at: string): string[] {
+  if (!value || typeof value !== 'object') return [];
+  if (!Array.isArray(value) && Array.isArray((value as { evidenceIds?: unknown }).evidenceIds)) return [at];
+  return Object.entries(value).flatMap(([key, child]) =>
+    evidenceBackedPointers(child, `${at}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`));
+}
+
+test('source maps include every evidence-backed planning and resolved contract fact', () => {
   const artifact = buildSourceMap(operationId, [planning], [resolved], {
     schemaVersion: '1.0.0',
     sources,
     evidence: ledgerEvidence,
   }, references);
-  const expected = [
-    '/contract/semanticAssertions/0',
-    '/contract/completeness/parameters',
-    '/contract/completeness/responses',
-    '/contract/completeness/semantics',
-    '/contract/behavioralStatements/0',
-    '/contract/referencedUrls/0',
-  ];
-  for (const stage of ['planning', 'resolved']) {
-    const pointers = artifact.facts.filter((fact) => fact.stage === stage).map((fact) => fact.pointer);
-    for (const value of expected) assert.ok(pointers.includes(value), `${stage} source map omits ${value}`);
+
+  for (const projection of [planning, resolved]) {
+    const expected = evidenceBackedPointers(projection.contract, '/contract').sort();
+    // Guards the walk itself: the fixture populates every evidence-backed section of the model.
+    assert.equal(expected.length, 19);
+    const mapped = artifact.facts.filter((fact) => fact.stage === projection.stage).map((fact) => fact.pointer).sort();
+    assert.deepEqual(mapped, expected, `${projection.stage} source map facts`);
   }
+});
+
+test('source maps never emit references to evidence missing from the ledger', () => {
+  const withDangling = structuredClone(planning);
+  withDangling.contract.parameters[0].evidenceIds = ['e:parameter', 'e:missing'];
+  withDangling.contract.referencedUrls[0].evidenceIds = ['e:missing'];
+  withDangling.reconciliationBasis = [resolution, { ...resolution, claimGroupId: 'claim:ghost', evidenceIds: ['e:missing'] }];
+
+  const artifact = buildSourceMap(operationId, [withDangling], [], {
+    schemaVersion: '1.0.0',
+    sources,
+    evidence: ledgerEvidence,
+  }, references);
+
+  const known = new Set(ledgerEvidence.map((item) => item.id));
+  assert.ok(artifact.evidence.every((entry) => known.has(entry.evidenceId)));
+  assert.ok(artifact.facts.every((fact) => fact.evidenceIds.every((id) => known.has(id))));
+  assert.ok(artifact.facts.every((fact) => fact.resolutions.every((entry) => entry.claimGroupId !== 'claim:ghost')));
+
+  const parameter = artifact.facts.find((fact) => fact.pointer === '/contract/parameters/0');
+  assert.deepEqual(parameter?.evidenceIds, ['e:parameter']);
+  // A fact whose only evidence is missing stays visible, with no provenance rather than invented provenance.
+  const url = artifact.facts.find((fact) => fact.pointer === '/contract/referencedUrls/0');
+  assert.deepEqual([url?.evidenceIds, url?.subjectIds, url?.resolutions], [[], [], []]);
 });

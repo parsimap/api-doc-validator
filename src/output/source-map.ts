@@ -43,6 +43,12 @@ function contractFacts(contract: EndpointContractProjection): Array<{ pointer: s
   if (contract.requestBody) facts.push({ pointer: '/contract/requestBody', fact: contract.requestBody });
   if (contract.security) facts.push({ pointer: '/contract/security', fact: contract.security });
   if (contract.servers) facts.push({ pointer: '/contract/servers', fact: contract.servers });
+  contract.semanticAssertions.forEach((assertion, index) => facts.push({ pointer: `/contract/semanticAssertions/${index}`, fact: assertion }));
+  for (const section of ['parameters', 'responses', 'semantics'] as const) {
+    facts.push({ pointer: `/contract/completeness/${section}`, fact: contract.completeness[section] });
+  }
+  contract.behavioralStatements.forEach((statement, index) => facts.push({ pointer: `/contract/behavioralStatements/${index}`, fact: statement }));
+  contract.referencedUrls.forEach((reference, index) => facts.push({ pointer: `/contract/referencedUrls/${index}`, fact: reference }));
   return facts;
 }
 
