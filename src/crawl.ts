@@ -82,12 +82,14 @@ export async function crawlDocumentation(config: ResolvedValidatorConfig, onProg
   const queue = [root];
   const queued = new Set(queue);
   const visited = new Set<string>();
+  // Final URLs already fetched, so a redirect target is never fetched again under its own address.
+  const fetched = new Set<string>();
   const pages: DocumentationPage[] = [];
   const failures: UnknownRecord[] = [];
 
   while (queue.length && visited.size < config.maxPages) {
     const url = queue.shift();
-    if (visited.has(url)) continue;
+    if (visited.has(url) || fetched.has(url)) continue;
     visited.add(url);
     onProgress({ type: 'page', url, visited: visited.size, queued: queue.length });
     const result = await fetchHtml(url, config);
@@ -96,6 +98,9 @@ export async function crawlDocumentation(config: ResolvedValidatorConfig, onProg
       continue;
     }
     const finalUrl = stripHash(result.finalUrl);
+    if (fetched.has(finalUrl)) continue;
+    fetched.add(finalUrl);
+    queued.add(finalUrl);
     const links = extractLinks(result.html, finalUrl, config);
     pages.push({ url: finalUrl, status: result.status, contentType: result.contentType, html: result.html });
     for (const link of links) if (!visited.has(link) && !queued.has(link)) { queue.push(link); queued.add(link); }

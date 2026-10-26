@@ -57,3 +57,58 @@ test('runtime responses are capped at maxResponseBytes and visibly marked trunca
   assert.equal(execution.response.bodyBytes, 8);
   assert.equal(execution.response.bodyTruncated, true);
 });
+
+test('limits reached exactly are not reported as truncated', async (t) => {
+  const requests: string[] = [];
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://fixture.invalid').pathname;
+    requests.push(pathname);
+    response.writeHead(200, { 'content-type': pathname.startsWith('/api/') ? 'text/plain' : 'text/html' });
+    if (pathname === '/api/exact') response.end('abcdefgh');
+    else response.end(pathname === '/docs/' ? '<html><body><a href="one">One</a></body></html>' : '<html><body><h1>One</h1></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const config = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, dryRun: true, maxPages: 2 });
+
+  const [acquisition] = await acquireDocumentation(config);
+  assert.equal(acquisition.crawl.truncated, false);
+  assert.deepEqual(acquisition.crawl.stats, { visited: 2, fetched: 2, failed: 0, remaining: 0 });
+
+  const execution = await createHttpExecutor({
+    ...config,
+    request: { ...config.request, retries: 0, minIntervalMsPerHost: 0, maxResponseBytes: 8 },
+  }).execute({ method: 'GET', url: `${origin}/api/exact`, headers: {} });
+  assert.equal(execution.response.bodyText, 'abcdefgh');
+  assert.equal(execution.response.bodyBytes, 8);
+  assert.equal(execution.response.bodyTruncated, false);
+  assert.deepEqual(requests, ['/docs/', '/docs/one', '/api/exact']);
+});
+
+test('a redirected documentation root is not fetched twice against the maxPages budget', async (t) => {
+  const requests: string[] = [];
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://fixture.invalid').pathname;
+    requests.push(pathname);
+    if (pathname === '/docs') {
+      response.writeHead(301, { location: '/docs/' });
+      response.end();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(pathname === '/docs/'
+      ? '<html><body><a href="/docs/">Home</a><a href="one">One</a></body></html>'
+      : '<html><body><a href="/docs/">Home</a></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const config = await loadConfig(undefined, { docsRoot: `${origin}/docs`, dryRun: true, maxPages: 2 });
+
+  const [acquisition] = await acquireDocumentation(config);
+
+  assert.deepEqual(requests, ['/docs', '/docs/', '/docs/one']);
+  assert.deepEqual(acquisition.crawl.pages.map((page) => new URL(page.url).pathname), ['/docs/', '/docs/one']);
+  assert.equal(acquisition.crawl.truncated, false);
+});
