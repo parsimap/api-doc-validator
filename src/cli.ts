@@ -25,6 +25,7 @@ import { createAuthenticator, type Authenticator } from './plugins/authenticatio
 import { EMPTY_EXTENSION_REGISTRY } from './plugins/registry.js';
 import { createAcceptanceClassifier } from './plugins/classifiers.js';
 import { createPluginProbeGenerator } from './plugins/probes.js';
+import { buildPluginsArtifact, pluginFailureDecisions } from './output/plugins-artifact.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
@@ -413,6 +414,8 @@ async function main(): Promise<void> {
     });
 
     if (probePlan.blockedReason) comparison.unknowns.unshift(probePlan.blockedReason);
+    // A recoverable plugin failure that touched this operation becomes a pending review decision.
+    comparison.unknowns.push(...pluginFailureDecisions(probePlanArtifact.operationId, contract.documentationUrl, pluginDiagnostics.list()));
 
     const entry = await writeEndpointReport({
       config,
@@ -469,6 +472,8 @@ async function main(): Promise<void> {
     }))
     : undefined;
 
+  const pluginFailures = pluginDiagnostics.list();
+  if (pluginFailures.length) console.log(`[plugin] ${pluginFailures.length} recoverable plugin failure(s); see plugins.json`);
   const runArtifacts = await writeRunArtifacts({
     config,
     entries,
@@ -480,6 +485,7 @@ async function main(): Promise<void> {
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
     openapiCandidate,
+    plugins: buildPluginsArtifact(extensions, pluginFailures, new Map(entries.map((entry) => [operationId(entry.report.operation?.method ?? '', entry.report.operation?.path ?? ''), `endpoints/${entry.slug}/report.json`]))),
     extractionCoverage: buildExtractionCoverage({
       sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
       results: providerResults,

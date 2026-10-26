@@ -183,7 +183,9 @@ test('writes manifest and inventory while projecting the compatibility index fro
   const manifestText = await fs.readFile(path.join(outputDir, 'manifest.json'), 'utf8');
   assert.ok(!manifestText.includes('runtime-secret'));
   const manifest = JSON.parse(manifestText);
-  assert.equal(manifest.schemaVersion, '1.0.0');
+  assert.equal(manifest.schemaVersion, '1.1.0');
+  assert.deepEqual(manifest.plugins, []);
+  assert.equal(manifest.artifacts.plugins, undefined);
   assert.equal(manifest.run.status, 'completed-with-warnings');
   assert.deepEqual(manifest.adapters, ['html-semantic']);
   assert.deepEqual(manifest.configuration.authentication, { type: 'static', headerNames: ['Authorization'], queryNames: ['key'] });
