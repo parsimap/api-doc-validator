@@ -52,6 +52,21 @@ export {
 } from './extension/evidence.js';
 export { plainDataIssues, validateProviderResult, type ProviderResultExpectations } from './extension/validate.js';
 export { extractionDiagnosticSchema } from './extension/schemas.js';
+export {
+  assertConformance,
+  checkAcceptanceClassifierConformance,
+  checkDocumentationAdapterConformance,
+  checkEvidenceProviderConformance,
+  checkProbeProviderConformance,
+  checkRequestBuilderConformance,
+  type ClassifierSample,
+  type ConformanceCheck,
+  type ConformanceReport,
+  type DocumentationAdapterFixture,
+  type EvidenceProviderConformanceOptions,
+  type ProbeProviderCase,
+  type RequestBuilderCase,
+} from './extension/conformance.js';
 
 export { canonicalJson, operationId, sha256, stableId } from './evidence/identity.js';
 export { validateEvidenceItem, validateSourceDescriptor, type ValidationIssue } from './evidence/validate.js';
