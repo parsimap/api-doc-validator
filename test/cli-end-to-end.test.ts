@@ -54,7 +54,7 @@ async function startFixtureServer(): Promise<FixtureServer> {
     if (url.pathname.startsWith('/api/')) {
       fixture.onApiRequest?.(url.pathname);
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok' }));
+      response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok', reflectedCredential: secret }));
       return;
     }
     response.writeHead(404);
@@ -187,9 +187,19 @@ async function assertCorePackage(outputDir: string): Promise<void> {
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'planning-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'resolved-contract.json'));
     await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'evidence', 'index.json'));
+    for (const artifactName of ['openapiInput', 'report', 'review', 'evidenceIndex'] as const) {
+      assert.ok(operation.artifacts[artifactName], `missing compatibility artifact ${artifactName} for ${operation.operationId}`);
+      await fs.access(path.join(outputDir, operation.artifacts[artifactName]));
+    }
     assert.equal(operation.artifacts.probePlan, `endpoints/${operation.slug}/probe-plan.json`);
     const plan = await readJson(path.join(outputDir, operation.artifacts.probePlan));
     const evidenceIndex = await readJson(path.join(outputDir, operation.artifacts.evidenceIndex));
+    const report = await readJson(path.join(outputDir, operation.artifacts.report));
+    assert.equal(report.openapiInputRef, 'openapi-input.json');
+    for (const execution of report.executions ?? []) {
+      assert.equal(execution.evidenceRef, `evidence/${execution.id}.json`);
+      await fs.access(path.join(outputDir, 'endpoints', operation.slug, execution.evidenceRef));
+    }
     assert.equal(plan.operationId, operation.operationId);
     assert.equal(plan.counts.planned, evidenceIndex.executions.length);
     if (plan.mode === 'dry-run') assert.equal(plan.counts.blocked, plan.counts.planned);
