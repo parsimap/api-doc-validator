@@ -166,3 +166,34 @@ test('reconciliation policies are validated separately from source acquisition',
   const shape = validateConfigurationShape({ reconciliation: { policies: [{ id: 'x', match: {}, prefer: { modalities: ['guessed'] }, order: 1 }] } });
   assert.deepEqual(shape.map((issue) => issue.path).sort(), ['reconciliation.policies.0.match', 'reconciliation.policies.0.order', 'reconciliation.policies.0.prefer.modalities.0']);
 });
+
+test('selected descriptions are materialized in the projected contract', () => {
+  const contractEvidence = evidence.filter((entry) => entry.subject.id.endsWith('limit:description'));
+  const groups = buildClaimGroups(contractEvidence);
+  const projection = projectResolvedContract({
+    id: operation,
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', description: 'Row limit.' }] },
+    sourceEvidenceIds: contractEvidence.map((entry) => entry.id),
+    confidence: 'high',
+  }, groups, contractEvidence, configuredPolicyResolver(policies, 'resolved', contractEvidence, sources));
+  assert.equal(projection.reconciliationBasis[0].selectedValue, 'Maximum rows.');
+  assert.equal(projection.contract.parameters[0].description, 'Maximum rows.');
+});
+
+test('a selection the contract cannot express stays unresolved instead of passing as resolved', () => {
+  const deprecation = evidence.filter((entry) => entry.subject.property === 'deprecated');
+  const groups = buildClaimGroups(deprecation);
+  const projection = projectResolvedContract({
+    id: operation,
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [] },
+    sourceEvidenceIds: deprecation.map((entry) => entry.id),
+    confidence: 'high',
+  }, groups, deprecation, configuredPolicyResolver(policies, 'resolved', deprecation, sources));
+  const [resolution] = projection.reconciliationBasis;
+  assert.equal(resolution.ruleId, 'core:human-decision');
+  assert.equal(resolution.status, 'unresolved');
+  assert.equal(resolution.selectedValue, undefined);
+  assert.match(resolution.reason, /no place in this contract projection/);
+  assert.deepEqual(projection.unresolvedClaimGroupIds, [resolution.claimGroupId]);
+  assert.equal(projection.publicationCandidate, false);
+});

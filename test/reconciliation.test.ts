@@ -84,7 +84,7 @@ test('projects exact agreement with a named rule without mutating evidence or ca
   const groups = buildClaimGroups(items);
   const candidate = {
     id: 'operation:get:/items',
-    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', type: 'integer' }] },
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [{ name: 'limit', location: 'query', type: 'integer' }] },
     sourceEvidenceIds: items.map((item) => item.id),
     confidence: 'high' as const,
   };

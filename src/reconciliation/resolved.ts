@@ -68,7 +68,7 @@ export function projectResolvedContract(
     publicationCandidate: contract.resolutionStatus === 'resolved',
     contract,
     sourceEvidenceIds: [...contract.sourceEvidenceIds],
-    reconciliationBasis: basis,
+    reconciliationBasis: structuredClone(contract.reconciliationBasis),
     unresolvedClaimGroupIds: [...contract.unresolvedClaimGroupIds],
   };
 }

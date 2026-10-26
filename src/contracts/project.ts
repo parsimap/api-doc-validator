@@ -72,7 +72,10 @@ export function projectEndpointContract(
     const group = groupById.get(resolution.claimGroupId);
     return group ? [[group.subject.id, resolution] as const] : [];
   }));
+  // Subjects this projection has a slot for; a selection outside this set cannot be materialized.
+  const materialized = new Set<string>([`${operation}#method`, `${operation}#path`]);
   const projectedValue = <T extends JsonValue>(subjectId: string, value: T | undefined): T | undefined => {
+    materialized.add(subjectId);
     const resolution = resolutionBySubject.get(subjectId);
     if (!resolution) return value;
     return resolution.status === 'selected' ? resolution.selectedValue as T : undefined;
@@ -80,12 +83,12 @@ export function projectEndpointContract(
   const parameterEvidence = (location: string, name: string) => evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation-parameter' && item.subject.path?.[0] === location && item.subject.path?.[1] === name, fallback);
   const fieldEvidence = (field: ResponseField) => evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation-response-field' && item.subject.path?.[0] === (field.path ?? field.name), fallback);
   const generalEvidence = (kind: string) => evidenceFor(evidence, operation, (item) => item.subject.kind === kind, fallback);
-  const unresolvedClaimGroupIds = resolutions.filter((resolution) => resolution.status === 'unresolved').map((resolution) => resolution.claimGroupId);
   const sourceEvidenceIds = [...new Set([...fallback, ...resolutions.flatMap((resolution) => resolution.evidenceIds)])].sort();
 
   const parameters: ContractParameter[] = (legacy.parameters ?? []).map((parameter) => {
     const legacyLocation = LOCATIONS.has(parameter.location as ParameterLocation) ? parameter.location as ParameterLocation : 'unknown';
     const base = `${operation}#parameter:${legacyLocation}:${parameter.name}`;
+    materialized.add(`${base}:name`);
     const selectedLocation = projectedValue(`${base}:location`, legacyLocation);
     const location = (selectedLocation ?? 'unknown') as ParameterLocation;
     return {
@@ -94,7 +97,7 @@ export function projectEndpointContract(
       type: projectedValue(`${base}:type`, parameter.type),
       itemsType: parameter.itemsType,
       required: projectedValue(`${base}:required`, parameter.required),
-      description: parameter.description,
+      description: projectedValue(`${base}:description`, parameter.description),
       example: projectedValue(`${base}:example`, parameter.example),
       default: projectedValue(`${base}:default`, parameter.default),
       minimum: projectedValue(`${base}:minimum`, parameter.min),
@@ -104,6 +107,31 @@ export function projectEndpointContract(
     };
   });
   const applicationStatus = legacy.successCriteria?.applicationStatus;
+  const service = projectedValue(`${operation}#service`, legacy.service);
+  const fields = (legacy.documentedResponseFields ?? []).map((field) => {
+    const fieldPath = field.path ?? field.name;
+    const base = `${operation}#response-field:${fieldPath}`;
+    const projected = responseField(field, fieldEvidence(field));
+    projected.path = projectedValue(`${base}:path`, projected.path ?? undefined) ?? null;
+    projected.pathConfidence = projectedValue(`${base}:pathConfidence`, projected.pathConfidence) ?? 'unresolved';
+    projected.type = projectedValue(`${base}:type`, projected.type);
+    projected.required = projectedValue(`${base}:required`, projected.required);
+    return projected;
+  });
+  // A selected value the contract cannot express is not a resolution of this contract: keep it
+  // unresolved so the projection never claims a fact it does not contain.
+  const basis = resolutions.map((resolution): ReconciliationResolution => {
+    const subjectId = groupById.get(resolution.claimGroupId)?.subject.id;
+    if (resolution.status !== 'selected' || (subjectId && materialized.has(subjectId))) return structuredClone(resolution);
+    return {
+      ruleId: resolution.ruleId,
+      claimGroupId: resolution.claimGroupId,
+      status: 'unresolved',
+      evidenceIds: [...resolution.evidenceIds],
+      reason: `${resolution.reason} The selected value has no place in this contract projection, so it was not applied.`,
+    };
+  });
+  const unresolvedClaimGroupIds = basis.filter((resolution) => resolution.status === 'unresolved').map((resolution) => resolution.claimGroupId);
 
   return {
     schemaVersion: ENDPOINT_CONTRACT_SCHEMA_VERSION,
@@ -114,7 +142,7 @@ export function projectEndpointContract(
       path: legacy.endpoint.path,
       evidenceIds: evidenceFor(evidence, operation, (item) => item.subject.kind === 'operation' && ['method', 'path'].includes(item.subject.property), fallback),
     },
-    service: projectedValue(`${operation}#service`, legacy.service),
+    service,
     documentationUrl: legacy.documentationUrl,
     authentication: Array.isArray(legacy.authentication) ? { statements: legacy.authentication.map(String), evidenceIds: generalEvidence('operation-authentication') } : undefined,
     parameters,
@@ -127,16 +155,7 @@ export function projectEndpointContract(
     })),
     response: {
       examples: (legacy.sampleResponses ?? []).map((example) => ({ value: structuredClone(example.value), evidenceIds: generalEvidence('operation-response-example') })),
-      fields: (legacy.documentedResponseFields ?? []).map((field) => {
-        const fieldPath = field.path ?? field.name;
-        const base = `${operation}#response-field:${fieldPath}`;
-        const projected = responseField(field, fieldEvidence(field));
-        projected.path = projectedValue(`${base}:path`, projected.path ?? undefined) ?? null;
-        projected.pathConfidence = projectedValue(`${base}:pathConfidence`, projected.pathConfidence) ?? 'unresolved';
-        projected.type = projectedValue(`${base}:type`, projected.type);
-        projected.required = projectedValue(`${base}:required`, projected.required);
-        return projected;
-      }),
+      fields,
       binary: legacy.documentedResponse ? {
         kind: String(legacy.documentedResponse.kind ?? 'binary'),
         type: legacy.documentedResponse.type,
@@ -171,7 +190,7 @@ export function projectEndpointContract(
     }),
     referencedUrls: (Array.isArray(legacy.referencedUrls) ? legacy.referencedUrls : []).map((url) => ({ url: String(url), evidenceIds: generalEvidence('operation-referenced-url') })),
     sourceEvidenceIds,
-    reconciliationBasis: resolutions.map((resolution) => structuredClone(resolution)),
+    reconciliationBasis: basis,
     unresolvedClaimGroupIds,
     resolutionStatus: stage === 'resolved' ? (unresolvedClaimGroupIds.length ? 'review-required' : 'resolved') : undefined,
   };

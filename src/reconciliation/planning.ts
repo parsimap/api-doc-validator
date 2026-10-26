@@ -118,17 +118,16 @@ export function projectPlanningContract(
     }
     return matching[0].resolve(group);
   });
-  const unresolvedClaimGroupIds = basis.filter((resolution) => resolution.status === 'unresolved').map((resolution) => resolution.claimGroupId);
   const contract = projectEndpointContract(candidate, groups, basis, 'planning', evidence);
   assertValidEndpointContract(contract, new Set(evidence.length ? evidence.map((item) => item.id) : contract.sourceEvidenceIds));
   return {
     schemaVersion: PLANNING_CONTRACT_SCHEMA_VERSION,
     stage: 'planning',
     operationId: candidate.id,
-    executable: relevantGroups.length > 0 && unresolvedClaimGroupIds.length === 0,
+    executable: relevantGroups.length > 0 && contract.unresolvedClaimGroupIds.length === 0,
     contract,
     sourceEvidenceIds: [...candidate.sourceEvidenceIds],
-    reconciliationBasis: basis,
-    unresolvedClaimGroupIds,
+    reconciliationBasis: structuredClone(contract.reconciliationBasis),
+    unresolvedClaimGroupIds: [...contract.unresolvedClaimGroupIds],
   };
 }
