@@ -54,19 +54,22 @@ test('local and remote specification reads enforce maxBytes without truncating d
 
 test('remote specification fetches abort at the configured timeout', async (t) => {
   const requests: string[] = [];
+  // Wide margins between timeout, wall-clock bound, and server delay keep this deterministic on
+  // loaded CI runners and on hosts where loopback connections take tens of milliseconds.
   const server = http.createServer((request, response) => {
     requests.push(request.url ?? '');
-    setTimeout(() => { if (!response.destroyed) response.end(validSpecification); }, 200);
+    const timer = setTimeout(() => { if (!response.destroyed) response.end(validSpecification); }, 5000);
+    response.on('close', () => clearTimeout(timer));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/slow.json`;
   const started = Date.now();
-  const result = await createTextFetcher({ timeoutMs: 20, userAgent: 'timeout-test' })(url, 1000);
+  const result = await createTextFetcher({ timeoutMs: 500, userAgent: 'timeout-test' })(url, 1000);
   assert.equal(result.ok, false);
   assert.equal(result.status, 0);
   assert.match(result.error ?? '', /abort/i);
-  assert.ok(Date.now() - started < 180, 'timeout aborts before the server response');
+  assert.ok(Date.now() - started < 3000, 'timeout aborts well before the server response');
   assert.deepEqual(requests, ['/slow.json']);
 });
 
