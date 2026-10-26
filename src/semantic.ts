@@ -250,8 +250,10 @@ export function parseParameterTokenSection(tokens: SemanticToken[], required?: b
     const rawType = normalizeWhitespace(tokens[start.typeIndex].text);
     const type = normalizeDocumentedType(rawType);
     const itemsType = type === 'array' ? documentedArrayItemType(rawType) : undefined;
-    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, itemsType ?? type));
-    const bounds = numericBounds(allowedValues);
+    const valueType = itemsType ?? type;
+    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, valueType));
+    // String-valued unions stay strings even when their members look numeric; only numeric types carry bounds.
+    const bounds = valueType === 'integer' || valueType === 'number' ? numericBounds(allowedValues) : {};
     params.push({
       name,
       type,

@@ -149,6 +149,23 @@ test('parses quoted numeric unions as strings, including array item unions', () 
   assert.deepEqual(response.allowedValues, ['100', '104', '101', '121', '120']);
 });
 
+test('derives no numeric bounds from quoted numeric string unions in any digit system', () => {
+  for (const rawType of ['"100" | "104" | "121"', '"۱۰۰" | "۱۰۴" | "۱۲۱"', '"١٠٠" | "١٠٤" | "١٢١"']) {
+    const parameter = parseParameterTokenSection([c('code'), c(rawType)], false)[0];
+    assert.equal(parameter.type, 'string', rawType);
+    assert.ok(parameter.allowedValues?.every((value) => typeof value === 'string'), rawType);
+    assert.equal(parameter.min, undefined, rawType);
+    assert.equal(parameter.max, undefined, rawType);
+  }
+
+  const items = parseParameterTokenSection([c('codes'), c('Array<"۱" | "۲">')], false)[0];
+  assert.equal(items.itemsType, 'string');
+  assert.deepEqual([items.min, items.max], [undefined, undefined]);
+
+  const numeric = parseParameterTokenSection([c('mode'), c('۰ | ۱ | ۲')], false)[0];
+  assert.deepEqual([numeric.type, numeric.allowedValues, numeric.min, numeric.max], ['integer', [0, 1, 2], 0, 2]);
+});
+
 test('continues to infer unquoted numeric unions as integers', () => {
   const parameter = parseParameterTokenSection([c('mode'), c('0 | 1 | 2')], false)[0];
   assert.equal(parameter.type, 'integer');
