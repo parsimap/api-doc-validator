@@ -36,8 +36,43 @@ export interface ParameterContract {
   min?: JsonValue;
   max?: JsonValue;
   allowedValues?: JsonValue[];
+  format?: string;
+  nullable?: boolean;
   evidence?: Evidence;
   [key: string]: unknown;
+}
+
+/** One media type of a documented request or response body. */
+export interface BodyContent {
+  mediaType: string;
+  schema?: JsonValue;
+  example?: JsonValue;
+}
+
+/** A documented response status (`200`, `4XX`, `default`) and its media types. */
+export interface DocumentedResponse {
+  status: string;
+  description?: string;
+  content: BodyContent[];
+  evidence?: Evidence;
+}
+
+/** One security scheme within a requirement set; all schemes of a set apply together. */
+export interface SecurityRequirement {
+  scheme: string;
+  type?: string;
+  in?: string;
+  name?: string;
+  httpScheme?: string;
+  scopes: string[];
+}
+
+export interface OperationMetadata {
+  operationId?: string;
+  summary?: string;
+  description?: string;
+  tags?: string[];
+  deprecated?: boolean;
 }
 
 export interface ResponseField extends ParameterContract {
@@ -92,6 +127,12 @@ export interface DocumentationContract {
   source?: { staticContentLikelyIncomplete?: boolean; [key: string]: unknown };
   humanDecisions?: Decision[];
   decisions?: Decision[];
+  operationMetadata?: OperationMetadata;
+  requestBody?: { required?: boolean; description?: string; content: BodyContent[]; evidence?: Evidence };
+  documentedResponses?: DocumentedResponse[];
+  /** Alternative requirement sets; an empty set means the operation may be called anonymously. */
+  security?: SecurityRequirement[][];
+  servers?: string[];
   [key: string]: unknown;
 }
 

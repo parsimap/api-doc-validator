@@ -1,7 +1,7 @@
-import type { JsonValue, PathSegment } from '../types.js';
+import type { BodyContent, JsonValue, OperationMetadata, PathSegment, SecurityRequirement } from '../types.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 
-export const ENDPOINT_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;
+export const ENDPOINT_CONTRACT_SCHEMA_VERSION = '1.1.0' as const;
 
 export type ContractStage = 'planning' | 'resolved';
 export type ParameterLocation = 'path' | 'query' | 'header' | 'cookie' | 'body' | 'unknown';
@@ -30,6 +30,8 @@ export interface ContractParameter extends EvidenceBacked {
   minimum?: JsonValue;
   maximum?: JsonValue;
   enum?: JsonValue[];
+  format?: string;
+  nullable?: boolean;
 }
 
 export interface ContractRequestExample extends EvidenceBacked {
@@ -70,7 +72,13 @@ export interface EndpointContractProjection {
     examples: Array<EvidenceBacked & { value: JsonValue }>;
     fields: ContractResponseField[];
     binary?: EvidenceBacked & { kind: string; type?: string; format?: string; mediaTypes?: string[] };
+    /** Documented response statuses and media types; runtime observations live in the response catalog. */
+    variants?: Array<EvidenceBacked & { status: string; description?: string; content: BodyContent[] }>;
   };
+  metadata?: EvidenceBacked & OperationMetadata;
+  requestBody?: EvidenceBacked & { required?: boolean; description?: string; content: BodyContent[] };
+  security?: EvidenceBacked & { alternatives: SecurityRequirement[][] };
+  servers?: EvidenceBacked & { urls: string[] };
   applicationStatus?: EvidenceBacked & {
     path: string | null;
     name?: string;

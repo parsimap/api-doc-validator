@@ -181,15 +181,33 @@ test('selected descriptions are materialized in the projected contract', () => {
   assert.equal(projection.contract.parameters[0].description, 'Maximum rows.');
 });
 
-test('a selection the contract cannot express stays unresolved instead of passing as resolved', () => {
+test('a decided deprecation intent is materialized in the operation metadata', () => {
   const deprecation = evidence.filter((entry) => entry.subject.property === 'deprecated');
-  const groups = buildClaimGroups(deprecation);
   const projection = projectResolvedContract({
     id: operation,
     contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [] },
     sourceEvidenceIds: deprecation.map((entry) => entry.id),
     confidence: 'high',
-  }, groups, deprecation, configuredPolicyResolver(policies, 'resolved', deprecation, sources));
+  }, buildClaimGroups(deprecation), deprecation, configuredPolicyResolver(policies, 'resolved', deprecation, sources));
+  const [resolution] = projection.reconciliationBasis;
+  assert.equal(resolution.ruleId, 'core:human-decision');
+  assert.equal(resolution.status, 'selected');
+  assert.equal(projection.contract.metadata?.deprecated, false);
+  assert.equal(projection.publicationCandidate, true);
+});
+
+test('a selection the contract cannot express stays unresolved instead of passing as resolved', () => {
+  const rateLimit = [
+    item('e:rate:manual', 'source:manual-file', 'rate-limit', 'rateLimit', 100, 'declared', 'operation'),
+    item('e:rate:review', 'source:review', 'rate-limit', 'rateLimit', 50, 'decided', 'operation'),
+  ];
+  const groups = buildClaimGroups(rateLimit);
+  const projection = projectResolvedContract({
+    id: operation,
+    contract: { endpoint: { method: 'GET', path: '/items' }, parameters: [] },
+    sourceEvidenceIds: rateLimit.map((entry) => entry.id),
+    confidence: 'high',
+  }, groups, rateLimit, configuredPolicyResolver(policies, 'resolved', rateLimit, sources));
   const [resolution] = projection.reconciliationBasis;
   assert.equal(resolution.ruleId, 'core:human-decision');
   assert.equal(resolution.status, 'unresolved');

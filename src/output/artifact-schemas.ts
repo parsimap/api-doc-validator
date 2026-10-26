@@ -315,10 +315,43 @@ export const endpointContractSchema: JsonSchema = {
         examples: { type: 'array', items: { type: 'object', required: ['value', 'evidenceIds'], properties: { value: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, evidenceIds: evidenceIdsSchema }, additionalProperties: false } },
         fields: { type: 'array', items: { $ref: '#/$defs/responseField' } },
         binary: { type: 'object', required: ['kind', 'evidenceIds'], properties: { kind: nonEmptyString, type: { type: 'string' }, format: { type: 'string' }, mediaTypes: { type: 'array', items: { type: 'string' } }, evidenceIds: evidenceIdsSchema }, additionalProperties: false },
+        variants: {
+          type: 'array',
+          items: {
+            type: 'object', required: ['status', 'content', 'evidenceIds'],
+            properties: { status: { type: 'string', pattern: '^(?:[1-5](?:\\d\\d|XX)|default)$' }, description: { type: 'string' }, content: { $ref: '#/$defs/bodyContent' }, evidenceIds: evidenceIdsSchema },
+            additionalProperties: false,
+          },
+        },
       },
       additionalProperties: false,
     },
     applicationStatus: { $ref: '#/$defs/applicationStatus' },
+    metadata: {
+      type: 'object', required: ['evidenceIds'],
+      properties: { operationId: nonEmptyString, summary: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, deprecated: { type: 'boolean' }, evidenceIds: evidenceIdsSchema },
+      additionalProperties: false,
+    },
+    requestBody: {
+      type: 'object', required: ['content', 'evidenceIds'],
+      properties: { required: { type: 'boolean' }, description: { type: 'string' }, content: { $ref: '#/$defs/bodyContent' }, evidenceIds: evidenceIdsSchema },
+      additionalProperties: false,
+    },
+    security: {
+      type: 'object', required: ['alternatives', 'evidenceIds'],
+      properties: {
+        alternatives: {
+          type: 'array',
+          items: {
+            type: 'array',
+            items: { type: 'object', required: ['scheme', 'scopes'], properties: { scheme: nonEmptyString, type: { type: 'string' }, in: { type: 'string' }, name: { type: 'string' }, httpScheme: { type: 'string' }, scopes: { type: 'array', items: { type: 'string' } } }, additionalProperties: false },
+          },
+        },
+        evidenceIds: evidenceIdsSchema,
+      },
+      additionalProperties: false,
+    },
+    servers: { type: 'object', required: ['urls', 'evidenceIds'], properties: { urls: { type: 'array', items: nonEmptyString }, evidenceIds: evidenceIdsSchema }, additionalProperties: false },
     semanticAssertions: { type: 'array', items: { $ref: '#/$defs/semanticAssertion' } },
     completeness: {
       type: 'object', required: ['parameters', 'responses', 'semantics'],
@@ -340,8 +373,12 @@ export const endpointContractSchema: JsonSchema = {
   $defs: {
     parameter: {
       type: 'object', required: ['name', 'location', 'evidenceIds'],
-      properties: { name: nonEmptyString, location: { enum: ['path', 'query', 'header', 'cookie', 'body', 'unknown'] }, type: { type: 'string' }, itemsType: { type: 'string' }, required: { type: 'boolean' }, description: { type: 'string' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, default: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, minimum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, maximum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, enum: { type: 'array', items: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, evidenceIds: evidenceIdsSchema },
+      properties: { name: nonEmptyString, location: { enum: ['path', 'query', 'header', 'cookie', 'body', 'unknown'] }, type: { type: 'string' }, itemsType: { type: 'string' }, required: { type: 'boolean' }, description: { type: 'string' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, default: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, minimum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, maximum: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, enum: { type: 'array', items: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, format: { type: 'string' }, nullable: { type: 'boolean' }, evidenceIds: evidenceIdsSchema },
       additionalProperties: false,
+    },
+    bodyContent: {
+      type: 'array',
+      items: { type: 'object', required: ['mediaType'], properties: { mediaType: nonEmptyString, schema: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' }, example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' } }, additionalProperties: false },
     },
     requestExample: {
       type: 'object', required: ['evidenceIds'],

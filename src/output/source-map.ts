@@ -38,6 +38,11 @@ function contractFacts(contract: EndpointContractProjection): Array<{ pointer: s
   contract.response.fields.forEach((field, index) => facts.push({ pointer: `/contract/response/fields/${index}`, fact: field }));
   if (contract.response.binary) facts.push({ pointer: '/contract/response/binary', fact: contract.response.binary });
   if (contract.applicationStatus) facts.push({ pointer: '/contract/applicationStatus', fact: contract.applicationStatus });
+  contract.response.variants?.forEach((variant, index) => facts.push({ pointer: `/contract/response/variants/${index}`, fact: variant }));
+  if (contract.metadata) facts.push({ pointer: '/contract/metadata', fact: contract.metadata });
+  if (contract.requestBody) facts.push({ pointer: '/contract/requestBody', fact: contract.requestBody });
+  if (contract.security) facts.push({ pointer: '/contract/security', fact: contract.security });
+  if (contract.servers) facts.push({ pointer: '/contract/servers', fact: contract.servers });
   return facts;
 }
 

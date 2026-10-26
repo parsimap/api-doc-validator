@@ -74,8 +74,33 @@ export function contractFacts(contract: DocumentationContract): Map<string, Cont
       ...fact(subject('minimum'), parameter.min, `parameters/${index}/min`),
       ...fact(subject('maximum'), parameter.max, `parameters/${index}/max`),
       ...fact(subject('enum'), parameter.allowedValues, `parameters/${index}/allowedValues`),
+      ...fact(subject('description'), parameter.description, `parameters/${index}/description`),
+      ...fact(subject('format'), parameter.format, `parameters/${index}/format`),
+      ...fact(subject('nullable'), parameter.nullable, `parameters/${index}/nullable`),
     );
   }
+  const metadata = contract.operationMetadata ?? {};
+  for (const property of ['operationId', 'summary', 'description', 'tags', 'deprecated'] as const) {
+    values.push(...fact({ id: `${operation}#${property}`, kind: 'operation-metadata', operationId: operation, property }, metadata[property], `operationMetadata/${property}`));
+  }
+  if (contract.requestBody) {
+    const body = contract.requestBody;
+    const subject = (property: string, path?: string[]): EvidenceSubject => ({ id: `${operation}#request-body:${path?.length ? `${path.join(':')}:` : ''}${property}`, kind: 'operation-request-body', operationId: operation, property, path });
+    values.push(
+      ...fact(subject('required'), body.required, 'requestBody/required'),
+      ...fact(subject('media-types'), body.content.map((entry) => entry.mediaType).sort(), 'requestBody/content'),
+    );
+    body.content.forEach((entry, index) => values.push(...fact(subject('schema', [entry.mediaType]), entry.schema, `requestBody/content/${index}/schema`)));
+  }
+  for (const [index, response] of (contract.documentedResponses ?? []).entries()) {
+    const subject = (property: string, path: string[]): EvidenceSubject => ({ id: `${operation}#response:${path.join(':')}:${property}`, kind: 'operation-response', operationId: operation, property, path });
+    values.push(...fact(subject('media-types', [response.status]), response.content.map((entry) => entry.mediaType).sort(), `documentedResponses/${index}/content`));
+    response.content.forEach((entry, contentIndex) => values.push(...fact(subject('schema', [response.status, entry.mediaType]), entry.schema, `documentedResponses/${index}/content/${contentIndex}/schema`)));
+  }
+  values.push(
+    ...fact({ id: `${operation}#security`, kind: 'operation-security', operationId: operation, property: 'security' }, contract.security as unknown as JsonValue | undefined, 'security'),
+    ...fact({ id: `${operation}#servers`, kind: 'operation-servers', operationId: operation, property: 'servers' }, contract.servers, 'servers'),
+  );
   for (const [index, field] of (contract.documentedResponseFields ?? []).entries()) {
     const fieldPath = field.path ?? field.name;
     const base = `${operation}#response-field:${fieldPath}`;
