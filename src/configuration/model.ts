@@ -67,6 +67,8 @@ export interface ResolvedSourceConfig extends SourceConfig {
   deny?: string[];
   /** True when the source was synthesized from legacy top-level fields. */
   legacy?: boolean;
+  /** False for a source registered only because a selected source's lineage references it. */
+  acquired?: boolean;
 }
 
 export interface ConfigurationIssue {

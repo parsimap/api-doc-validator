@@ -160,6 +160,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   if (config.apiBaseUrl) config.apiBaseUrl = new URL(config.apiBaseUrl).toString();
   config.outputDir = path.resolve(config.outputDir);
   config.sources = resolution.sources;
+  config.referencedSources = resolution.referencedSources;
   return config as ResolvedValidatorConfig;
 }
 

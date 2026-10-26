@@ -11,6 +11,7 @@ import { registerConfiguredSources } from '../src/acquisition.js';
 import { createDefaultProviderRegistry } from '../src/sources/default-registry.js';
 import { semanticHtmlAdapter } from '../src/sources/documentation-adapters/semantic-html.js';
 import { configuredSourceIdFor } from '../src/sources/configured.js';
+import { validateCoreArtifactReferences } from '../src/output/core-artifacts.js';
 import type { CliArgs } from '../src/types.js';
 
 interface TestContext { after: (fn: () => Promise<void>) => void }
@@ -190,4 +191,40 @@ test('page snapshots link to a stable configured source descriptor', async () =>
   assert.deepEqual(root?.revision, { kind: 'label', value: 'release-a' });
   assert.equal(root?.provider.name, 'html-documentation');
   assert.equal(configuredSourceIdFor(result.source.id, new Map(sources.map((source) => [source.id, source]))), 'docs-a');
+});
+
+test('selecting sources keeps their lineage ancestors registered without acquiring them', async (t) => {
+  const config = await load(t, {
+    sources: [
+      { id: 'docs-0', kind: 'documentation/html', location: 'https://docs.example.test/v0/' },
+      { id: 'docs-a', kind: 'documentation/html', location: 'https://docs.example.test/v1/', revision: 'release-a', lineage: [{ relation: 'supersedes', sourceId: 'docs-0' }] },
+      { id: 'docs-b', kind: 'documentation/html', location: 'https://docs.example.test/v2/', lineage: [{ relation: 'supersedes', sourceId: 'docs-a' }] },
+      { id: 'unrelated', kind: 'documentation/html', location: 'https://docs.example.test/other/' },
+    ],
+  }, parseArgs(['--source', 'docs-b']));
+  assert.deepEqual(config.sources.map((source) => source.id), ['docs-b']);
+  assert.deepEqual(config.referencedSources?.map((source) => [source.id, source.acquired]).sort(), [['docs-0', false], ['docs-a', false]]);
+
+  const ledger = new EvidenceLedger();
+  registerConfiguredSources(ledger, [...config.sources, ...(config.referencedSources ?? [])], createDefaultProviderRegistry(), '2026-01-01T00:00:00.000Z');
+  const registered = new Map(ledger.snapshot().sources.map((source) => [source.id, source]));
+  assert.deepEqual(registered.get('docs-0')?.revision, { kind: 'not-acquired', value: 'excluded-by-source-selection' });
+  assert.deepEqual(registered.get('docs-a')?.revision, { kind: 'label', value: 'release-a' });
+  for (const source of registered.values()) {
+    for (const lineage of source.lineage ?? []) assert.ok(registered.has(lineage.sourceId), `${source.id} -> ${lineage.sourceId}`);
+  }
+});
+
+test('dangling source lineage fails core artifact reference integrity', () => {
+  const issues = validateCoreArtifactReferences({
+    ledger: {
+      schemaVersion: '1.0.0',
+      sources: [{ schemaVersion: '1.1.0', id: 'docs-b', kind: 'documentation/html', locator: 'https://docs.example.test/', revision: { kind: 'label', value: 'b' }, capturedAt: '2026-01-01T00:00:00.000Z', provider: { name: 'html-documentation', version: '1.0.0' }, lineage: [{ relation: 'supersedes', sourceId: 'docs-a' }] }],
+      evidence: [],
+    },
+    claimGroups: [],
+    sourceConflicts: [],
+    planningContracts: [],
+  });
+  assert.deepEqual(issues.map((issue) => [issue.artifact, issue.reference]), [['sources.json', 'docs-a']]);
 });

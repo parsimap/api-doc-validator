@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     evidenceLedger.addProviderResult(result);
     providerResults.push({ configuredSourceId: source.id, result });
   }
-  registerConfiguredSources(evidenceLedger, config.sources, providerRegistry, extractionCapturedAt);
+  registerConfiguredSources(evidenceLedger, [...config.sources, ...(config.referencedSources ?? [])], providerRegistry, extractionCapturedAt);
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);

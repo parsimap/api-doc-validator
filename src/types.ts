@@ -153,6 +153,8 @@ export interface ResolvedValidatorConfig extends ValidatorConfig {
   probe: ProbeSettings;
   manualOverrides: Record<string, unknown>;
   sources: ResolvedSourceConfig[];
+  /** Unselected sources kept in the registry because selected sources' lineage references them. */
+  referencedSources?: ResolvedSourceConfig[];
 }
 
 export interface MaterializeConfig {

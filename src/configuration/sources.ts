@@ -74,7 +74,31 @@ function absoluteHttpUrl(value: string): string | undefined {
   }
 }
 
-export async function resolveSources(input: SourceResolutionInput): Promise<{ sources: ResolvedSourceConfig[]; issues: ConfigurationIssue[] }> {
+export interface SourceResolution {
+  /** Sources selected for acquisition. */
+  sources: ResolvedSourceConfig[];
+  /** Unselected sources that selected sources reference through lineage; registered, never acquired. */
+  referencedSources: ResolvedSourceConfig[];
+  issues: ConfigurationIssue[];
+}
+
+/** Follows lineage from the selected sources so every persisted lineage reference resolves. */
+function lineageClosure(declared: readonly SourceConfig[], selected: ReadonlySet<string>): SourceConfig[] {
+  const byId = new Map(declared.map((source) => [source.id, source]));
+  const referenced = new Map<string, SourceConfig>();
+  const pending = [...selected];
+  while (pending.length) {
+    for (const lineage of byId.get(pending.pop())?.lineage ?? []) {
+      const target = byId.get(lineage.sourceId);
+      if (!target || selected.has(target.id) || referenced.has(target.id)) continue;
+      referenced.set(target.id, target);
+      pending.push(target.id);
+    }
+  }
+  return [...referenced.values()];
+}
+
+export async function resolveSources(input: SourceResolutionInput): Promise<SourceResolution> {
   const { config, fileConfig, cli, profiles } = input;
   const issues: ConfigurationIssue[] = [];
   const configured = Array.isArray(config.sources) ? config.sources as SourceConfig[] : undefined;
@@ -222,5 +246,11 @@ export async function resolveSources(input: SourceResolutionInput): Promise<{ so
   if (!issues.length && !resolved.length) {
     issues.push({ path: configured ? 'sources' : 'docsRoot', message: 'No evidence source is configured.', suggestion: 'Provide --docs, set docsRoot, or add an entry to "sources"' });
   }
-  return { sources: resolved, issues };
+  const referencedSources = selectedIds
+    ? lineageClosure(declared, new Set(resolved.map((source) => source.id))).flatMap((source): ResolvedSourceConfig[] => {
+      const provider = SOURCE_KIND_PROVIDERS[source.kind];
+      return provider ? [{ ...source, configuredLocation: source.location, provider, acquired: false }] : [];
+    })
+    : [];
+  return { sources: resolved, referencedSources, issues };
 }

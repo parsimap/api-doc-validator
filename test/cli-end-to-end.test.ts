@@ -296,6 +296,17 @@ test('CLI registers arbitrary configured sources with stable identities and line
     .filter((testCase: { rule: string; change?: { parameter: string } }) => testCase.rule === 'documented-enum' && testCase.change?.parameter === 'limit')
     .map((testCase: { change: { value: unknown } }) => String(testCase.change.value));
   assert.deepEqual(enumValues.sort(), ['5', '6']);
+
+  // Selecting only the newer release keeps the superseded release registered so lineage resolves.
+  const selectedOutput = path.join(workDir, 'selected');
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath, '--source', 'docs-release-b', '--out', selectedOutput], { timeout: 60_000 });
+  assert.deepEqual(await validateOutputPackageReferences(selectedOutput), []);
+  const selectedSources = (await readJson(path.join(selectedOutput, 'sources.json'))).sources as Array<Record<string, any>>;
+  const releaseA = selectedSources.find((source) => source.id === 'docs-release-a');
+  assert.deepEqual(releaseA?.revision, { kind: 'label', value: 'release-a' });
+  assert.equal(selectedSources.some((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === 'docs-release-a')), false);
+  const selectedManifest = await readJson(path.join(selectedOutput, 'manifest.json'));
+  assert.deepEqual(selectedManifest.configuration.referencedSources.map((source: { id: string }) => source.id), ['docs-release-a']);
 });
 
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {

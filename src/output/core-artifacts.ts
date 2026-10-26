@@ -108,6 +108,11 @@ export function validateCoreArtifactReferences(input: Omit<CoreArtifactInput, 'c
   const evidenceIds = new Set(input.ledger.evidence.map((item) => item.id));
   const groupIds = new Set(input.claimGroups.map((group) => group.id));
 
+  for (const source of input.ledger.sources) {
+    for (const lineage of source.lineage ?? []) {
+      if (!sourceIds.has(lineage.sourceId)) issues.push({ artifact: 'sources.json', reference: lineage.sourceId, message: `Source ${source.id} declares ${lineage.relation} lineage to a source that is not registered` });
+    }
+  }
   for (const item of input.ledger.evidence) {
     if (!sourceIds.has(item.source.sourceId)) issues.push({ artifact: 'evidence-ledger.json', reference: item.source.sourceId, message: `Evidence ${item.id} references a missing source` });
   }

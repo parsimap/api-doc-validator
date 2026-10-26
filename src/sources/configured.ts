@@ -48,7 +48,9 @@ export function configuredSourceDescriptor(
     label: source.label,
     revision: source.revision
       ? { kind: 'label', value: source.revision }
-      : { kind: 'sha256', value: sha256([...memberRevisions].sort().join('\n')) },
+      : source.acquired === false
+        ? { kind: 'not-acquired', value: 'excluded-by-source-selection' }
+        : { kind: 'sha256', value: sha256([...memberRevisions].sort().join('\n')) },
     capturedAt,
     provider,
     scope: source.environment ? { environment: source.environment } : undefined,

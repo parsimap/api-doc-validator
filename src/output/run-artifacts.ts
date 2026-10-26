@@ -230,6 +230,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
         profiles: source.profileChain,
         legacy: source.legacy,
       })),
+      referencedSources: (input.config.referencedSources ?? []).map((source) => ({ id: source.id, kind: source.kind, location: source.configuredLocation, revision: source.revision, acquired: false })),
       reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
       readiness: input.config.readiness ?? {},
       selectedPages: input.config.pages,
