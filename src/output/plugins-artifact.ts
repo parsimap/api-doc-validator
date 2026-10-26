@@ -14,7 +14,8 @@ export interface PluginsArtifact {
     apiVersion: string;
     module: string;
     provides: string[];
-    requires: { network: boolean; secrets: string[] };
+    /** `credentials` lists secret names the plugin was granted; values are never recorded. */
+    requires: { network: boolean; credentials: string[] };
     extensions: Array<{ kind: ExtensionKind; name: string; version: string; sourceKinds?: string[] }>;
   }>;
   diagnostics: Array<PluginDiagnostic & { endpointReport?: string }>;
@@ -42,7 +43,7 @@ export function buildPluginsArtifact(
         apiVersion: plugin.apiVersion,
         module: plugin.module,
         provides: [...plugin.provides],
-        requires: { network: plugin.requires.network, secrets: [...plugin.requires.secrets] },
+        requires: { network: plugin.requires.network, credentials: [...plugin.requires.secrets] },
         extensions: [
           ...owned('documentation-adapter', extensions.documentationAdapters),
           ...extensions.evidenceProviders.filter((entry) => entry.plugin?.name === plugin.name).map((entry) => ({ kind: 'evidence-provider' as const, name: entry.definition.name, version: entry.definition.version, sourceKinds: [...entry.definition.sourceKinds] })),

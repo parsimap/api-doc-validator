@@ -1319,8 +1319,8 @@ export const pluginsSchema: JsonSchema = {
           provides: { type: 'array', uniqueItems: true, items: { enum: extensionKinds } },
           requires: {
             type: 'object',
-            required: ['network', 'secrets'],
-            properties: { network: { type: 'boolean' }, secrets: { type: 'array', items: nonEmptyString } },
+            required: ['network', 'credentials'],
+            properties: { network: { type: 'boolean' }, credentials: { type: 'array', items: nonEmptyString } },
             additionalProperties: false,
           },
           extensions: {

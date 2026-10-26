@@ -10,6 +10,7 @@ import { buildPluginsArtifact, pluginFailureDecisions } from '../src/output/plug
 import type { PluginDiagnostic } from '../src/plugins/diagnostics.js';
 import type { LoadedPlugin } from '../src/plugins/load.js';
 import { createExtensionRegistry } from '../src/plugins/registry.js';
+import { redactDeep } from '../src/redact.js';
 
 function plugin(): LoadedPlugin {
   return {
@@ -47,11 +48,13 @@ test('the plugin registry artifact lists plugins, their extensions, and secret n
   const { registry } = createExtensionRegistry([plugin()]);
   const artifact = buildPluginsArtifact(registry, [failure], new Map([['operation:get:/orders', 'endpoints/orders/report.json']]));
   assert.deepEqual(validateArtifact(PLUGINS_SCHEMA_PATH, artifact), []);
+  // The persisted form passes through final redaction; it must stay schema-valid.
+  assert.deepEqual(validateArtifact(PLUGINS_SCHEMA_PATH, redactDeep(artifact, ['granted-secret-value'])), []);
   assert.deepEqual(artifact.plugins[0].extensions, [
     { kind: 'evidence-provider', name: 'acme-catalog', version: '1.0.0', sourceKinds: ['acme/catalog'] },
     { kind: 'acceptance-classifier', name: 'acme-result-code', version: '1.1.0' },
   ]);
-  assert.deepEqual(artifact.plugins[0].requires, { network: true, secrets: ['ACME_TOKEN'] });
+  assert.deepEqual(artifact.plugins[0].requires, { network: true, credentials: ['ACME_TOKEN'] });
   assert.equal(artifact.diagnostics[0].endpointReport, 'endpoints/orders/report.json');
   assert.doesNotMatch(JSON.stringify(artifact), /granted-secret-value/);
 });
