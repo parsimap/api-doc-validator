@@ -32,8 +32,10 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
   visit(config.auth?.headers ?? {});
   visit(config.auth?.query ?? {});
   visit(CREDENTIAL_FIELDS.map((field) => config.auth?.[field]));
-  visit((config.plugins ?? []).map((plugin) => plugin.secrets ?? {}));
-  visit([...(config.runtimeSecrets ?? [])]);
+  // Declared plugin secrets and acquired credentials are known credentials, so they are redacted at
+  // any length; the length heuristic above applies only to unclassified configured values.
+  const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
+  for (const value of known) if (typeof value === 'string' && value && !value.includes('${')) secrets.add(value);
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 
