@@ -1,6 +1,8 @@
 import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
 import type { ReconciliationConfiguration } from './reconciliation/configured.js';
 import type { ReadinessConfiguration } from './output/release-readiness.js';
+import type { PluginConfig } from './plugins/load.js';
+import type { ExtensionRegistry } from './plugins/registry.js';
 
 export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
@@ -177,6 +179,10 @@ export interface ValidatorConfig {
   readiness?: ReadinessConfiguration;
   /** Optional candidate OpenAPI package projected from resolved contracts. */
   openapiOutput?: { enabled?: boolean; title?: string; version?: string };
+  /** Explicitly configured local plugins. */
+  plugins?: PluginConfig[];
+  /** Credentials acquired during the run (for example by authentication providers), redacted from every output. */
+  runtimeSecrets?: Set<string>;
   [key: string]: unknown;
 }
 
@@ -198,6 +204,8 @@ export interface ResolvedValidatorConfig extends ValidatorConfig {
   sources: ResolvedSourceConfig[];
   /** Unselected sources kept in the registry because selected sources' lineage references them. */
   referencedSources?: ResolvedSourceConfig[];
+  /** Loaded plugins and their contributions; never serialized. */
+  extensions?: ExtensionRegistry;
 }
 
 export interface MaterializeConfig {

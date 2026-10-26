@@ -119,6 +119,18 @@ const subjectMatchSchema = {
   additionalProperties: false,
 } as const;
 
+const pluginSchema = {
+  type: 'object',
+  required: ['module'],
+  properties: {
+    module: nonEmptyString,
+    options: { type: 'object' },
+    allowNetwork: { type: 'boolean' },
+    secrets: { type: 'object', additionalProperties: { type: 'string' } },
+  },
+  additionalProperties: false,
+} as const;
+
 export const reconciliationSchema = {
   type: 'object',
   properties: {
@@ -224,6 +236,7 @@ export const configurationFileSchema = {
       properties: { enabled: { type: 'boolean' }, title: nonEmptyString, version: nonEmptyString },
       additionalProperties: false,
     },
+    plugins: { type: 'array', items: pluginSchema },
   },
   additionalProperties: false,
 } as const;
@@ -258,6 +271,15 @@ const RENAMED_FIELDS: Record<string, Record<string, string>> = {
     selectors: 'html',
     version: 'revision',
   },
+  plugin: {
+    path: 'module',
+    file: 'module',
+    package: 'module',
+    config: 'options',
+    settings: 'options',
+    network: 'allowNetwork',
+    env: 'secrets',
+  },
   html: {
     content: 'contentSelector',
     contentRoot: 'contentSelector',
@@ -270,6 +292,7 @@ const RENAMED_FIELDS: Record<string, Record<string, string>> = {
 function renameContext(instancePath: string): string | undefined {
   if (instancePath === '') return '';
   if (/^\/sources\/\d+$/.test(instancePath)) return 'source';
+  if (/^\/plugins\/\d+$/.test(instancePath)) return 'plugin';
   if (/\/html$/.test(instancePath)) return 'html';
   return undefined;
 }

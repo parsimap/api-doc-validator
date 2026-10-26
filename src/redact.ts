@@ -17,7 +17,8 @@ function redactCredentialAssignments(value: string): string {
     sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match);
 }
 
-export function collectSecrets(config: Pick<ValidatorConfig, 'auth'>): string[] {
+/** Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime. */
+export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>): string[] {
   const secrets = new Set<string>();
   const visit = <T>(v: T): void => {
     if (typeof v === 'string') {
@@ -29,6 +30,8 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'>): string[] 
   };
   visit(config.auth?.headers ?? {});
   visit(config.auth?.query ?? {});
+  visit((config.plugins ?? []).map((plugin) => plugin.secrets ?? {}));
+  visit([...(config.runtimeSecrets ?? [])]);
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 

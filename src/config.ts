@@ -8,6 +8,8 @@ import { isHtmlSource, legacySources, resolveSources } from './configuration/sou
 import { validateReconciliationConfiguration } from './reconciliation/configured.js';
 import { validateReadinessConfiguration } from './configuration/readiness.js';
 import type { SourceConfig } from './configuration/model.js';
+import { loadPlugins, type PluginConfig } from './plugins/load.js';
+import { createExtensionRegistry } from './plugins/registry.js';
 import type { CliArgs, ConfigValue, ResolvedValidatorConfig, UnknownRecord, ValidatorConfig } from './types.js';
 
 const DEFAULTS: ValidatorConfig = {
@@ -140,11 +142,17 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   // Source order never implies evidence authority; that belongs to reconciliation policies.
   const profiles = createProfileRegistry(config.profiles);
   const issues = [...profiles.issues, ...validateProfiles(profiles.registry, config.profiles)];
+  // Plugins load only from explicit configuration, and before sources resolve, so plugin source
+  // kinds and adapters validate like built-ins and incompatible plugins fail before any network use.
+  const loaded = await loadPlugins((config.plugins ?? []) as PluginConfig[]);
+  const extensions = createExtensionRegistry(loaded.plugins);
+  issues.push(...loaded.issues, ...extensions.issues);
   const resolution = await resolveSources({
     config,
     fileConfig: fileConfig && typeof fileConfig === 'object' && !Array.isArray(fileConfig) ? fileConfig as Record<string, unknown> : {},
     cli,
     profiles: profiles.registry,
+    extensions: extensions.registry,
   });
   issues.push(...resolution.issues);
   // Reconciliation policy is validated on its own; it may name any declared source, selected or not.
@@ -162,6 +170,7 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   config.outputDir = path.resolve(config.outputDir);
   config.sources = resolution.sources;
   config.referencedSources = resolution.referencedSources;
+  config.extensions = extensions.registry;
   return config as ResolvedValidatorConfig;
 }
 
