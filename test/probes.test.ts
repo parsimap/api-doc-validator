@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateVerificationCases } from '../src/probes.js';
+import { hasUnresolvedPlaceholder } from '../src/execution-safety.js';
 
 const config = {
   docsRoot: 'https://docs.example.test/',
@@ -119,4 +120,65 @@ test('blocks the plan instead of failing when no request URL can be built', () =
   assert.equal(plan.baseline, null);
   assert.deepEqual(plan.cases, []);
   assert.match(plan.blockedReason, /no apiBaseUrl is configured/);
+});
+
+function credentialContract(keyExample = 'YOUR_API_KEY', keyRequired = true) {
+  return {
+    endpoint: { method: 'GET', path: '/api/widgets' },
+    sampleRequests: [{ method: 'GET', url: `https://api.example.test/api/widgets?key=${keyExample}&color=red&limit=2`, headers: {} }],
+    parameters: [
+      { name: 'key', location: 'query', type: 'string', required: keyRequired, allowedValues: keyRequired ? [] : ['a', 'b'] },
+      { name: 'color', location: 'query', type: 'string', required: true, allowedValues: ['red', 'blue'] },
+      { name: 'limit', location: 'query', type: 'integer', required: false, example: 2 },
+    ],
+  };
+}
+
+test('never plans probes that remove or alter a configured credential', () => {
+  const authConfig = structuredClone(config);
+  authConfig.auth.query = { key: 'configured-secret' };
+  const plan = generateVerificationCases(credentialContract(), authConfig);
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.ok(plan.cases.every((c) => new URL(c.request.url).searchParams.get('key') === 'configured-secret'));
+  // Ordinary parameters remain probed as controls.
+  assert.ok(plan.cases.some((c) => c.id === 'omit-required-color'));
+  assert.ok(plan.cases.some((c) => c.id === 'omit-limit'));
+  const omitted = plan.omitted.find((c) => c.id === 'omit-required-key');
+  assert.ok(omitted);
+  assert.match(plan.omissionReasons['omit-required-key'], /carries a credential \(it is a configured credential\)/);
+});
+
+test('protects optional credentials and their enum mutations too', () => {
+  const authConfig = structuredClone(config);
+  authConfig.auth.query = { KEY: 'configured-secret' };
+  const plan = generateVerificationCases(credentialContract('YOUR_API_KEY', false), authConfig);
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.deepEqual(plan.omitted.filter((c) => c.parameter === 'key').map((c) => c.rule).sort(), ['documented-enum', 'documented-enum', 'invalid-enum', 'optional-omission']);
+});
+
+test('without configured credentials, a documented credential placeholder is never dropped by a probe', () => {
+  const plan = generateVerificationCases(credentialContract(), config);
+  const omitRequiredKey = plan.omitted.find((c) => c.id === 'omit-required-key');
+  assert.ok(omitRequiredKey);
+  assert.match(plan.omissionReasons['omit-required-key'], /documented value is a credential placeholder/);
+  // Every planned request still carries the placeholder, so execution safety blocks all of them.
+  assert.ok(plan.cases.length > 1);
+  assert.ok(plan.cases.every((c) => hasUnresolvedPlaceholder(c.request)));
+});
+
+test('protects names owned by an authentication provider', () => {
+  const plan = generateVerificationCases(credentialContract('abc'), config, { credentialNames: { headers: [], query: ['key'] } });
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.ok(plan.cases.some((c) => c.id === 'omit-required-color'));
+});
+
+test('a placeholder-bearing baseline blocks plugin probes that would drop the placeholder', () => {
+  const plan = generateVerificationCases(credentialContract(), config, {
+    pluginProbes: (_contract, baseline) => ({
+      cases: [{ id: 'plugin-strip', rule: 'plugin-family', expectedAcceptance: 'accepted', expectation: {}, request: { ...baseline, url: 'https://api.example.test/api/widgets?color=red' } }],
+      omitted: [],
+    }),
+  });
+  assert.ok(!plan.cases.some((c) => c.id === 'plugin-strip'));
+  assert.match(plan.omissionReasons['plugin-strip'], /unresolved credential placeholder/);
 });

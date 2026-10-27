@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
+import { executionSafety } from '../src/execution-safety.js';
 import { ConfigurationError } from '../src/configuration/model.js';
 import { validateConfigurationShape } from '../src/configuration/schema.js';
 import { MANUAL_CONTRACT_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
@@ -74,4 +75,35 @@ test('the published multi-source example configuration and contract file are val
   assert.deepEqual(validateConfigurationShape(example), []);
   const contract = JSON.parse(await fs.readFile(path.join('examples', 'manual-contract.example.json'), 'utf8'));
   assert.deepEqual(validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, contract), []);
+});
+
+test('an unset ${VAR} credential blocks execution while an explicitly empty one sends nothing', async (t) => {
+  const name = 'DOC_VALIDATOR_TEST_UNSET_CREDENTIAL';
+  const emptyName = 'DOC_VALIDATOR_TEST_EMPTY_CREDENTIAL';
+  delete process.env[name];
+  process.env[emptyName] = '';
+  t.after(() => { delete process.env[emptyName]; });
+  const request = { method: 'GET', url: 'https://api.example.test/widgets', headers: {} };
+
+  for (const auth of [
+    { type: 'bearer', token: `\${${name}}` },
+    { type: 'api-key', in: 'query', name: 'key', value: `\${${name}}` },
+    { headers: { 'X-Api-Key': `prefix-\${${name}}` }, query: {} },
+  ]) {
+    const unset = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth }), { envFile: 'missing.env' });
+    assert.equal(unset.unresolvedCredentials?.length, 1, JSON.stringify(auth));
+    assert.match(unset.unresolvedCredentials?.[0] ?? '', new RegExp(String.raw`^auth\.\S+ references unset environment variable ${name}$`));
+    const safety = executionSafety(request, unset);
+    assert.equal(safety.executable, false);
+    assert.equal(safety.code, 'unresolved-placeholder');
+  }
+
+  const empty = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth: { type: 'bearer', token: `\${${emptyName}}` } }), { envFile: 'missing.env' });
+  assert.equal(empty.unresolvedCredentials, undefined);
+  assert.deepEqual(empty.auth.headers, {});
+  assert.equal(executionSafety(request, empty).executable, true);
+
+  // Unset variables outside authentication are not credentials.
+  const other = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', request: { userAgent: `agent-\${${name}}` } }), { envFile: 'missing.env' });
+  assert.equal(other.unresolvedCredentials, undefined);
 });

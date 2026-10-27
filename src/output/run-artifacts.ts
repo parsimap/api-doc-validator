@@ -200,6 +200,7 @@ export function buildCompatibilityIndex(config: ValidatorConfig, inventory: Inve
 
 function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessArtifact): Array<{ code: string; count: number }> {
   return [
+    input.config.unresolvedCredentials?.length ? { code: 'UNRESOLVED_CREDENTIALS', count: input.config.unresolvedCredentials.length } : null,
     input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
     input.crawl.failures.length ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length } : null,
     input.sourceConflicts.length ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length } : null,

@@ -8,6 +8,11 @@ const JWTISH = /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
 const CREDENTIAL_PLACEHOLDER = /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
 
+/** Whether a value is a documented stand-in for a credential, such as `YOUR_API_KEY` or `{{apiKey}}`. */
+export function isCredentialPlaceholder(value: string): boolean {
+  return CREDENTIAL_PLACEHOLDER.test(value.trim());
+}
+
 function sensitiveName(value: OptionalScalar): boolean {
   let name = String(value ?? '').replace(/\+/g, ' ');
   try { name = decodeURIComponent(name); } catch { /* keep raw */ }

@@ -2,6 +2,9 @@ import { deepClone, slugify, unique } from './util.js';
 import { materializeRequest } from './http.js';
 import { PluginExtensionError } from './plugins/diagnostics.js';
 import { requestSignature, type PluginProbeGenerator } from './plugins/probes.js';
+import type { CredentialNames } from './plugins/requests.js';
+import { hasUnresolvedPlaceholder } from './execution-safety.js';
+import { isCredentialPlaceholder } from './redact.js';
 import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestInput, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
@@ -20,6 +23,8 @@ export interface ProbePlanningOptions {
   materialize?: RequestMaterializer;
   /** Plugin probe providers; their probes join fair selection under the same global cap. */
   pluginProbes?: PluginProbeGenerator;
+  /** Names an authentication provider owns; like configured credentials, probes never alter them. */
+  credentialNames?: CredentialNames;
 }
 
 export const BUILT_IN_PROBE_FAMILIES = ['optional-omission', 'required-omission', 'boolean-toggle', 'documented-enum', 'invalid-enum', 'documented-boundary'] as const;
@@ -111,6 +116,47 @@ function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfi
   return base;
 }
 
+/**
+ * Why a parameter carries a credential, or null. Credentials come from configured authentication,
+ * names an authentication provider owns, and credential placeholders in the documented request.
+ */
+function credentialReason(p: ParameterContract, baseline: MaterializedRequest, config: ProbeConfig, credentialNames?: CredentialNames): string | null {
+  const named = (names: string[]) => names.some((name) => name.toLowerCase() === p.name.toLowerCase());
+  if (p.location === 'query' && named([...Object.keys(config.auth?.query ?? {}), ...(credentialNames?.query ?? [])])) return 'it is a configured credential';
+  if (p.location === 'header' && named([...Object.keys(config.auth?.headers ?? {}), ...(credentialNames?.headers ?? [])])) return 'it is a configured credential';
+  const documented = [p.example, p.default, p.location === 'query' ? new URL(baseline.url).searchParams.get(p.name) : null];
+  if (documented.some((value) => typeof value === 'string' && isCredentialPlaceholder(value))) return 'its documented value is a credential placeholder';
+  return null;
+}
+
+/**
+ * Probes never remove or alter a credential: that would send unauthenticated traffic, which is
+ * authentication-bypass testing. A probe that drops an unresolved placeholder the baseline still
+ * carries would likewise send a request the baseline itself may not send. Such probes stay visible
+ * as omissions with their reason.
+ */
+function protectCredentials(cases: VerificationCase[], baseline: MaterializedRequest, contract: DocumentationContract, config: ProbeConfig, credentialNames?: CredentialNames) {
+  const reasons = new Map(contract.parameters.map((p) => [`${p.location}:${p.name}`, credentialReason(p, baseline, config, credentialNames)]));
+  const baselineUnresolved = hasUnresolvedPlaceholder(baseline);
+  const kept: VerificationCase[] = [];
+  const protectedCases: VerificationCase[] = [];
+  const omissionReasons: Record<string, string> = {};
+  for (const testCase of cases) {
+    const location = typeof testCase.probe?.location === 'string' ? testCase.probe.location : 'query';
+    const reason = testCase.parameter ? reasons.get(`${location}:${testCase.parameter}`) : null;
+    if (reason) {
+      protectedCases.push(testCase);
+      omissionReasons[testCase.id] = `Not planned: parameter ${testCase.parameter} carries a credential (${reason}); probes never remove or alter credentials.`;
+    } else if (baselineUnresolved && !hasUnresolvedPlaceholder(testCase.request)) {
+      protectedCases.push(testCase);
+      omissionReasons[testCase.id] = 'Not planned: the baseline request has an unresolved credential placeholder that this probe would drop.';
+    } else {
+      kept.push(testCase);
+    }
+  }
+  return { kept, protectedCases, omissionReasons };
+}
+
 function requestHasQuery(url: string, name: string): boolean {
   return new URL(url).searchParams.has(name);
 }
@@ -168,7 +214,7 @@ function selectFairly(cases: VerificationCase[], limit: number): VerificationCas
 
 export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig, options: ProbePlanningOptions = {}): ProbePlan {
   try {
-    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config), options.pluginProbes);
+    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config), options.pluginProbes, options.credentialNames);
   } catch (error) {
     if (error instanceof PluginExtensionError) {
       return { baseline: null, cases: [], blockedReason: `Unable to construct a request: ${error.message}` };
@@ -185,7 +231,7 @@ export function generateVerificationCases(contract: DocumentationContract, confi
   }
 }
 
-function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer, pluginProbes?: PluginProbeGenerator): ProbePlan {
+function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer, pluginProbes?: PluginProbeGenerator, credentialNames?: CredentialNames): ProbePlan {
   const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
   if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
 
@@ -320,14 +366,16 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     }
   }
 
-  const limited = selectFairly(generated, config.probe.maxGeneratedPerEndpoint);
+  const credentials = protectCredentials(generated, baseline, contract, config, credentialNames);
+  Object.assign(omissionReasons, credentials.omissionReasons);
+  const limited = selectFairly(credentials.kept, config.probe.maxGeneratedPerEndpoint);
   return {
     baseline,
     cases: [...documentedCases, ...limited],
     blockedReason: null,
     generatedTotal: generated.length + pluginOmitted.length,
     generatedSelected: limited.length,
-    omitted: [...generated.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
+    omitted: [...credentials.protectedCases, ...credentials.kept.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
     omissionReasons,
   };
 }
