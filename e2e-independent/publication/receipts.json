@@ -1,0 +1,104 @@
+{
+  "status": "published and verified",
+  "verifiedAt": "2026-10-27T10:44:31.297Z",
+  "repository": "parsimap/api-doc-validator",
+  "productCommit": "49d1cb8ed3e21662d16453fc473cdf525b99e41c",
+  "sourceFreezeAt": "2026-10-27T10:35:16.470Z",
+  "newIssues": 8,
+  "evidenceComments": 2,
+  "createdLabel": "severity: critical",
+  "actions": [
+    {
+      "id": "IA-D001",
+      "action": "create-issue",
+      "issue": 33,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/33",
+      "severity": "S0",
+      "payloadSha256": "a37c7ecb7d146c95d7f07661f13573aefb330ac9ff27f0a2688cb0ad38fa8342",
+      "verified": true
+    },
+    {
+      "id": "IA-D002",
+      "action": "comment",
+      "issue": 23,
+      "commentId": 6439887716,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/23#issuecomment-6439887716",
+      "severity": "S1",
+      "payloadSha256": "8008ca610905af4ff7bd390fb91b6e7a12f87a34d7f2eb295a774e0f5e52af17",
+      "verified": true
+    },
+    {
+      "id": "IA-D003",
+      "action": "create-issue",
+      "issue": 34,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/34",
+      "severity": "S2",
+      "payloadSha256": "95c18ca215503a9c5909794e11a949adbb2cbe38f33370d0995a10684c742a8f",
+      "verified": true
+    },
+    {
+      "id": "IA-D004",
+      "action": "create-issue",
+      "issue": 35,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/35",
+      "severity": "S2",
+      "payloadSha256": "ba0f3b9d67c5542f59a7644012ad9a538885d565f9c5736399c7cd1517ecbdc7",
+      "verified": true
+    },
+    {
+      "id": "IA-D005",
+      "action": "create-issue",
+      "issue": 36,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/36",
+      "severity": "S1",
+      "payloadSha256": "35dfe43913c98cda20a6b18068776096314202e10928c5fc3355953a8b9c5762",
+      "verified": true
+    },
+    {
+      "id": "IA-D006",
+      "action": "create-issue",
+      "issue": 37,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/37",
+      "severity": "S2",
+      "payloadSha256": "c320fc29549ef7d8fdd264cb3695e9557bb60e129d780040f3ec3756bac5352f",
+      "verified": true
+    },
+    {
+      "id": "IA-D007",
+      "action": "create-issue",
+      "issue": 38,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/38",
+      "severity": "S3",
+      "payloadSha256": "9ab391c15ea0ceb2d945ef396b94f46e0ab3a53c20cf6cd582137f2cde11f866",
+      "verified": true
+    },
+    {
+      "id": "IA-D008",
+      "action": "comment",
+      "issue": 19,
+      "commentId": 6439889038,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/19#issuecomment-6439889038",
+      "severity": "S1",
+      "payloadSha256": "0c0d8ce7fd92e81c79c34609bd0b578f5df83618036fa2bdbe24e3f09895a223",
+      "verified": true
+    },
+    {
+      "id": "IA-D009",
+      "action": "create-issue",
+      "issue": 39,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/39",
+      "severity": "S2",
+      "payloadSha256": "4679d0eef33ffa65edc078eafe347f0b51751789eb9606f28a156efd59110ef4",
+      "verified": true
+    },
+    {
+      "id": "IA-D010",
+      "action": "create-issue",
+      "issue": 40,
+      "url": "https://github.com/parsimap/api-doc-validator/issues/40",
+      "severity": "S0",
+      "payloadSha256": "b3894e736a45c281178af06d7b36789f6ca65ff96426c510ff9eaeedf9d15648",
+      "verified": true
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "description": "Publication overlay for the unchanged frozen known-findings.json; exact published issue/comment links.",
+  "findings": {
+    "IA-D001": "https://github.com/parsimap/api-doc-validator/issues/33",
+    "IA-D002": "https://github.com/parsimap/api-doc-validator/issues/23#issuecomment-6439887716",
+    "IA-D003": "https://github.com/parsimap/api-doc-validator/issues/34",
+    "IA-D004": "https://github.com/parsimap/api-doc-validator/issues/35",
+    "IA-D005": "https://github.com/parsimap/api-doc-validator/issues/36",
+    "IA-D006": "https://github.com/parsimap/api-doc-validator/issues/37",
+    "IA-D007": "https://github.com/parsimap/api-doc-validator/issues/38",
+    "IA-D008": "https://github.com/parsimap/api-doc-validator/issues/19#issuecomment-6439889038",
+    "IA-D009": "https://github.com/parsimap/api-doc-validator/issues/39",
+    "IA-D010": "https://github.com/parsimap/api-doc-validator/issues/40"
+  },
+  "cases": {
+    "IA-051-static-query": [
+      {
+        "finding": "IA-D001",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/33"
+      }
+    ],
+    "IA-051-basic": [
+      {
+        "finding": "IA-D001",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/33"
+      }
+    ],
+    "IA-063-manual-collection": [
+      {
+        "finding": "IA-D002",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/23#issuecomment-6439887716"
+      }
+    ],
+    "IA-063-all-sources": [
+      {
+        "finding": "IA-D002",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/23#issuecomment-6439887716"
+      },
+      {
+        "finding": "IA-D008",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/19#issuecomment-6439889038"
+      }
+    ],
+    "IA-008-request-selector-code": [
+      {
+        "finding": "IA-D004",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/35"
+      }
+    ],
+    "IA-075-short-1": [
+      {
+        "finding": "IA-D005",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/36"
+      }
+    ],
+    "IA-008-separated-response-present": [
+      {
+        "finding": "IA-D006",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/37"
+      }
+    ],
+    "IA-063-sample-present": [
+      {
+        "finding": "IA-D008",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/19#issuecomment-6439889038"
+      }
+    ],
+    "IA-047-example-present": [
+      {
+        "finding": "IA-D008",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/19#issuecomment-6439889038"
+      }
+    ],
+    "IA-051-static-short-query": [
+      {
+        "finding": "IA-D010",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/40"
+      }
+    ],
+    "IA-051-static-short-header": [
+      {
+        "finding": "IA-D010",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/40"
+      }
+    ]
+  },
+  "libraryCases": {
+    "IA-077-adapter returns a failing report for planted invalid output": [
+      {
+        "finding": "IA-D003",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/34"
+      }
+    ]
+  },
+  "documentationOnly": [
+    {
+      "finding": "IA-D007",
+      "url": "https://github.com/parsimap/api-doc-validator/issues/38"
+    }
+  ],
+  "gates": {
+    "test:mutation": [
+      {
+        "finding": "IA-D009",
+        "url": "https://github.com/parsimap/api-doc-validator/issues/39"
+      }
+    ]
+  }
+}
