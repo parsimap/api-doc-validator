@@ -95,7 +95,13 @@ export async function validateOutputPackageReferences(outputDir: string): Promis
   for (const [key, value] of Object.entries(manifestArtifacts)) {
     if (typeof value === 'string') await check('manifest.json', value);
     else if (key === 'schemas') {
-      for (const reference of Object.values(record(value)).flatMap(strings)) await check('manifest.json', reference);
+      const referenced = Object.values(record(value)).flatMap(strings);
+      for (const reference of referenced) await check('manifest.json', reference);
+      // The manifest is the entry point for schema discovery, so every published schema is listed.
+      const published = await fs.readdir(path.join(root, 'schemas')).catch(() => [] as string[]);
+      for (const file of published.filter((name) => name.endsWith('.json')).sort()) {
+        if (!referenced.includes(`schemas/${file}`)) issues.push({ artifact: 'manifest.json', reference: `schemas/${file}`, message: 'Published schema is not referenced from manifest.artifacts.schemas' });
+      }
     } else if (Array.isArray(value)) {
       for (const item of value) {
         const descriptor = record(item);

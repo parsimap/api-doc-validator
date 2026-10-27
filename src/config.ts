@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from './util.js';
 import { ConfigurationError, type ConfigurationIssue } from './configuration/model.js';
-import { validateConfigurationShape } from './configuration/schema.js';
+import { closestName, validateConfigurationShape } from './configuration/schema.js';
 import { createProfileRegistry, validateProfiles } from './configuration/profiles.js';
 import { isHtmlSource, legacySources, resolveSources } from './configuration/sources.js';
 import { validateReconciliationConfiguration } from './reconciliation/configured.js';
@@ -197,10 +197,17 @@ function validateCliArgs(cli: CliArgs): ConfigurationIssue[] {
   return issues;
 }
 
+const CLI_FLAGS = ['--config', '--docs', '--api', '--out', '--postman', '--env-file', '--max-pages', '--page', '--all', '--source', '--report', '--save-fixtures', '--dry-run', '--openapi-output', '--help'];
+
+/** A user mistake on the command line, reported like a configuration error rather than as a crash. */
+function argumentError(path: string, message: string, suggestion = 'Run with --help to list every option'): ConfigurationError {
+  return new ConfigurationError([{ path, message, suggestion }], 'command-line arguments');
+}
+
 export function parseArgs(argv: string[]): CliArgs {
   const out: CliArgs = {};
   const take = (i: number): string => {
-    if (i + 1 >= argv.length) throw new Error(`Missing value for ${argv[i]}`);
+    if (i + 1 >= argv.length) throw argumentError(argv[i], 'requires a value');
     return argv[i + 1];
   };
 
@@ -227,10 +234,13 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--dry-run': out.dryRun = true; break;
       case '--openapi-output': out.openapiOutput = true; break;
       case '--help': out.help = true; break;
-      default: throw new Error(`Unknown argument: ${arg}`);
+      default: {
+        const closest = arg.startsWith('-') ? closestName(`--${arg.replace(/^-+/, '')}`, CLI_FLAGS) : undefined;
+        throw argumentError(arg, 'unknown argument', closest ? `Did you mean "${closest}"? Run with --help to list every option` : undefined);
+      }
     }
   }
-  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw new Error('--report and --save-fixtures are only available with the inspect command');
+  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw argumentError(out.reportPath ? '--report' : '--save-fixtures', 'is only available with the inspect command', 'Use: inspect --config <file> --report <file>');
   return out;
 }
 

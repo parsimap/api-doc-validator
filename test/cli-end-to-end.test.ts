@@ -414,3 +414,33 @@ test('undocumented runtime containers remain unresolved rather than becoming con
   assert.ok(!run.unresolvedSubjects.some((id) => id.endsWith('#response-field:$:type')));
   assert.notEqual(run.readiness.outcome, 'candidate-ready');
 });
+
+test('a completed run exits 0 even when release readiness is blocked', async (t) => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(500, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ status: 'ERROR' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-exit-'));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  await fs.writeFile(path.join(workDir, 'manual.json'), JSON.stringify({ schemaVersion: '1.0.0', operations: [{
+    endpoint: { method: 'GET', path: '/widgets' }, requestExamples: [{ url: `${origin}/widgets` }],
+  }] }));
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    apiBaseUrl: origin,
+    outputDir: path.join(workDir, 'out'),
+    sources: [{ id: 'manual', kind: 'manual/contract', location: path.join(workDir, 'manual.json') }],
+    acceptance: { classifier: 'http-status' },
+    probe: { maxGeneratedPerEndpoint: 0 },
+    request: { retries: 0, minIntervalMsPerHost: 0 },
+  }));
+  // execFile rejects on a non-zero exit, so resolving is the exit-status assertion.
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, cwd: workDir });
+  assert.equal((await readJson(path.join(workDir, 'out', 'release-readiness.json'))).outcome, 'blocked');
+});

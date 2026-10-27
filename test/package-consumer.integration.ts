@@ -23,7 +23,11 @@ test('packed package works from a clean consumer directory with difficult paths'
   assert.ok(npmCli, 'npm_execpath is required for the package smoke test');
 
   const packed = await run(process.execPath, [npmCli, 'pack', '--json', '--pack-destination', archiveDirectory], { cwd: repository, env: packEnv, timeout: 60_000 });
-  const archiveName = (JSON.parse(packed.stdout) as Array<{ filename: string }>)[0].filename;
+  const packResult = (JSON.parse(packed.stdout) as Array<{ filename: string; files: Array<{ path: string }> }>)[0];
+  const archiveName = packResult.filename;
+  // Only runtime code ships: compiled tests stay out of the package.
+  assert.deepEqual(packResult.files.filter((file) => file.path.startsWith('dist/') && !file.path.startsWith('dist/src/')).map((file) => file.path), []);
+  assert.ok(packResult.files.some((file) => file.path === 'dist/src/cli.js'));
   const archive = path.join(archiveDirectory, archiveName);
   await fs.writeFile(path.join(consumer, 'package.json'), JSON.stringify({ name: 'validator-consumer', private: true, type: 'module' }));
   const modules = path.join(consumer, 'node_modules');

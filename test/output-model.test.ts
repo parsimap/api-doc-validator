@@ -175,3 +175,17 @@ test('projects a documented binary media response without a JSON field schema', 
     body: { kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'] },
   });
 });
+
+test('the report postman summary distinguishes unavailable, supplied-unmatched and matched collections', () => {
+  const contract: DocumentationContract = { service: 'Widgets', endpoint: { method: 'GET', path: '/api/widgets' }, parameters: [], documentedResponseFields: [], semanticAssertions: [] };
+  const summary = (postmanAvailable: boolean, postmanMatches: Array<{ method: string; path: string; parameters: [] }>) => buildOutputModels({
+    contract, postmanMatches, postmanAvailable, executions: [], observedShape: { fields: [] }, findings: [], unknowns: [], probeSummary: {},
+  }).report.postman as Record<string, unknown>;
+  assert.deepEqual(summary(false, []), { available: false, matched: false, matchCount: 0 });
+  assert.deepEqual(summary(true, []), { available: true, matched: false, matchCount: 0 });
+  const matched = summary(true, [{ method: 'GET', path: '/api/widgets', parameters: [] }]);
+  assert.equal(matched.available, true);
+  assert.equal(matched.matched, true);
+  assert.equal(matched.matchCount, 1);
+  assert.equal(matched.matchedOperation, 'GET /api/widgets');
+});
