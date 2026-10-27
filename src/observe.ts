@@ -92,12 +92,16 @@ export function aggregateDocumentedResponseShape(sampleResponses: DocumentedResp
     for (const path of seen) fields.get(path).observedIn += 1;
   }
 
-  if (!samples.length && documentedResponseFields.length) {
+  // Explicit field definitions outrank examples. Once they are declared complete, examples only
+  // supplement them (kept as exampleFields so disagreements can be surfaced) and never replace them.
+  const fieldsAreComplete = sourceCompleteness?.responses?.status === 'complete';
+  if (documentedResponseFields.length && (!samples.length || fieldsAreComplete)) {
     return {
-      sampleCount: 0,
+      sampleCount: samples.length,
       fieldDefinitionCount: documentedResponseFields.length,
       source: 'documented-response-fields',
       completeness: sourceCompleteness?.responses?.status ?? 'partial',
+      exampleFields: samples.length ? finalize(fields, samples.length) : [],
       fields: documentedResponseFields.filter((field) => field.path).map((field) => ({
         path: field.path,
         types: field.type ? [field.type] : [],

@@ -205,9 +205,13 @@ function basicContract(contract: DocumentationContract, response: ExecutionRespo
   return { result: 'confirmed', checks };
 }
 
-function expectationEvaluation(expectedAcceptance: string | undefined, acceptance: AcceptanceResult) {
+function expectationEvaluation(expectedAcceptance: string | undefined, acceptance: AcceptanceResult, httpStatus: number) {
   if (!expectedAcceptance) return { result: 'not-tested' };
   if (acceptance.result === 'unknown') return { result: 'not-tested', expected: expectedAcceptance, observed: acceptance.result };
+  // A server failure is not evidence that the API validated its input, whatever the body says.
+  if (expectedAcceptance === 'rejected' && acceptance.result === 'rejected' && httpStatus >= 500) {
+    return { result: 'not-tested', expected: expectedAcceptance, observed: acceptance.result, reason: `HTTP ${httpStatus} is a server failure, not evidence of input rejection.` };
+  }
   const confirmed = expectedAcceptance === acceptance.result;
   return {
     result: confirmed ? 'confirmed' : 'contradicted',
@@ -250,7 +254,7 @@ export function evaluateExecution(contract: DocumentationContract, execution: Ex
   // Network failures never reach a configured classifier; they are rejected by the core.
   const acceptance = response.networkError ? classifyAcceptance(contract, response) : classify(contract, response);
   const basic = basicContract(contract, response, acceptance);
-  const expectation = expectationEvaluation(execution?.expectedAcceptance, acceptance);
+  const expectation = expectationEvaluation(execution?.expectedAcceptance, acceptance, executionResult.httpStatus);
 
   let result = 'pass';
   let reason = acceptance.reason;
