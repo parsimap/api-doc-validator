@@ -1,6 +1,7 @@
 import { fieldPathSet, shapeMap } from './observe.js';
 import { summarizePostmanParameterValues } from './postman.js';
 import { unique } from './util.js';
+import { impliedContainerType } from './path-model.js';
 import type { DocumentationContract, EvidenceComparison, Execution, Finding, PostmanRequestEvidence, ResponseShape, ShapeField, UnknownRecord } from './types.js';
 
 type FindingInput = Pick<Finding, 'id' | 'category' | 'summary'> & Partial<Pick<Finding, 'severity' | 'evidenceClass' | 'evidence' | 'details'>>;
@@ -156,7 +157,8 @@ export function compareEvidence({ contract, postmanMatches, postmanAvailable, ex
     if (documentedShape.completeness === 'complete') {
       const docPaths = fieldPathSet(documentedShape);
       const stableUndocumented = observedShape.fields
-        .filter((f) => f.path !== '$' && f.totalExecutions > 0 && f.observedIn === f.totalExecutions && !docPaths.has(f.path))
+        // A container whose contents are documented (items[] beneath items[].id) is documented too.
+        .filter((f) => f.path !== '$' && f.totalExecutions > 0 && f.observedIn === f.totalExecutions && !docPaths.has(f.path) && !impliedContainerType(f.path, docPaths))
         .slice(0, 20);
       for (const f of stableUndocumented) {
         findings.push(finding({
@@ -170,6 +172,30 @@ export function compareEvidence({ contract, postmanMatches, postmanAvailable, ex
       }
     } else {
       unknowns.push('Undocumented-output detection was suppressed because documented response-path extraction is not marked complete.');
+    }
+  }
+
+  // Examples supplement complete field definitions; where they disagree, ask rather than pick one.
+  const exampleFields = Array.isArray(documentedShape.exampleFields) ? documentedShape.exampleFields as ShapeField[] : [];
+  if (exampleFields.length) {
+    const docMap: Map<string, ShapeField> = shapeMap(documentedShape);
+    const docPaths = new Set(docMap.keys());
+    const exampleOnlyPaths = exampleFields
+      .filter((f) => f.path !== '$' && !docPaths.has(f.path) && !impliedContainerType(f.path, docPaths))
+      .map((f) => f.path);
+    const typeDisagreements = exampleFields.flatMap((f) => {
+      const documented = docMap.get(f.path);
+      return documented?.types?.length && !responseTypesCompatible(documented.types, f.types)
+        ? [{ path: f.path, fieldDefinitionTypes: documented.types, exampleTypes: f.types }]
+        : [];
+    });
+    if (exampleOnlyPaths.length || typeDisagreements.length) {
+      unknowns.push({
+        id: 'resolve-response-example-disagreement',
+        question: 'The documented response example disagrees with the complete response-field definitions. Which describes the public contract?',
+        evidence: { exampleOnlyPaths, typeDisagreements },
+        resolution: null,
+      });
     }
   }
 
