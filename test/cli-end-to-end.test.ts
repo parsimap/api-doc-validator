@@ -351,3 +351,66 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
   const ledger = await readJson(path.join(liveOutput, 'evidence-ledger.json'));
   assert.ok(ledger.evidence.some((item: { modality: string }) => item.modality === 'observed'));
 });
+
+async function runReadinessFixture(t: { after: (fn: () => Promise<void>) => void }, body: unknown, responseFields: unknown[]): Promise<{ readiness: Record<string, any>; resolved: Record<string, any>; unresolvedSubjects: string[] }> {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-readiness-'));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  await fs.writeFile(path.join(workDir, 'manual.json'), JSON.stringify({ schemaVersion: '1.0.0', operations: [{
+    endpoint: { method: 'GET', path: '/widgets' },
+    parameters: [],
+    requestExamples: [{ url: `${origin}/widgets` }],
+    responseFields,
+    completeness: { parameters: 'complete', responses: 'complete' },
+  }] }));
+  await fs.writeFile(path.join(workDir, 'collection.json'), JSON.stringify({
+    info: { name: 'Widgets', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+    item: [{ name: 'Widgets', request: { method: 'GET', url: `${origin}/widgets` } }],
+  }));
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    apiBaseUrl: origin,
+    outputDir: path.join(workDir, 'out'),
+    sources: [
+      { id: 'manual', kind: 'manual/contract', location: path.join(workDir, 'manual.json') },
+      { id: 'postman', kind: 'collection/postman', location: path.join(workDir, 'collection.json') },
+    ],
+    acceptance: { classifier: 'http-status' },
+    probe: { maxGeneratedPerEndpoint: 0 },
+    request: { retries: 0, minIntervalMsPerHost: 0 },
+  }));
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, cwd: workDir });
+  const out = path.join(workDir, 'out');
+  const readiness = await readJson(path.join(out, 'release-readiness.json'));
+  const resolvedFiles = (await filesUnder(out)).filter((file) => file.endsWith('resolved-contract.json'));
+  const resolved = await readJson(resolvedFiles[0]);
+  const groups = (await readJson(path.join(out, 'claim-groups.json'))).claimGroups as Array<{ id: string; subject: { id: string } }>;
+  const unresolvedSubjects = resolved.unresolvedClaimGroupIds.map((id: string) => groups.find((group) => group.id === id)?.subject.id ?? id);
+  return { readiness, resolved, unresolvedSubjects };
+}
+
+test('runtime containers implied by documented fields do not hold a complete agreeing contract for review', async (t) => {
+  const root = await runReadinessFixture(t, { ok: true }, [{ path: 'ok', type: 'boolean', required: true }]);
+  assert.deepEqual(root.resolved.unresolvedClaimGroupIds, []);
+  assert.equal(root.readiness.outcome, 'candidate-ready');
+
+  const nested = await runReadinessFixture(t, { items: [{ id: 1 }] }, [{ path: 'items', type: 'array', required: true }, { path: 'items[].id', type: 'integer', required: true }]);
+  assert.deepEqual(nested.resolved.unresolvedClaimGroupIds, []);
+  assert.equal(nested.readiness.outcome, 'candidate-ready');
+});
+
+test('undocumented runtime containers remain unresolved rather than becoming contract facts', async (t) => {
+  const run = await runReadinessFixture(t, { ok: true, extra: { a: 1 } }, [{ path: 'ok', type: 'boolean', required: true }]);
+  assert.ok(run.unresolvedSubjects.some((id) => id.endsWith('#response-field:extra:type')), run.unresolvedSubjects.join());
+  assert.ok(!run.unresolvedSubjects.some((id) => id.endsWith('#response-field:$:type')));
+  assert.notEqual(run.readiness.outcome, 'candidate-ready');
+});
