@@ -244,7 +244,15 @@ Unresolved Postman path variables are treated as one-segment wildcards during ma
 
 Postman query evidence is collected from both structured Postman URL data and raw URLs. Explicit literal lists in Postman parameter descriptions such as `Values: json, csv, xml` are also retained as supporting evidence. Parameter-set differences and Postman values outside documented enums are reported as source conflicts, not automatically treated as contract truth.
 
-Reports distinguish `postmanSource.status = unavailable`, `supplied-unmatched`, and `matched`.
+Each endpoint report's `postman` object tells the three cases apart:
+
+| Case | `postman` |
+|---|---|
+| No collection supplied | `{ "available": false, "matched": false, "matchCount": 0 }` |
+| Collection supplied, no request matched | `{ "available": true, "matched": false, "matchCount": 0 }` |
+| Collection supplied and matched | `{ "available": true, "matched": true, "matchCount": 1, "matchedOperation": "GET /api/widgets", ... }` |
+
+A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDifferences`.
 
 ## Requirements
 
@@ -696,6 +704,24 @@ evidenceIndex
 Report/index schema version is `6`; `openapi-input.json` schema version is `1`. Unknowns and human-review items use one canonical `decisions` collection. Resolved `humanDecisions` supplied by a matching `manualOverrides` entry take precedence in the compact contract, followed by runtime observations, documentation, and Postman evidence.
 
 Each execution has one combined raw artifact under `evidence/`. Parsed JSON replaces duplicate JSON `bodyText`; non-JSON bodies retain `bodyText`. Stable fact-level provenance lives in `source-map.json`; `debug/source.json` keeps unstable parser details.
+
+## Exit status and CI
+
+The exit status says whether the run **completed**, not whether the API passed:
+
+| Exit status | Meaning |
+|---|---|
+| `0` | The run completed and wrote the validation package, whatever its findings and readiness outcome (including `blocked`) |
+| `1` | The run did not complete: invalid configuration or command-line arguments, or an unexpected error |
+
+Validation results live in the package. To make a CI step fail on them, check `release-readiness.json` after the run; its `outcome` is `candidate-ready`, `review-required` or `blocked`:
+
+```bash
+api-doc-validator --config validator.config.json
+node -e "const r = require('./validation-output/release-readiness.json'); if (r.outcome === 'blocked') { console.error('release readiness: ' + r.outcome); process.exit(1); }"
+```
+
+Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 
 ## Safety
 

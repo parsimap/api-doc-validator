@@ -466,6 +466,7 @@ async function main(): Promise<void> {
     ? await writeOpenApiCandidate(config, buildOpenApiCandidate({
       contracts: resolvedContracts,
       catalogs: responseCatalogs,
+      claimGroups,
       title: config.openapiOutput.title,
       version: config.openapiOutput.version,
       runId: run.id,
