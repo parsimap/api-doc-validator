@@ -9,3 +9,4 @@ validation-output/
 *.log
 .DS_Store
 .idea
+e2e-independent/.runs/
