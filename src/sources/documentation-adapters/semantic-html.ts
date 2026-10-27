@@ -12,6 +12,7 @@ import {
 } from '../../evidence/model.js';
 import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
+import { credentialSafeExample } from '../../evidence/credentials.js';
 import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 import { applyConfiguredSource } from '../configured.js';
@@ -54,7 +55,7 @@ function parameterEvidence(source: SourceDescriptor, adapter: DocumentationAdapt
     ['location', location],
     ['type', parameter.type],
     ['required', parameter.required],
-    ['example', parameter.example],
+    ['example', credentialSafeExample(parameter.name, parameter.example)],
     ['default', parameter.default],
     ['minimum', parameter.min],
     ['maximum', parameter.max],

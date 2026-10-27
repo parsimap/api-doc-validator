@@ -4,9 +4,9 @@ import type { JsonValue, ParameterContract, PostmanCollectionEvidence } from '..
 import { operationPathsMatch } from '../../postman.js';
 import type { EvidenceProvider, SourceInput } from '../contracts.js';
 import { applyConfiguredSource, type ConfiguredSourceReference } from '../configured.js';
+import { credentialSafeExample } from '../../evidence/credentials.js';
 
 const PROVIDER = { name: 'postman-collection', version: '1.0.0' } as const;
-const SENSITIVE_NAME = /(?:^|[-_])(?:api[-_]?key|key|authorization|token|secret|password|credential)(?:$|[-_])/i;
 
 function sourceDescriptor(collection: PostmanCollectionEvidence, capturedAt: string, configuredSource?: ConfiguredSourceReference): SourceDescriptor {
   const locator = collection.source?.locator ?? `postman:${collection.name ?? 'collection'}`;
@@ -59,8 +59,7 @@ function parameterEvidence(source: SourceDescriptor, operation: string, paramete
   const path = [location, parameter.name];
   const items = [evidenceItem(source, operation, 'operation-parameter', 'location', location, `${base}/location`, path)];
   if (parameter.example !== undefined) {
-    const value = SENSITIVE_NAME.test(parameter.name) ? '[REDACTED]' : parameter.example;
-    items.push(evidenceItem(source, operation, 'operation-parameter', 'example', value, `${base}/example`, path));
+    items.push(evidenceItem(source, operation, 'operation-parameter', 'example', credentialSafeExample(parameter.name, parameter.example) as JsonValue, `${base}/example`, path));
   }
   if (parameter.allowedValues?.length) items.push(evidenceItem(source, operation, 'operation-parameter', 'enum', parameter.allowedValues, `${base}/allowedValues`, path));
   if (parameter.description) items.push(evidenceItem(source, operation, 'operation-parameter', 'description', parameter.description, `${base}/description`, path));

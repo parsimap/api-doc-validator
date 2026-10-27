@@ -1,4 +1,5 @@
 import type { JsonValue } from '../types.js';
+import { normalizeDocumentedType } from '../value-normalization.js';
 import { canonicalJson, stableId } from './identity.js';
 import type { EvidenceItem, EvidenceSubject } from './model.js';
 
@@ -36,7 +37,51 @@ function sameSubject(left: EvidenceSubject, right: EvidenceSubject): boolean {
   return canonicalJson(JSON.parse(JSON.stringify(left))) === canonicalJson(JSON.parse(JSON.stringify(right)));
 }
 
+const TYPED_PARAMETER_VALUES = new Set(['example', 'default', 'minimum', 'maximum', 'enum']);
+
+function parameterKey(subject: EvidenceSubject): string {
+  return `${subject.operationId}|${(subject.path ?? []).join(':')}`;
+}
+
+/** The text a JSON scalar of this type serializes to; only that exact form is read as the typed value. */
+function typedScalar(value: JsonValue, type: string): JsonValue {
+  if (typeof value !== 'string') return value;
+  if (type === 'integer' && /^-?(?:0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(Number(value))) return Number(value);
+  if (type === 'number' && value.trim() === value && value !== '' && String(Number(value)) === value) return Number(value);
+  if (type === 'boolean' && (value === 'true' || value === 'false')) return value === 'true';
+  return value;
+}
+
+/**
+ * Parameters whose type every source declares the same way, as integer, number or boolean. Sources
+ * such as Postman carry every query value as text; for these parameters a value in canonical text
+ * form ("2", "true") is compared as the typed value. Conflicting or absent type declarations
+ * leave values as they are, and the evidence items keep their original values.
+ */
+function declaredScalarTypes(items: readonly EvidenceItem[]): Map<string, string> {
+  const declared = new Map<string, Set<string>>();
+  for (const item of items) {
+    if (item.subject.kind !== 'operation-parameter' || item.subject.property !== 'type' || typeof item.value !== 'string') continue;
+    const key = parameterKey(item.subject);
+    const types = declared.get(key) ?? new Set<string>();
+    types.add(normalizeDocumentedType(item.value) ?? item.value);
+    declared.set(key, types);
+  }
+  return new Map([...declared].flatMap(([key, types]) => {
+    const [type] = [...types];
+    return types.size === 1 && ['integer', 'number', 'boolean'].includes(type) ? [[key, type] as const] : [];
+  }));
+}
+
+function comparableValue(item: EvidenceItem, scalarTypes: Map<string, string>): JsonValue | undefined {
+  if (item.value === undefined || item.subject.kind !== 'operation-parameter' || !TYPED_PARAMETER_VALUES.has(item.subject.property)) return item.value;
+  const type = scalarTypes.get(parameterKey(item.subject));
+  if (!type) return item.value;
+  return Array.isArray(item.value) ? item.value.map((entry) => typedScalar(entry, type)) : typedScalar(item.value, type);
+}
+
 export function buildClaimGroups(items: readonly EvidenceItem[]): ClaimGroup[] {
+  const scalarTypes = declaredScalarTypes(items);
   const bySubject = new Map<string, EvidenceItem[]>();
   for (const item of items) {
     const group = bySubject.get(item.subject.id) ?? [];
@@ -49,8 +94,9 @@ export function buildClaimGroups(items: readonly EvidenceItem[]): ClaimGroup[] {
     const sortedItems = [...groupItems].sort((a, b) => a.id.localeCompare(b.id));
     const byValue = new Map<string, ClaimValue>();
     for (const item of sortedItems) {
-      const key = item.value === undefined ? '__undefined__' : canonicalJson(item.value);
-      const entry = byValue.get(key) ?? { value: item.value, evidenceIds: [] };
+      const value = comparableValue(item, scalarTypes);
+      const key = value === undefined ? '__undefined__' : canonicalJson(value);
+      const entry = byValue.get(key) ?? { value, evidenceIds: [] };
       entry.evidenceIds.push(item.id);
       byValue.set(key, entry);
     }

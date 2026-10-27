@@ -28,7 +28,9 @@ evidence report for human review / OpenAPI generation
 
 Nothing below the normalized contract layer needs to know whether an endpoint belongs to catalog, billing, search, notifications, or another service.
 
-Declared JSON scalar types are applied to documented examples, defaults, bounds, and enum values before the normalized contract is used. For example, a documented boolean `false` and integer enum `0 | 1` are stored as `false` and `[0, 1]`, not as strings. The same normalization applies to documented response-field examples and manual overrides.
+Declared JSON scalar types are applied to documented examples, defaults, bounds, and enum values before the normalized contract is used. For example, a documented boolean `false` and integer enum `0 | 1` are stored as `false` and `[0, 1]`, not as strings. The same normalization applies to documented response-field examples and manual overrides. Parameter-table `Minimum` / `Maximum` columns become the parameter's bounds and drive `documented-boundary` probes; a cell that says there is no bound (`-`, `n/a`, `none`, or empty) is left out, and text that is not a number of the declared type is kept as written.
+
+Sources such as Postman carry every query value as text. When every source that declares a parameter's type agrees on `integer`, `number` or `boolean`, reconciliation compares a value in its exact canonical text form (`"2"`, `"true"`) as the typed value, so it agrees with a documented `2` or `true`. Other text (`"02"`), genuinely different values, and conflicting type declarations remain source conflicts, and every evidence item keeps its original value.
 
 ### Conservative hierarchy resolution
 
@@ -267,7 +269,7 @@ API_KEY=...
 API_REFERER=...
 ```
 
-Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence.
+Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence.
 
 ## Analyze selected pages
 

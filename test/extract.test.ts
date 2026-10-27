@@ -103,3 +103,38 @@ test('decodes path templates discovered from request examples', () => {
   assert.equal(contract.endpoint.path, '/invoices/{invoice_id}');
   assert.equal(contract.parameters.find((parameter) => parameter.name === 'invoice_id').location, 'path');
 });
+
+test('reads Minimum/Maximum table columns as typed bounds and plans boundary probes for them', async () => {
+  const { generateVerificationCases } = await import('../src/probes.js');
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/widgets',
+    html: `
+      <main>
+        <h1>Widgets</h1>
+        <pre>GET https://api.example.test/api/widgets?color=red&amp;limit=2</pre>
+        <table>
+          <tr><th>Parameter</th><th>Type</th><th>Required</th><th>Default</th><th>Allowed values</th><th>Minimum</th><th>Maximum</th></tr>
+          <tr><td>color</td><td>string</td><td>yes</td><td></td><td></td><td>-</td><td>n/a</td></tr>
+          <tr><td>limit</td><td>integer</td><td>no</td><td>2</td><td></td><td>1</td><td>5</td></tr>
+          <tr><td>ratio</td><td>number</td><td>no</td><td></td><td></td><td>0.5</td><td></td></tr>
+          <tr><td>size</td><td>integer</td><td>no</td><td></td><td></td><td>about ten</td><td></td></tr>
+        </table>
+      </main>`,
+  });
+  const parameter = (name: string) => contract.parameters.find((p) => p.name === name);
+  assert.equal(parameter('limit').min, 1);
+  assert.equal(parameter('limit').max, 5);
+  assert.equal(parameter('ratio').min, 0.5);
+  assert.equal(parameter('ratio').max, undefined);
+  // "No bound" cells are absent; ambiguous text is kept verbatim rather than invented as a number.
+  assert.equal(parameter('color').min, undefined);
+  assert.equal(parameter('color').max, undefined);
+  assert.equal(parameter('size').min, 'about ten');
+
+  const plan = generateVerificationCases(contract, {
+    docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth: { headers: {}, query: {} }, request: { userAgent: 'test' },
+    probe: { maxGeneratedPerEndpoint: 20, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
+  });
+  const boundaries = plan.cases.filter((c) => c.rule === 'documented-boundary' && c.parameter === 'limit');
+  assert.deepEqual(boundaries.map((c) => new URL(c.request.url).searchParams.get('limit')).sort(), ['1', '5']);
+});
