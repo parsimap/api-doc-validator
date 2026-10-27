@@ -1,6 +1,7 @@
 import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { operationId } from '../evidence/identity.js';
+import { impliedContainerType } from '../path-model.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { BodyContent, DocumentationContract, JsonValue, ResponseField, SecurityRequirement } from '../types.js';
 
@@ -154,6 +155,15 @@ export function projectEndpointContract(
     projected.required = projectedValue(`${base}:required`, projected.required);
     return projected;
   });
+  // Documented fields imply their containers: the response root and, beneath items[].id, items[].
+  // A selected container type that matches what the documented fields imply is part of the contract.
+  const documentedPaths = (legacy.documentedResponseFields ?? []).flatMap((field): string[] => { const path = field.path ?? field.name; return path ? [path] : []; });
+  for (const resolution of resolutions) {
+    const subject = groupById.get(resolution.claimGroupId)?.subject;
+    const fieldPath = subject?.path?.[0];
+    if (resolution.status !== 'selected' || subject?.kind !== 'operation-response-field' || subject.property !== 'type' || typeof fieldPath !== 'string') continue;
+    if (impliedContainerType(fieldPath, documentedPaths) === resolution.selectedValue) materialized.add(subject.id);
+  }
   // A selected value the contract cannot express is not a resolution of this contract: keep it
   // unresolved so the projection never claims a fact it does not contain.
   const basis = resolutions.map((resolution): ReconciliationResolution => {

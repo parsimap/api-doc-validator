@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareEvidence } from '../src/compare.js';
+import { aggregateDocumentedResponseShape, aggregateObservedShape } from '../src/observe.js';
 import { evaluateExecution } from '../src/contract-result.js';
-import type { DocumentationContract, Execution } from '../src/types.js';
+import type { DocumentationContract, Execution, JsonValue, ResponseField } from '../src/types.js';
 
 function withValidation(contract: DocumentationContract, execution: Execution): Execution {
   return { ...execution, validation: evaluateExecution(contract, execution) };
@@ -192,4 +193,61 @@ test('does not report nested matrix array type mismatches', () => {
   });
   assert.ok(!result.findings.some((finding) => finding.category === 'response-interface'));
   assert.ok(!result.findings.some((finding) => finding.category === 'undocumented-output'));
+});
+
+const completeFields: ResponseField[] = [
+  { name: 'status', path: 'status', type: 'string' },
+  { name: 'items', path: 'items', type: 'array' },
+  { name: 'id', path: 'items[].id', type: 'integer' },
+  { name: 'name', path: 'items[].name', type: 'string' },
+];
+const completeResponses = { responses: { status: 'complete' } } as DocumentationContract['sourceCompleteness'];
+
+function compareResponse(sampleResponses: Array<{ value: JsonValue }>, observed: JsonValue, fields = completeFields, sourceCompleteness = completeResponses) {
+  const contract: DocumentationContract = { endpoint: { method: 'GET', path: '/x' }, parameters: [], sampleRequests: [{}], sampleResponses: sampleResponses as DocumentationContract['sampleResponses'], documentedResponseFields: fields, sourceCompleteness, source: {} };
+  const executions = [withValidation(contract, { id: 'documented-example-1', rule: 'documented-example', expectedAcceptance: 'accepted', response: { status: 200, json: observed } })];
+  const documentedShape = aggregateDocumentedResponseShape(contract.sampleResponses, fields, sourceCompleteness);
+  return { documentedShape, ...compareEvidence({ contract, postmanMatches: [], postmanAvailable: false, executions, observedShape: aggregateObservedShape(executions, contract), documentedShape }) };
+}
+
+const exampleBody = { status: 'OK', items: [{ id: 1, name: 'alpha' }] };
+const undocumentedIds = (result: { findings: Array<{ category: string; details?: unknown }> }) =>
+  result.findings.filter((f) => f.category === 'undocumented-output').map((f) => (f.details as { path: string }).path).sort();
+
+test('a JSON example never weakens comparison against complete response-field definitions', () => {
+  const observed = { ...exampleBody, extra: 'surprise' };
+  const without = compareResponse([], observed);
+  const withExample = compareResponse([{ value: exampleBody }], observed);
+  assert.deepEqual(undocumentedIds(without), ['extra']);
+  assert.deepEqual(undocumentedIds(withExample), ['extra']);
+  assert.equal(withExample.documentedShape.completeness, 'complete');
+  assert.equal(withExample.documentedShape.source, 'documented-response-fields');
+  assert.ok(!withExample.unknowns.some((x) => typeof x === 'string' && /suppressed/i.test(x)));
+  assert.ok(!withExample.unknowns.some((x) => typeof x === 'object' && x.id === 'resolve-response-example-disagreement'));
+});
+
+test('documented contents imply their containers, so items[] is not undocumented output', () => {
+  const result = compareResponse([], exampleBody);
+  assert.deepEqual(undocumentedIds(result), []);
+});
+
+test('a missing documented field is still a type-check gap, not hidden by an example', () => {
+  const result = compareResponse([{ value: exampleBody }], { status: 1, items: [{ id: 1, name: 'alpha' }] });
+  assert.ok(result.findings.some((f) => f.category === 'response-interface' && (f.details as { path: string }).path === 'status'));
+});
+
+test('an example that disagrees with complete field definitions becomes a decision, not a schema change', () => {
+  const result = compareResponse([{ value: { status: 'OK', items: [{ id: 'one', name: 'alpha' }], hint: 'x' } }], exampleBody);
+  const decision = result.unknowns.find((x) => typeof x === 'object' && x.id === 'resolve-response-example-disagreement') as unknown as { evidence: { exampleOnlyPaths: string[]; typeDisagreements: Array<{ path: string }> } };
+  assert.ok(decision);
+  assert.deepEqual(decision.evidence.exampleOnlyPaths, ['hint']);
+  assert.deepEqual(decision.evidence.typeDisagreements.map((d) => d.path), ['items[].id']);
+  assert.ok(!result.documentedShape.fields.some((f) => f.path === 'hint'));
+});
+
+test('incomplete field definitions with an example keep undocumented-output suppressed', () => {
+  const partial = { responses: { status: 'partial' } } as DocumentationContract['sourceCompleteness'];
+  const result = compareResponse([{ value: exampleBody }], { ...exampleBody, extra: 1 }, completeFields, partial);
+  assert.deepEqual(undocumentedIds(result), []);
+  assert.ok(result.unknowns.some((x) => typeof x === 'string' && /suppressed/i.test(x)));
 });

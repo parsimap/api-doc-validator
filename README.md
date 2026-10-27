@@ -223,6 +223,8 @@ The extracted contract contains:
 
 If response-path extraction is incomplete, `undocumented-output` findings are suppressed rather than inferred from incomplete documentation.
 
+Explicit response-field definitions outrank JSON examples. When the field definitions are complete, adding a response example never weakens comparison: the fields remain the basis for type checks and `undocumented-output` detection. If the example has paths the fields lack, or types they contradict, a `resolve-response-example-disagreement` decision lists them, and the schema is not changed. A container is documented when its contents are: `items[].id` documents `items[]`, and any documented field documents the response root `$`.
+
 This is especially important for older/non-migrated pages.
 
 ### Postman matching
@@ -493,7 +495,7 @@ Policies resolve claim groups for matching subjects without writing code:
 
 A policy selects a value only when all of its preferred evidence agrees, and records itself as `config:<id>` in the projection's `reconciliationBasis`. Every contributing claim stays referenced and the conflict stays in `source-conflicts.json`. If preferred evidence is absent, the core rules apply; if preferred evidence disagrees, or two policies match one subject, the subject stays unresolved. Precedence is human decision, configured override, configured policy, then exact agreement. No rule falls back to source order.
 
-Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`.
+Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`. A container type implied by documented fields (the root `$` as `object` above `ok`, or `items[]` as `object` above `items[].id`) has a place, so an agreeing runtime observation of it is applied. An observed container with no documented contents stays unresolved.
 
 The planning contract drives execution. Candidates for the same operation from several snapshots are merged into one operation, later snapshots only fill gaps, and probes and comparisons use the reconciled planning values. A fact the planning contract leaves unresolved is withheld from probe generation rather than taken from whichever source arrived first.
 
@@ -554,6 +556,8 @@ A scheme whose credential is empty after interpolation sends nothing, like an em
 | `http-status` | HTTP 2xx accepts, anything else rejects; application fields are ignored |
 | `boolean-field` | `acceptance.booleanField.path` holds a boolean; `acceptedValue` (default `true`) accepts and the opposite rejects |
 | A plugin classifier | Project-specific logic, with the same accepted/rejected/unknown vocabulary and compact evidence |
+
+Whatever the classifier says, an HTTP 5xx never **confirms** an expected rejection: a server failure is not evidence that the API validated its input. Negative probes (`required-omission`, `invalid-enum`) that receive a 5xx record `expectation: not-tested` and are `indeterminate`. A positive probe that receives a 5xx still fails.
 
 ## Plugins
 
