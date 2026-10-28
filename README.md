@@ -157,6 +157,8 @@ The baseline is the documented example. Additional bounded probes are generated 
 
 Probe selection is fair across probe families before applying the configured per-endpoint cap, so one large enum or optional-parameter set cannot starve boundary/negative probes.
 
+Probes never remove or alter a credential. A parameter carries a credential when its name is a configured `auth.query` / `auth.headers` name (or one an authentication provider owns), or when its documented value is a placeholder such as `YOUR_API_KEY` or `{{apiKey}}`. Every built-in and plugin probe's actual request is compared with the baseline: a probe that removes, adds or changes a credential query parameter or header (for example a required-omission probe for `key`, or a plugin probe that drops `Authorization` while naming another parameter as its basis) is listed under `omitted` in `probe-plan.json` with the reason, and is never sent. Configured schemes count by the header or query parameter they resolve to. When the baseline still carries an unresolved placeholder, no probe that would drop it is planned either.
+
 ### Rich execution state
 
 Reports no longer rely on a single `pass` value. Each execution records independent states such as:
@@ -223,6 +225,8 @@ The extracted contract contains:
 
 If response-path extraction is incomplete, `undocumented-output` findings are suppressed rather than inferred from incomplete documentation.
 
+Explicit response-field definitions outrank JSON examples. When the field definitions are complete, adding a response example never weakens comparison: the fields remain the basis for type checks and `undocumented-output` detection. If the example has paths the fields lack, or types they contradict, a `resolve-response-example-disagreement` decision lists them, and the schema is not changed. A container is documented when its contents are: `items[].id` documents `items[]`, and any documented field documents the response root `$`.
+
 This is especially important for older/non-migrated pages.
 
 ### Postman matching
@@ -246,7 +250,15 @@ Unresolved Postman path variables are treated as one-segment wildcards during ma
 
 Postman query evidence is collected from both structured Postman URL data and raw URLs. Explicit literal lists in Postman parameter descriptions such as `Values: json, csv, xml` are also retained as supporting evidence. Parameter-set differences and Postman values outside documented enums are reported as source conflicts, not automatically treated as contract truth.
 
-Reports distinguish `postmanSource.status = unavailable`, `supplied-unmatched`, and `matched`.
+Each endpoint report's `postman` object tells the three cases apart:
+
+| Case | `postman` |
+|---|---|
+| No collection supplied | `{ "available": false, "matched": false, "matchCount": 0 }` |
+| Collection supplied, no request matched | `{ "available": true, "matched": false, "matchCount": 0 }` |
+| Collection supplied and matched | `{ "available": true, "matched": true, "matchCount": 1, "matchedOperation": "GET /api/widgets", ... }` |
+
+A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDifferences`.
 
 ## Requirements
 
@@ -493,7 +505,7 @@ Policies resolve claim groups for matching subjects without writing code:
 
 A policy selects a value only when all of its preferred evidence agrees, and records itself as `config:<id>` in the projection's `reconciliationBasis`. Every contributing claim stays referenced and the conflict stays in `source-conflicts.json`. If preferred evidence is absent, the core rules apply; if preferred evidence disagrees, or two policies match one subject, the subject stays unresolved. Precedence is human decision, configured override, configured policy, then exact agreement. No rule falls back to source order.
 
-Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`.
+Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`. A container type implied by documented fields (the root `$` as `object` above `ok`, or `items[]` as `object` above `items[].id`) has a place, so an agreeing runtime observation of it is applied. An observed container with no documented contents stays unresolved.
 
 The planning contract drives execution. Candidates for the same operation from several snapshots are merged into one operation, later snapshots only fill gaps, and probes and comparisons use the reconciled planning values. A fact the planning contract leaves unresolved is withheld from probe generation rather than taken from whichever source arrived first.
 
@@ -542,7 +554,7 @@ An excepted gate is reported as `excepted` with the exception and the outcome it
 | `cookie` | `name`, `value` | `Cookie: <name>=<value>` |
 | `plugin` | `provider` | A credential from a [plugin](#plugins) authentication provider, such as an OAuth token that expires |
 
-A scheme whose credential is empty after interpolation sends nothing, like an empty static header.
+A scheme whose credential is empty after interpolation sends nothing, like an empty static header. That applies to a variable that is set to an empty value. A `${VAR}` in `auth` that names an **unset** variable is an unresolved credential instead: the run warns on stderr, adds an `UNRESOLVED_CREDENTIALS` warning to `manifest.json`, and blocks every request as `unresolved-placeholder`, so nothing is sent unauthenticated by accident.
 
 ## Acceptance classifiers
 
@@ -554,6 +566,8 @@ A scheme whose credential is empty after interpolation sends nothing, like an em
 | `http-status` | HTTP 2xx accepts, anything else rejects; application fields are ignored |
 | `boolean-field` | `acceptance.booleanField.path` holds a boolean; `acceptedValue` (default `true`) accepts and the opposite rejects |
 | A plugin classifier | Project-specific logic, with the same accepted/rejected/unknown vocabulary and compact evidence |
+
+Whatever the classifier says, an HTTP 5xx never **confirms** an expected rejection: a server failure is not evidence that the API validated its input. Negative probes (`required-omission`, `invalid-enum`) that receive a 5xx record `expectation: not-tested` and are `indeterminate`. A positive probe that receives a 5xx still fails.
 
 ## Plugins
 
@@ -699,6 +713,24 @@ Report/index schema version is `6`; `openapi-input.json` schema version is `1`. 
 
 Each execution has one combined raw artifact under `evidence/`. Parsed JSON replaces duplicate JSON `bodyText`; non-JSON bodies retain `bodyText`. Stable fact-level provenance lives in `source-map.json`; `debug/source.json` keeps unstable parser details.
 
+## Exit status and CI
+
+The exit status says whether the run **completed**, not whether the API passed:
+
+| Exit status | Meaning |
+|---|---|
+| `0` | The run completed and wrote the validation package, whatever its findings and readiness outcome (including `blocked`) |
+| `1` | The run did not complete: invalid configuration or command-line arguments, or an unexpected error |
+
+Validation results live in the package. To make a CI step fail on them, check `release-readiness.json` after the run; its `outcome` is `candidate-ready`, `review-required` or `blocked`:
+
+```bash
+api-doc-validator --config validator.config.json
+node -e "const r = require('./validation-output/release-readiness.json'); if (r.outcome === 'blocked') { console.error('release readiness: ' + r.outcome); process.exit(1); }"
+```
+
+Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
+
 ## Safety
 
 - GET/read-oriented requests remain the default execution boundary.
@@ -707,7 +739,8 @@ Each execution has one combined raw artifact under `evidence/`. Parsed JSON repl
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
-- Unresolved credentials cause execution to be skipped.
+- Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
+- Probes never remove or alter a configured or documented credential parameter.
 - API keys, tokens, authorization values, cookies, and configured secrets are redacted.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
 - Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.

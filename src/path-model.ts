@@ -76,3 +76,23 @@ export function looksLikeCanonicalFieldPath(value: OptionalScalar, fieldName: st
   const terminal = fieldNameFromPath(canonical);
   return terminal === fieldName && (canonical === fieldName || canonical.includes('.') || canonical.includes('[]'));
 }
+
+/**
+ * The container type that documented descendant paths imply for `path` (`$` is the response root):
+ * `object` when every descendant names a property, `array` when every one addresses items. Undefined
+ * when nothing is documented beneath the path or the descendants disagree.
+ */
+export function impliedContainerType(path: string, documentedPaths: Iterable<string>): 'object' | 'array' | undefined {
+  const rests: string[] = [];
+  for (const documented of documentedPaths) {
+    if (path === '$') {
+      if (documented && documented !== '$') rests.push(documented.startsWith('[]') ? documented : `.${documented}`);
+    } else if (documented.startsWith(`${path}.`) || documented.startsWith(`${path}[]`)) {
+      rests.push(documented.slice(path.length));
+    }
+  }
+  if (!rests.length) return undefined;
+  if (rests.every((rest) => rest.startsWith('[]'))) return 'array';
+  if (rests.every((rest) => rest.startsWith('.'))) return 'object';
+  return undefined;
+}

@@ -41,7 +41,7 @@ async function independentlyValid(document: unknown): Promise<void> {
 }
 
 function generate(results: readonly ExtractionResult[], catalogs = new Map<string, ResponseCatalogArtifact>()): OpenApiCandidatePackage {
-  return buildOpenApiCandidate({ contracts: resolved(results), catalogs, runId: 'run-1' });
+  return buildOpenApiCandidate({ contracts: resolved(results), catalogs, claimGroups: buildClaimGroups(results.flatMap((result) => result.evidence)), runId: 'run-1' });
 }
 
 test('generates a candidate OpenAPI 3.1 document that an independent validator accepts', async () => {
@@ -107,6 +107,12 @@ test('unresolved conflicts stay in unresolved.json and are not silently selected
   assert.ok(conflict);
   assert.equal(conflict.claimGroupIds.length, 1);
   assert.ok(conflict.evidenceIds.length >= 2);
+  // The entry names its subject, and that subject belongs to the cited claim group.
+  const group = buildClaimGroups([...(await specification()).evidence, ...page.evidence]).find((entry) => entry.id === conflict.claimGroupIds[0]);
+  assert.deepEqual(conflict.subjectIds, [group?.subject.id]);
+  assert.equal(group?.subject.id, 'operation:get:/v1/items#parameter:query:sort:enum');
+  // Entries with no claim group (for example a placeholder default response) keep an empty list.
+  assert.ok(candidate.unresolved.entries.filter((entry) => !entry.claimGroupIds.length).every((entry) => entry.subjectIds.length === 0));
 });
 
 test('runtime-only observations do not become documented requirements', async () => {
