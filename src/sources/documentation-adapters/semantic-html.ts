@@ -91,7 +91,7 @@ function completeness(contract: ReturnType<typeof extractPreparedDocumentationPa
 interface ExtractionSourceSummary {
   formatEvidence?: { responseStructureSection?: boolean };
   tables?: Array<{ heading?: string; role?: string; normalizedHeaders?: string[] }>;
-  codeBlocks?: Array<{ index?: number; heading?: string; text?: string }>;
+  codeBlocks?: Array<{ index?: number; heading?: string; text?: string; requestCandidate?: boolean }>;
   staticContentLikelyIncomplete?: boolean;
 }
 
@@ -124,13 +124,23 @@ function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSe
   return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
 }
 
+function codeReferences(items: readonly object[] | undefined): Set<string> {
+  return new Set((items ?? [])
+    .map((item) => String((item as { evidence?: { source?: unknown } }).evidence?.source ?? ''))
+    .filter((reference) => reference.startsWith('code:')));
+}
+
+/**
+ * Request-like code blocks that did not become executable requests. Blocks a request selector
+ * excludes and blocks already parsed as response examples are not request examples.
+ */
 function unparsedRequestCodeBlocks(contract: ReturnType<typeof extractPreparedDocumentationPage>): NonNullable<ExtractionSourceSummary['codeBlocks']> {
   const source = (contract.source ?? {}) as ExtractionSourceSummary;
-  const parsedRequestBlocks = new Set((contract.sampleRequests ?? [])
-    .map((request) => String(request.evidence?.source ?? ''))
-    .filter((reference) => reference.startsWith('code:')));
+  const parsedRequestBlocks = codeReferences(contract.sampleRequests);
+  const parsedResponseBlocks = codeReferences(contract.sampleResponses);
   return (source.codeBlocks ?? []).filter((block) => {
     const reference = `code:${block.index}`;
+    if (block.requestCandidate === false || parsedResponseBlocks.has(reference)) return false;
     const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });

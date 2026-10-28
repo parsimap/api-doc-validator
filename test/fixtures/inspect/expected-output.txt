@@ -98,14 +98,11 @@ Likely profile: docusaurus (generator meta tag mentions "docusaurus")
 Extraction completeness: partial
 Operation: GET /v1/widgets
   Endpoint identity: detected
-  Request examples: 2 detected, 1 parsed
+  Request examples: 1 detected, 1 parsed
   Parameters: 4 detected (complete)
   Response schema: unavailable
-Diagnostics:
-  - [warning] REQUEST_EXAMPLE_UNPARSED: 1 request-like code block(s) could not be parsed as executable examples.
 Suggested actions:
   - PROFILE_AVAILABLE: Set "profile": "docusaurus" on source docs (generator meta tag mentions "docusaurus").
-  - REQUEST_EXAMPLE_UNPARSED: Provide a complete cURL or METHOD URL example, restrict html.requestExampleSelector, or create an adapter for the request format.
   - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
 
 Fetch failed: ORIGIN/docs/missing (source docs, status 404)

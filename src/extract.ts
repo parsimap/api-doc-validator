@@ -711,7 +711,7 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
         responseTables: responseTables.length,
       },
       tables: tables.map((t) => ({ heading: t.heading, role: t.role, headers: t.rawHeaders, normalizedHeaders: t.headers, rowCount: t.rows.length })),
-      codeBlocks: codeBlocks.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 8000) })),
+      codeBlocks: codeBlocks.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 8000), requestCandidate: b.requestCandidate })),
       inlineCode: inlineCode.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 1000) })),
     },
   };
