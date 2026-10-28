@@ -17,6 +17,8 @@ const REDACTED = '[REDACTED]';
 const SHORT_SECRET_LENGTH = 6;
 /** Fields that hold captured request, response, or example data rather than validator metadata. */
 const CONTENT_KEY = /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
+// These artifact arrays wrap captured values alongside validator-owned evidence references.
+const EVIDENCE_WRAPPER_KEY = /^(?:values|requestExamples|responseExamples|examples)$/;
 /**
  * Shapes of validator metadata: timestamps, run IDs, content hashes, hashed IDs, versions, operation IDs,
  * artifact paths, kinds, slugs, enum values, and diagnostic codes. A shape alone proves nothing (an API can
@@ -243,6 +245,15 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
         && /^(?:value|example|default|currentValue)$/i.test(k)
         && v != null
         && !CREDENTIAL_PLACEHOLDER.test(String(v));
+      if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+        return [k, v.map((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.evidenceIds)) {
+            return redactDeep(item, secrets, k, true);
+          }
+          const safe = redactDeep(item, secrets, k, true);
+          return { ...safe, evidenceIds: redactDeep(item.evidenceIds, secrets, 'evidenceIds', false) };
+        })];
+      }
       return [
         k,
         (SENSITIVE_KEY.test(k) || parameterValueField) ? REDACTED : redactDeep(v, secrets, k, inContent || (CONTENT_KEY.test(k) && !revisionHash(parentKey, k))),
