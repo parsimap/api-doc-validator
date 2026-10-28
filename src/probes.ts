@@ -111,6 +111,12 @@ function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfi
   return base;
 }
 
+/** A bound a boundary probe can send: a finite number, or text that is exactly a decimal number. */
+function isNumericBound(value: JsonValue): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  return typeof value === 'string' && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()) && Number.isFinite(Number(value));
+}
+
 function requestHasQuery(url: string, name: string): boolean {
   return new URL(url).searchParams.has(name);
 }
@@ -281,24 +287,32 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     }
   }
 
+  const omissionReasons: Record<string, string> = {};
+  // Documented bounds that are not finite numbers stay in the contract for review, but are never sent.
+  const unplannedBounds: VerificationCase[] = [];
   if (config.probe.testDocumentedBounds) {
     for (const p of queryParams) {
       for (const [bound, value] of [['min', p.min], ['max', p.max]]) {
-        if (value === undefined || Number.isNaN(value)) continue;
-        generated.push(generatedCase({
+        if (value === undefined || value === null) continue;
+        const testCase = generatedCase({
           id: `${bound}-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
           rule: 'documented-boundary',
           p,
           value,
           request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
           extraExpectation: { bound, description: `Documented ${bound} value for ${p.name} should be accepted.` },
-        }));
+        });
+        if (isNumericBound(value)) {
+          generated.push(testCase);
+        } else {
+          unplannedBounds.push(testCase);
+          omissionReasons[testCase.id] = `Not planned: the documented ${bound} for ${p.name} (${JSON.stringify(value)}) is not a finite number, so it is kept for review rather than sent.`;
+        }
       }
     }
   }
 
   // Plugin probes that repeat a documented or built-in request are dropped, never sent twice.
-  const omissionReasons: Record<string, string> = {};
   const pluginOmitted: VerificationCase[] = [];
   if (pluginProbes) {
     const contributed = pluginProbes(contract, baseline);
@@ -325,9 +339,9 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     baseline,
     cases: [...documentedCases, ...limited],
     blockedReason: null,
-    generatedTotal: generated.length + pluginOmitted.length,
+    generatedTotal: generated.length + pluginOmitted.length + unplannedBounds.length,
     generatedSelected: limited.length,
-    omitted: [...generated.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
+    omitted: [...unplannedBounds, ...generated.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
     omissionReasons,
   };
 }

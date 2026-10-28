@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
+import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
+import type { ResolvedValidatorConfig } from '../src/types.js';
 
 test('normalizes table and request-example values to declared JSON types', () => {
   const contract = extractDocumentationPage({
@@ -137,4 +139,18 @@ test('reads Minimum/Maximum table columns as typed bounds and plans boundary pro
   });
   const boundaries = plan.cases.filter((c) => c.rule === 'documented-boundary' && c.parameter === 'limit');
   assert.deepEqual(boundaries.map((c) => new URL(c.request.url).searchParams.get('limit')).sort(), ['1', '5']);
+  assert.ok(plan.cases.some((c) => c.id === 'min-ratio-0-5'));
+
+  // An ambiguous bound is never sent: it is listed in the reviewable plan as an omission instead.
+  assert.ok(!plan.cases.some((c) => c.parameter === 'size' && c.rule === 'documented-boundary'));
+  assert.ok(plan.cases.every((c) => !new URL(c.request.url).searchParams.get('size')?.includes('about')));
+  assert.match(plan.omissionReasons['min-size-about-ten'], /documented min for size \("about ten"\) is not a finite number/);
+  const artifact = buildProbePlanArtifact('operation:get:/api/widgets', plan, {
+    dryRun: false, allowWriteMethods: false, auth: { headers: {}, query: {} }, probe: { maxGeneratedPerEndpoint: 20 },
+  } as unknown as ResolvedValidatorConfig);
+  assert.ok(!artifact.cases.some((c) => c.id === 'min-size-about-ten'));
+  assert.deepEqual(artifact.omitted.find((c) => c.id === 'min-size-about-ten'), {
+    id: 'min-size-about-ten', rule: 'documented-boundary', parameter: 'size', reason: plan.omissionReasons['min-size-about-ten'],
+  });
+  assert.ok(artifact.cases.filter((c) => c.rule === 'documented-boundary').every((c) => c.safety.classification === 'executable'));
 });
