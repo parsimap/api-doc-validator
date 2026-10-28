@@ -14,7 +14,7 @@ for(const[key,url,auth]of [
  ['encoded',`${ORIGINS.api}/widgets?key=%7B%7BIA_MISSING%7D%7D`,{headers:{},query:{}}],
  ['path',`${ORIGINS.api}/widgets/{unfilled}`,{headers:{},query:{}}],
  ['environment',`${ORIGINS.api}/widgets`,{type:'bearer',token:'${IA_TOKEN_NOT_IN_ENV}'}],
-])add(manualCase(`IA-037-${key}`,`Unresolved/empty input ${key}`,{operation:manualOperation({requestExamples:[{url}]}),config:{auth},traffic:{api:['path','environment'].includes(key)?1:0},verify:c=>{
+])add(manualCase(`IA-037-${key}`,`Unresolved/empty input ${key}`,{operation:manualOperation({requestExamples:[{url}]}),config:{auth},traffic:{api:key==='path'?1:0},verify:c=>{
  if(key==='path')c.assert.observation('single-brace noncredential template was transmitted; built-in path-template blocking is not expressly documented',c.traffic.filter(e=>e.destination==='api').map(e=>e.path),SOURCE.safety);
  else if(key==='environment')c.assert.equal('missing environment interpolates to empty credential and sends no authentication',c.traffic.find(e=>e.destination==='api')?.headers.authorization,undefined,'docs/extension-api.md#authentication-providers');
  else c.assert.truth('unresolved credential requests skipped or blocked',(c.plans??[]).some(p=>p.cases.some(x=>x.safety.classification==='blocked'))||outcomes(c).some(r=>r.execution==='skipped'),SOURCE.safety);

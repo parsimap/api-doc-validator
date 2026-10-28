@@ -1,7 +1,7 @@
 import * as api from 'api-doc-validator';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
-import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,stat,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const events=[];const servers=[];
@@ -20,6 +20,8 @@ try{
  for(const filename of Object.values(inventory.operations[0].artifacts))await stat(path.join(output,filename));
  assert.equal(api.EXTENSION_API_VERSION,'1.0.0');assert.equal(api.operationId('GET','/widgets'),'operation:get:/widgets');assert.equal(api.checkApiCompatibility('1.0').compatible,true);
  await stat('node_modules/api-doc-validator/examples/plugins/acme/plugin.mjs');
+ const packaged=await readdir('node_modules/api-doc-validator');
+ assert.deepEqual(packaged.filter(name=>['src','test','e2e','e2e-independent','.github'].includes(name)),[]);
  await writeFile('consumer-evidence.json',JSON.stringify({cwd:process.cwd(),runtime:process.version,events,manifestVersion:manifest.schemaVersion,publicExports:Object.keys(api),result},null,2));
  console.log('IA-076 packed consumer passed with local documentation, API traffic, public imports and artifact links');
 }finally{for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}}

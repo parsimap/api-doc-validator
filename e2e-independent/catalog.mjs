@@ -10,3 +10,4 @@ import './cases-boundaries.mjs';
 import './cases-encoding.mjs';
 import './cases-additional.mjs';
 import './cases-completion.mjs';
+import './cases-scale.mjs';

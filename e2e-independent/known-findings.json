@@ -1,21 +1,11 @@
 {
-  "description": "Independent local triage map. Issue wording is not frozen until the final full run and audit. External deduplication must happen only after that freeze.",
+  "description": "Known product failures are matched by case, assertion name and normative source. Any additional assertion failure remains unexpected.",
   "cases": {
-    "IA-051-static-query": ["IA-D001"],
-    "IA-051-basic": ["IA-D001"],
-    "IA-063-manual-collection": ["IA-D002"],
-    "IA-063-all-sources": ["IA-D002", "IA-D008"],
-    "IA-008-request-selector-code": ["IA-D004"],
-    "IA-075-short-1": ["IA-D005"],
-    "IA-008-separated-response-present": ["IA-D006"],
-    "IA-063-sample-present": ["IA-D008"],
-    "IA-047-example-present": ["IA-D008"],
-    "IA-051-static-short-query": ["IA-D010"],
-    "IA-051-static-short-header": ["IA-D010"]
+    "IA-075-short-1": {"issues": ["IA-D005"], "failures": [
+      {"name": "artifact graph and semantic integrity", "source": "docs/phase-1-3-test-contract-matrix.md"}
+    ]}
   },
-  "libraryCases": {
-    "IA-077-adapter returns a failing report for planted invalid output": ["IA-D003"]
-  },
-  "documentationOnly": ["IA-D007"],
+  "libraryCases": {},
+  "documentationOnly": [],
   "gates": {"test:mutation": ["IA-D009"]}
 }

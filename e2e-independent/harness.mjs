@@ -1,7 +1,8 @@
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
@@ -44,6 +45,27 @@ export async function filesUnder(dir) {
 }
 export async function writeJson(file,value) { await mkdir(path.dirname(file),{recursive:true});await writeFile(file,JSON.stringify(value,null,2)); }
 export async function json(file) { return JSON.parse(await readFile(file,'utf8')); }
+async function repositoryCommit() {
+ let gitDir=path.join(ROOT,'.git');
+ const dotGit=await stat(gitDir);
+ if(dotGit.isFile()){
+  const pointer=(await readFile(gitDir,'utf8')).trim();
+  if(!pointer.startsWith('gitdir: '))throw new Error('Unsupported .git file');
+  gitDir=path.resolve(ROOT,pointer.slice(8));
+ }
+ const head=(await readFile(path.join(gitDir,'HEAD'),'utf8')).trim();
+ if(!head.startsWith('ref: '))return head;
+ const ref=head.slice(5);
+ const roots=[gitDir];
+ try{roots.push(path.resolve(gitDir,(await readFile(path.join(gitDir,'commondir'),'utf8')).trim()));}catch(error){if(error.code!=='ENOENT')throw error;}
+ for(const root of roots)try{return (await readFile(path.join(root,ref),'utf8')).trim();}catch(error){if(error.code!=='ENOENT')throw error;}
+ for(const root of roots)try{
+  const packed=await readFile(path.join(root,'packed-refs'),'utf8');
+  const match=packed.match(new RegExp(`^([0-9a-f]{40}) ${ref.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`,'m'));
+  if(match)return match[1];
+ }catch(error){if(error.code!=='ENOENT')throw error;}
+ throw new Error(`Cannot resolve Git ref ${ref}`);
+}
 export function manualOperation(overrides={}) {
  return {endpoint:{method:'GET',path:'/widgets'},parameters:[],requestExamples:[{method:'GET',url:`${ORIGINS.api}/widgets`}],responseFields:[{path:'ok',type:'boolean',required:true}],completeness:{parameters:'complete',responses:'complete'},...overrides};
 }
@@ -137,13 +159,13 @@ async function universal(context) {
  const ajv=new Ajv2020({strict:false,allErrors:true,allowUnionTypes:true});
  addFormats(ajv,['date-time']);
  const schemas={};
- for(const [name,value]of Object.entries(context.artifacts))if(name.startsWith('schemas/')){schemas[path.basename(name)]=value;try{ajv.addSchema(value,name);}catch(error){a.observation('schema registration',String(error),SOURCE.output);}}
+ for(const [name,value]of Object.entries(context.artifacts))if(name.startsWith('schemas/')){schemas[path.basename(name)]=value;try{ajv.addSchema(value,name);}catch(error){a.truth(`schema registration ${name}`,false,`Harness schema setup: ${error}`,'harness-error');}}
  for(const [name,value]of Object.entries(context.artifacts)){
   if(name.startsWith('schemas/'))continue;let schemaName=SCHEMA_FILES[path.basename(name)];if(name.endsWith('/evidence/index.json'))schemaName='evidence-index.schema.json';else if(name.includes('/evidence/')&&name.endsWith('.json'))schemaName='execution-evidence.schema.json';
   if(!schemaName)continue;
   if(schemaName==='findings-catalog.schema.json')schemaName='findings.schema.json';if(schemaName==='decisions-catalog.schema.json')schemaName='decisions.schema.json';
   const schema=schemas[schemaName];a.truth(`published schema present: ${schemaName}`,schema,SOURCE.output);if(!schema)continue;
-  try{const validate=ajv.getSchema(`schemas/${schemaName}`)??ajv.compile(schema);a.equal(`schema valid ${name}`,validate(value)?[]:validate.errors,[],`schemas/${schemaName}`);}catch(error){a.observation(`schema validator setup ${name}`,String(error),'Harness schema setup');}
+  try{const validate=ajv.getSchema(`schemas/${schemaName}`)??ajv.compile(schema);a.equal(`schema valid ${name}`,validate(value)?[]:validate.errors,[],`schemas/${schemaName}`);}catch(error){a.truth(`schema validator setup ${name}`,false,`Harness schema setup: ${error}`,'harness-error');}
  }
  context.reports=Object.entries(context.artifacts).filter(([n])=>n.startsWith('endpoints/')&&n.endsWith('/report.json')).map(([file,value])=>({file,...value}));
  context.plans=Object.entries(context.artifacts).filter(([n])=>n.endsWith('/probe-plan.json')).map(([file,value])=>({file,...value}));
@@ -202,4 +224,4 @@ export async function runCase(definition,runDir,environment) {
  await context.write('result.json',result);return result;
 }
 
-export async function environmentInfo(){return {commit:execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,encoding:'utf8'}).trim(),runtime:process.version,platform:process.platform,arch:process.arch,os:execFileSync('cmd.exe',['/c','ver'],{encoding:'utf8'}).trim()};}
+export async function environmentInfo(){return {commit:await repositoryCommit(),runtime:process.version,platform:process.platform,arch:process.arch,os:`${os.type()} ${os.release()} ${os.version()}`};}

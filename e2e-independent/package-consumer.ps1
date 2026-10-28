@@ -8,10 +8,10 @@ New-Item -ItemType Directory -Force -Path $packageRoot,$consumerRoot | Out-Null
 $results=@()
 Push-Location $repositoryRoot
 try {
- $packOutput=& npm pack --ignore-scripts --offline --json --pack-destination $packageRoot 2> (Join-Path $runRoot 'pack-stderr.log')
+ $packOutput=& npm pack --ignore-scripts --json --cache (Join-Path $repositoryRoot '.npm-cache') --pack-destination $packageRoot 2> (Join-Path $runRoot 'pack-stderr.log')
  $packExit=$LASTEXITCODE
  $packOutput | Set-Content -LiteralPath (Join-Path $runRoot 'pack.json')
- if($packExit -ne 0){throw "Offline package creation failed: $packExit"}
+ if($packExit -ne 0){throw "Package creation failed: $packExit"}
  $packed=($packOutput | ConvertFrom-Json)[0]
  $tarball=Join-Path $packageRoot $packed.filename
  '{"name":"independent-packed-consumer","private":true,"type":"module"}' | Set-Content -LiteralPath (Join-Path $consumerRoot 'package.json')
@@ -35,13 +35,26 @@ try {
    }
    $results += [pscustomobject]@{check='packed extraction with existing dependencies (no dependency-install proof)';exit=$installExit}
   } else {
-   & npm install --offline --ignore-scripts --no-audit --no-fund --cache (Join-Path $repositoryRoot '.npm-cache') $tarball *> (Join-Path $runRoot 'install.log')
-   $installExit=$LASTEXITCODE
-   $results += [pscustomobject]@{check='offline consumer installation';exit=$installExit}
+   # Windows PowerShell 5 surfaces native stderr as ErrorRecord objects. npm
+   # writes warnings to stderr even when it exits successfully, so a caller
+   # using ErrorActionPreference=Stop would otherwise abort this script.
+   $previousErrorActionPreference=$ErrorActionPreference
+   $ErrorActionPreference='Continue'
+   try {
+    & npm install --prefer-offline --no-audit --no-fund --cache (Join-Path $repositoryRoot '.npm-cache') $tarball *> (Join-Path $runRoot 'install.log')
+    $installExit=$LASTEXITCODE
+   } finally {
+    $ErrorActionPreference=$previousErrorActionPreference
+   }
+   $results += [pscustomobject]@{check='clean consumer installation with dependency resolution';exit=$installExit}
   }
   if($installExit -eq 0) {
+   $shim=Join-Path $consumerRoot ('node_modules/.bin/api-doc-validator'+$(if($IsWindows){'.cmd'}else{''}))
+   & $shim --help *> (Join-Path $runRoot 'bin-shim.log')
+   $shimExit=$LASTEXITCODE
    & node smoke.mjs *> (Join-Path $runRoot 'smoke.log')
-   $results += [pscustomobject]@{check='packed consumer runtime and CLI';exit=$LASTEXITCODE}
+   $smokeExit=$LASTEXITCODE
+   $results += [pscustomobject]@{check='packed consumer runtime, CLI and package-manager bin shim';exit=$(if($shimExit -eq 0 -and $smokeExit -eq 0){0}else{1})}
    'import { EXTENSION_API_VERSION, definePlugin, type ValidatorPlugin } from "api-doc-validator"; const p: ValidatorPlugin = definePlugin({ name: "consumer", version: "1.0.0", apiVersion: EXTENSION_API_VERSION, provides: [], setup: () => ({}) }); console.log(p.name);' | Set-Content -LiteralPath 'types.mts'
    '{"compilerOptions":{"noEmit":true,"module":"NodeNext","moduleResolution":"NodeNext","target":"ES2022","strict":true,"skipLibCheck":true},"include":["types.mts"]}' | Set-Content -LiteralPath 'tsconfig.json'
    & node (Join-Path $repositoryRoot 'node_modules/typescript/bin/tsc') -p tsconfig.json *> (Join-Path $runRoot 'types.log')

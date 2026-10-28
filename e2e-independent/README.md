@@ -32,7 +32,15 @@ node e2e-independent/audit.mjs --label=acceptance-my-unique-label
 
 The audit's zero exit means the observed failure set matches triage; it does not mean the product passes acceptance. Keep both gate receipts and raw results when automating this. Run slow boundary/mutation checks on a schedule, allow wider timing margins on shared runners, cache dependency downloads, upload the ignored run folders, and expand the runtime/OS matrix before claiming support there.
 
-The packed consumer reuses installed dependencies because a fresh offline installation lacked registry metadata. It validates shipped runtime files, the declared CLI entry, imports, a plugin, reference files and TypeScript declarations; it does not establish clean dependency resolution or package-manager install hooks/bin shims.
+The packed-consumer check installs the tarball into a clean project whose path contains spaces and Persian characters. It validates dependency resolution, the package-manager bin shim, shipped runtime files, the declared CLI entry, imports, a plugin, reference files and TypeScript declarations. `-ReuseInstalledDependencies` remains available for deliberately offline local reproduction, but that mode is reported separately and is not used by CI.
+
+## Automation
+
+Pull requests run a representative Linux smoke set on Node 22 and 24 plus the clean packed-consumer check. The complete suite, including the 200-operation scale case, runs weekly and on manual dispatch on Windows with Node 24. CI retains raw evidence as an artifact.
+
+Known product defects are not hidden or converted into unconditional skips. `known-findings.json` records their exact case, assertion name and normative source. The audit accepts only those signatures, fails on an additional assertion in the same case, and reports an expected failure that starts passing so its issue and map can be cleaned up.
+
+`audit.mjs` writes generated `REPORT.md` and `COVERAGE.md` files inside the ignored run directory. Pass `-UpdateDocs` to `run-all.ps1` only when intentionally refreshing the tracked publication copies.
 
 ## Supplemental verification
 
