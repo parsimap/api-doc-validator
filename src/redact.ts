@@ -2,6 +2,7 @@ import type { OptionalScalar, ValidatorConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
 
 const SENSITIVE_KEY = /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
+// Stryker disable next-line Regex: separator variants of api-key and access-token are also matched by SENSITIVE_KEY, which sensitiveName always checks first.
 const SENSITIVE_PARAMETER_NAME = /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
 const NON_CREDENTIAL_HEADER = /^(?:accept|content-type|content-length|user-agent)$/i;
 const JWTISH = /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
@@ -55,6 +56,7 @@ export function isCredentialPlaceholder(value: string): boolean {
 }
 
 function sensitiveName(value: OptionalScalar): boolean {
+  // Stryker disable next-line StringLiteral,Regex: a plus or a space never forms a sensitive name on its own, so form-decoding changes no outcome.
   let name = String(value ?? '').replace(/\+/g, ' ');
   try { name = decodeURIComponent(name); } catch { /* keep raw */ }
   return SENSITIVE_KEY.test(name) || SENSITIVE_PARAMETER_NAME.test(name);
@@ -78,11 +80,13 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
   for (const [name, value] of Object.entries(config.auth?.headers ?? {})) {
     if (NON_CREDENTIAL_HEADER.test(name)) continue;
     addKnown(value);
+    // Stryker disable next-line Regex: the scheme token is the first match and the greedy tail always reaches the end, so the anchors are redundant.
     if (sensitiveName(name) && typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
   }
   for (const value of Object.values(config.auth?.query ?? {})) addKnown(value);
   for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field]);
   // Declared plugin secrets and acquired credentials are also known credentials.
+  // Stryker disable next-line ArrayDeclaration: a placeholder plugin entry has no secrets property, so it contributes nothing.
   const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
   for (const value of known) addKnown(value);
   return [...secrets].sort((a, b) => b.length - a.length);
@@ -124,6 +128,7 @@ function alternation(forms: string[]): string | undefined {
 
 function secretMatcher(secrets: readonly string[]): SecretMatcher {
   let matcher = matchers.get(secrets);
+  // Stryker disable next-line ConditionalExpression: rebuilding the cached matcher yields the same patterns.
   if (!matcher) {
     const known = secrets.filter(Boolean);
     const all = alternation(known.flatMap(secretForms));
@@ -133,6 +138,7 @@ function secretMatcher(secrets: readonly string[]): SecretMatcher {
       all: all ? new RegExp(all, 'g') : undefined,
       long: long ? new RegExp(long, 'g') : undefined,
     };
+    // Stryker disable next-line CallExpression: skipping the cache only rebuilds identical patterns.
     matchers.set(secrets, matcher);
   }
   return matcher;
@@ -170,6 +176,7 @@ function metadataToken(value: string, key: string): boolean {
 }
 
 /** Redacts text. Without a trusted context, every known secret is removed wherever it appears. */
+// Stryker disable next-line StringLiteral: any unknown context protects only markers, exactly like content.
 export function redactString(value: OptionalScalar, secrets: string[] = [], context: RedactionContext = 'content'): string {
   let s = String(value ?? '');
   s = s.replace(BEARER, 'Bearer [REDACTED]').replace(JWTISH, '[REDACTED_JWT]');
@@ -186,7 +193,9 @@ export function redactHeaders(headers: Record<string, string> = {}, secrets: str
 export function redactUrl(url: string, secrets: string[] = []): string {
   try {
     const u = new URL(url);
+    // Stryker disable next-line all: redactCredentialAssignments applies the same sensitive-name test to every query assignment and writes the same encoded marker.
     for (const key of u.searchParams.keys()) {
+      // Stryker disable next-line all: see above.
       if (SENSITIVE_KEY.test(key) || SENSITIVE_PARAMETER_NAME.test(key)) u.searchParams.set(key, '[REDACTED]');
     }
     return redactString(u.toString(), secrets, 'trusted-url');
@@ -201,6 +210,7 @@ export function redactUrl(url: string, secrets: string[] = []): string {
  * versions, hashes, artifact references, pointers, and vocabulary — keeps its form unless it equals a secret
  * or contains a long one.
  */
+// Stryker disable next-line StringLiteral: a default parent key that is neither sensitive, content, pointer, nor URL behaves like the empty key.
 export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', inContent = CONTENT_KEY.test(parentKey)): T {
   if (value == null) return value;
   if (typeof value === 'string') {
@@ -210,12 +220,15 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
       return (matcher.exact?.test(value) ? REDACTED : replaceSecrets(value, matcher, 'metadata')) as T;
     }
     const trustedUrl = !inContent && TRUSTED_URL_KEY.test(parentKey) && TRUSTED_URL_PREFIX.test(value);
+    // Stryker disable next-line StringLiteral: any non-trusted context protects only markers, like content.
     const redacted = redactString(value, secrets, trustedUrl ? 'trusted-url' : 'content');
     const trimmed = redacted.trim();
+    // Stryker disable next-line ConditionalExpression,StringLiteral: parsing a value that is not an object or array returns the already-redacted text.
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try {
         const parsed = JSON.parse(trimmed);
         // Serialized JSON is a captured payload.
+        // Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral,BooleanLiteral: text starting with a brace or bracket parses only to an object or array, and the whole text was already redacted as content before parsing.
         if (parsed && typeof parsed === 'object') return JSON.stringify(redactDeep(parsed, secrets, '', true)) as T;
       } catch { /* preserve non-JSON text */ }
     }

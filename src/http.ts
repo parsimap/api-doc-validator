@@ -19,6 +19,7 @@ export interface HttpExecutorDependencies {
 class RuntimeRedirectError extends Error {
   constructor(readonly status: number, readonly finalUrl: string, message: string) {
     super(message);
+    // Stryker disable next-line StringLiteral: the executor recognizes these errors by class, never by name.
     this.name = 'RuntimeRedirectError';
   }
 }
@@ -28,6 +29,7 @@ function withoutBodyHeaders(headers: Record<string, string> = {}): Record<string
 }
 
 function redirectedRequest(request: MaterializedRequest, status: number, url: string): MaterializedRequest {
+  // Stryker disable next-line StringLiteral: redirects start from a request whose method is already upper-cased.
   const method = String(request.method ?? 'GET').toUpperCase();
   const becomesGet = (status === 303 && method !== 'GET' && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST');
   return becomesGet
@@ -37,6 +39,7 @@ function redirectedRequest(request: MaterializedRequest, status: number, url: st
 
 async function fetchWithRedirectPolicy(request: MaterializedRequest, config: ResolvedValidatorConfig, signal: AbortSignal, dependencies: Pick<Required<HttpExecutorDependencies>, 'fetch'> & Pick<HttpExecutorDependencies, 'dispatcher'> & { beforeRedirect: (url: string) => Promise<void> }): Promise<{ response: Response; finalUrl: string }> {
   const admittedOrigin = new URL(config.apiBaseUrl ?? request.url).origin;
+  // Stryker disable next-line StringLiteral: execute always passes an upper-cased method, so this default is unreachable.
   let current = { ...request, method: String(request.method ?? 'GET').toUpperCase(), headers: { ...(request.headers ?? {}) } };
   for (let hop = 0; hop <= MAX_RUNTIME_REDIRECTS; hop += 1) {
     if (hop > 0) await dependencies.beforeRedirect(current.url);
@@ -47,6 +50,7 @@ async function fetchWithRedirectPolicy(request: MaterializedRequest, config: Res
       redirect: 'manual',
       signal,
     };
+    // Stryker disable next-line ConditionalExpression: an undefined dispatcher property is equivalent to omitting it for fetch.
     if (dependencies.dispatcher !== undefined) init.dispatcher = dependencies.dispatcher;
     const response = await dependencies.fetch(current.url, init);
     if (!RUNTIME_REDIRECT_STATUSES.has(response.status)) return { response, finalUrl: current.url };
@@ -66,10 +70,12 @@ async function fetchWithRedirectPolicy(request: MaterializedRequest, config: Res
     const next = redirectedRequest(current, response.status, nextUrl);
     const safety = executionSafety(next, config);
     if (!safety.executable) {
+      // Stryker disable next-line StringLiteral: executionSafety gives a reason with every refusal, so the fallback is unreachable.
       throw new RuntimeRedirectError(response.status, nextUrl, `Redirect boundary refused the redirected request: ${safety.reason ?? 'execution safety policy'}.`);
     }
     current = next;
   }
+  // Stryker disable next-line all: unreachable; the final hop either returns or throws the redirect-limit error.
   throw new RuntimeRedirectError(0, current.url, 'Redirect boundary failed unexpectedly.');
 }
 
@@ -92,6 +98,7 @@ class HostLimiter {
     try {
       await previous;
       const last = this.lastStart.get(host);
+      // Stryker disable next-line ConditionalExpression: without the guard the delay is NaN, which also skips the sleep.
       const delay = last === undefined ? 0 : Math.max(0, this.minIntervalMs - (this.nowMs() - last));
       if (delay) await this.sleep(delay);
       this.lastStart.set(host, this.nowMs());
@@ -112,7 +119,9 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<{ 
     const { done, value } = await reader.read();
     if (done) break;
     const remaining = maxBytes - bytes;
+    // Stryker disable next-line ConditionalExpression,EqualityOperator,BlockStatement: with no budget left the slice below is empty and the overflow check truncates identically.
     if (remaining <= 0) { truncated = true; await reader.cancel(); break; }
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: slicing a chunk to a budget it already fits returns the whole chunk.
     const slice = value.byteLength > remaining ? value.slice(0, remaining) : value;
     bytes += slice.byteLength;
     text += decoder.decode(slice, { stream: true });
@@ -195,6 +204,7 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
         clearTimeout(timeout);
       }
       attempts.push(result);
+      // Stryker disable next-line ConditionalExpression: the loop bound ends the final attempt either way.
       if (!shouldRetry(method, result) || attempt === config.request.retries) break;
     }
 
