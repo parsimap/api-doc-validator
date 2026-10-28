@@ -308,7 +308,7 @@ test('builders that claim an operation with equal precedence block it instead of
   assert.match(generateVerificationCases(contract, config(), { materialize: ranked }).baseline?.url ?? '', /sig=sig-a1/);
 });
 
-test('declared plugin and runtime secrets are redacted at any length without classifying ordinary short headers', () => {
+test('declared plugin, runtime, and short custom-named static secrets are redacted at any length', () => {
   const secrets = collectSecrets({
     auth: { headers: { 'x-short': 'xyz' }, query: {} },
     plugins: [{ module: './plugin.mjs', secrets: { PIN: 'abc', UNSET: '' } }],
@@ -317,5 +317,5 @@ test('declared plugin and runtime secrets are redacted at any length without cla
   assert.ok(secrets.includes('abc'));
   assert.ok(secrets.includes('q1'));
   assert.ok(!secrets.includes(''));
-  assert.ok(!secrets.includes('xyz'), 'unclassified short header values remain ordinary evidence');
+  assert.ok(secrets.includes('xyz'), 'a configured static header is a credential whatever its name or length');
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateVerificationCases } from '../src/probes.js';
+import { executionSafety, hasUnresolvedPlaceholder } from '../src/execution-safety.js';
 
 const config = {
   docsRoot: 'https://docs.example.test/',
@@ -119,4 +120,150 @@ test('blocks the plan instead of failing when no request URL can be built', () =
   assert.equal(plan.baseline, null);
   assert.deepEqual(plan.cases, []);
   assert.match(plan.blockedReason, /no apiBaseUrl is configured/);
+});
+
+test('documented bounds become boundary probes only when they are finite numbers', () => {
+  const contract = {
+    endpoint: { method: 'GET', path: '/x' },
+    sampleRequests: [{ method: 'GET', url: 'https://api.example.test/x?a=1', headers: {} }],
+    parameters: [
+      { name: 'a', location: 'query', required: false, min: '2', max: 9.5 },
+      { name: 'b', location: 'query', required: false, min: 'about ten', max: 'Infinity' },
+      { name: 'c', location: 'query', required: false, min: '', max: '1e3' },
+    ],
+  };
+  const plan = generateVerificationCases(contract, { ...config, probe: { ...config.probe, maxGeneratedPerEndpoint: 20 } });
+  const planned = plan.cases.filter((c) => c.rule === 'documented-boundary').map((c) => c.id).sort();
+  assert.deepEqual(planned, ['max-a-9-5', 'min-a-2']);
+  const unplanned = plan.omitted.filter((c) => c.rule === 'documented-boundary').map((c) => c.id).sort();
+  assert.deepEqual(unplanned, ['max-b-infinity', 'max-c-1e3', 'min-b-about-ten', 'min-c-endpoint']);
+  for (const id of unplanned) assert.match(plan.omissionReasons[id], /is not a finite number/);
+});
+
+function credentialContract(keyExample = 'YOUR_API_KEY', keyRequired = true) {
+  return {
+    endpoint: { method: 'GET', path: '/api/widgets' },
+    sampleRequests: [{ method: 'GET', url: `https://api.example.test/api/widgets?key=${keyExample}&color=red&limit=2`, headers: {} }],
+    parameters: [
+      { name: 'key', location: 'query', type: 'string', required: keyRequired, allowedValues: keyRequired ? [] : ['a', 'b'] },
+      { name: 'color', location: 'query', type: 'string', required: true, allowedValues: ['red', 'blue'] },
+      { name: 'limit', location: 'query', type: 'integer', required: false, example: 2 },
+    ],
+  };
+}
+
+test('never plans probes that remove or alter a configured credential', () => {
+  const authConfig = structuredClone(config);
+  authConfig.auth.query = { key: 'configured-secret' };
+  const plan = generateVerificationCases(credentialContract(), authConfig);
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.ok(plan.cases.every((c) => new URL(c.request.url).searchParams.get('key') === 'configured-secret'));
+  // Ordinary parameters remain probed as controls.
+  assert.ok(plan.cases.some((c) => c.id === 'omit-required-color'));
+  assert.ok(plan.cases.some((c) => c.id === 'omit-limit'));
+  const omitted = plan.omitted.find((c) => c.id === 'omit-required-key');
+  assert.ok(omitted);
+  assert.match(plan.omissionReasons['omit-required-key'], /remove or alter a credential: query parameter key \(it is a configured credential\)/);
+});
+
+test('protects optional credentials and their enum mutations too', () => {
+  const authConfig = structuredClone(config);
+  authConfig.auth.query = { KEY: 'configured-secret' };
+  const plan = generateVerificationCases(credentialContract('YOUR_API_KEY', false), authConfig);
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.deepEqual(plan.omitted.filter((c) => c.parameter === 'key').map((c) => c.rule).sort(), ['documented-enum', 'documented-enum', 'invalid-enum', 'optional-omission']);
+});
+
+test('without configured credentials, a documented credential placeholder is never dropped by a probe', () => {
+  const plan = generateVerificationCases(credentialContract(), config);
+  const omitRequiredKey = plan.omitted.find((c) => c.id === 'omit-required-key');
+  assert.ok(omitRequiredKey);
+  assert.match(plan.omissionReasons['omit-required-key'], /documented value is a credential placeholder/);
+  // Every planned request still carries the placeholder, so execution safety blocks all of them.
+  assert.ok(plan.cases.length > 1);
+  assert.ok(plan.cases.every((c) => hasUnresolvedPlaceholder(c.request)));
+});
+
+test('protects names owned by an authentication provider', () => {
+  const plan = generateVerificationCases(credentialContract('abc'), config, { credentialNames: { headers: [], query: ['key'] } });
+  assert.ok(!plan.cases.some((c) => c.parameter === 'key'));
+  assert.ok(plan.cases.some((c) => c.id === 'omit-required-color'));
+});
+
+test('a placeholder-bearing baseline blocks plugin probes that would drop the placeholder', () => {
+  const plan = generateVerificationCases(credentialContract(), config, {
+    pluginProbes: (_contract, baseline) => ({
+      cases: [{ id: 'plugin-strip', rule: 'plugin-family', expectedAcceptance: 'accepted', expectation: {}, request: { ...baseline, url: 'https://api.example.test/api/widgets?color=red' } }],
+      omitted: [],
+    }),
+  });
+  assert.ok(!plan.cases.some((c) => c.id === 'plugin-strip'));
+  assert.match(plan.omissionReasons['plugin-strip'], /query parameter key \(its documented value is a credential placeholder\)/);
+});
+
+// Plugin probes declare a documented basis, but what counts is the request they actually send.
+function pluginProbe(id: string, change: (baseline: { url: string; headers: Record<string, string> }) => { url?: string; headers?: Record<string, string> }) {
+  return (_contract: unknown, baseline: { method: string; url: string; headers: Record<string, string> }) => {
+    const changed = change(baseline);
+    return {
+      cases: [{
+        id, rule: 'plugin:p', parameter: 'color', expectedAcceptance: 'rejected', expectation: {},
+        probe: { plugin: 'p', basis: { parameters: ['color'], examples: [] as number[] } },
+        request: { ...baseline, url: changed.url ?? baseline.url, headers: changed.headers ?? baseline.headers },
+      }],
+      omitted: [] as never[],
+    };
+  };
+}
+
+function resolvedCredentialConfig() {
+  const resolved = structuredClone(config);
+  resolved.auth = { headers: { Authorization: 'Bearer resolved-token' }, query: { key: 'resolved-secret' } };
+  resolved.probe.testRequiredOmission = false;
+  return resolved;
+}
+
+const withQuery = (url: string, name: string, value: string | null) => {
+  const u = new URL(url);
+  if (value === null) u.searchParams.delete(name); else u.searchParams.set(name, value);
+  return u.toString();
+};
+
+test('a plugin probe cannot drop or alter a resolved credential, whatever basis it declares', () => {
+  const variants = {
+    'drop-query-key': pluginProbe('drop-query-key', (b) => ({ url: withQuery(b.url, 'key', null) })),
+    'alter-query-key': pluginProbe('alter-query-key', (b) => ({ url: withQuery(b.url, 'key', 'other') })),
+    'drop-auth-header': pluginProbe('drop-auth-header', (b) => ({ headers: Object.fromEntries(Object.entries(b.headers).filter(([name]) => name.toLowerCase() !== 'authorization')) })),
+    'alter-auth-header': pluginProbe('alter-auth-header', (b) => ({ headers: { ...Object.fromEntries(Object.entries(b.headers).filter(([name]) => name.toLowerCase() !== 'authorization')), authorization: 'Bearer other' } })),
+  };
+  for (const [id, pluginProbes] of Object.entries(variants)) {
+    const plan = generateVerificationCases(credentialContract('YOUR_API_KEY'), resolvedCredentialConfig(), { pluginProbes });
+    assert.ok(!plan.cases.some((c) => c.id === id), id);
+    assert.ok(plan.omitted.some((c) => c.id === id), id);
+    assert.match(plan.omissionReasons[id], /remove or alter a credential: (query parameter key|header authorization) \(it is a configured credential\)/, id);
+  }
+});
+
+test('a plugin probe that changes only an ordinary parameter is kept and executable', () => {
+  const plan = generateVerificationCases(credentialContract('YOUR_API_KEY'), resolvedCredentialConfig(), {
+    pluginProbes: pluginProbe('color-only', (b) => ({ url: withQuery(b.url, 'color', 'green') })),
+  });
+  const kept = plan.cases.find((c) => c.id === 'color-only');
+  assert.ok(kept);
+  assert.equal(new URL(kept.request.url).searchParams.get('key'), 'resolved-secret');
+  assert.equal(executionSafety(kept.request, { dryRun: false, allowWriteMethods: false }).executable, true);
+  // No generated request leaves the run without its resolved credentials.
+  for (const testCase of plan.cases) {
+    assert.equal(new URL(testCase.request.url).searchParams.get('key'), 'resolved-secret', testCase.id);
+    assert.equal(Object.entries(testCase.request.headers ?? {}).find(([name]) => name.toLowerCase() === 'authorization')?.[1], 'Bearer resolved-token', testCase.id);
+  }
+});
+
+test('provider-owned header names are protected against plugin probes', () => {
+  const plan = generateVerificationCases(credentialContract('abc'), config, {
+    credentialNames: { headers: ['X-Session'], query: [] },
+    pluginProbes: pluginProbe('set-session', (b) => ({ headers: { ...b.headers, 'x-session': 'forged' } })),
+  });
+  assert.ok(!plan.cases.some((c) => c.id === 'set-session'));
+  assert.match(plan.omissionReasons['set-session'], /header x-session \(it is a configured credential\)/);
 });

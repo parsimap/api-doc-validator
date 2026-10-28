@@ -136,7 +136,9 @@ export async function checkDocumentationAdapterConformance(adapter: Documentatio
       continue;
     }
     if (second && canonicalJson(first) !== canonicalJson(second)) checks.fail('deterministic', `${label}: two extractions of the same page differ`);
-    const issues = [...validateProviderResult(first, { provider: HTML_PROVIDER, adapter: adapter.name, kind: 'documentation/html' }).map((issue) => `${issue.path}: ${issue.message}`), ...strictSchemaIssues(first)];
+    // Schema checks read the result's evidence, so they run only once its boundary shape is valid.
+    const issues = validateProviderResult(first, { provider: HTML_PROVIDER, adapter: adapter.name, kind: 'documentation/html' }).map((issue) => `${issue.path}: ${issue.message}`);
+    if (!issues.length) issues.push(...strictSchemaIssues(first));
     for (const issue of issues) checks.fail('valid-output', `${label}: ${issue}`);
     if (issues.length) continue;
     for (const issue of contractIssues(first)) checks.fail('valid-contracts', `${label}: ${issue}`);
@@ -149,15 +151,15 @@ export async function checkDocumentationAdapterConformance(adapter: Documentatio
     }
     for (const issue of completenessIssues(first)) checks.fail('completeness', `${label}: ${issue}`);
     const configured = await attempt(checks, 'configured-source', label, () => adapter.extract(structuredClone(fixture.page), { ...structuredClone(context), configuredSource: { id: 'conformance-source' } }));
-    if (configured && !configured.source.lineage?.some((entry) => entry.relation === 'member-of' && entry.sourceId === 'conformance-source')) {
+    if (configured && !configured.source?.lineage?.some((entry) => entry.relation === 'member-of' && entry.sourceId === 'conformance-source')) {
       checks.fail('configured-source', `${label}: the source must keep member-of lineage to the configured source (use createSourceDescriptor)`);
     }
   }
   if (!fixtures.some((fixture) => (fixture.expectedOperations?.length ?? 0) > 1)) checks.skip('multiple-operations', 'no fixture documents more than one operation');
   else {
     for (const fixture of fixtures.filter((candidate) => (candidate.expectedOperations?.length ?? 0) > 1)) {
-      const result = await adapter.extract(structuredClone(fixture.page), { capturedAt: CONFORMANCE_CAPTURED_AT, provider: HTML_PROVIDER }).catch((): undefined => undefined);
-      if ((result?.operationCandidates.length ?? 0) < 2) checks.fail('multiple-operations', `${fixture.page.url}: a multi-operation page produced fewer than two candidates`);
+      const result = await Promise.resolve().then(() => adapter.extract(structuredClone(fixture.page), { capturedAt: CONFORMANCE_CAPTURED_AT, provider: HTML_PROVIDER })).catch((): undefined => undefined);
+      if ((result?.operationCandidates?.length ?? 0) < 2) checks.fail('multiple-operations', `${fixture.page.url}: a multi-operation page produced fewer than two candidates`);
     }
   }
   return checks.report(`documentation adapter ${adapter.name}`);

@@ -9,33 +9,16 @@ import type { ValidatorConfig } from '../types.js';
 import { writeJson } from '../util.js';
 import { endpointArtifactSlug } from './paths.js';
 import {
-  EVIDENCE_ITEM_SCHEMA_PATH,
   EVIDENCE_LEDGER_SCHEMA_PATH,
-  CLAIM_GROUP_SCHEMA_PATH,
   CLAIM_GROUPS_SCHEMA_PATH,
-  SOURCE_CONFLICT_SCHEMA_PATH,
   SOURCE_CONFLICTS_SCHEMA_PATH,
-  ENDPOINT_CONTRACT_SCHEMA_PATH,
   PLANNING_CONTRACT_SCHEMA_PATH,
   RESOLVED_CONTRACT_SCHEMA_PATH,
-  MANIFEST_SCHEMA_PATH,
-  INVENTORY_SCHEMA_PATH,
-  FINDINGS_CATALOG_SCHEMA_PATH,
-  DECISIONS_CATALOG_SCHEMA_PATH,
-  RELEASE_READINESS_SCHEMA_PATH,
-  EVIDENCE_INDEX_SCHEMA_PATH,
-  ENDPOINT_REPORT_SCHEMA_PATH,
-  EXECUTION_EVIDENCE_SCHEMA_PATH,
-  MANUAL_CONTRACT_SCHEMA_PATH,
-  PROBE_PLAN_SCHEMA_PATH,
-  EXTRACTION_COVERAGE_SCHEMA_PATH,
-  SOURCE_MAP_SCHEMA_PATH,
-  INSPECTION_REPORT_SCHEMA_PATH,
   CLAIM_GROUPS_ARTIFACT_VERSION,
   SOURCE_CONFLICTS_ARTIFACT_VERSION,
-  SOURCE_DESCRIPTOR_SCHEMA_PATH,
   SOURCE_REGISTRY_ARTIFACT_VERSION,
   SOURCE_REGISTRY_SCHEMA_PATH,
+  foundationalArtifactSchemas,
   writeFoundationalArtifactSchemas,
 } from './artifact-schemas.js';
 import { assertValidArtifact } from './artifact-validation.js';
@@ -49,32 +32,8 @@ export interface CoreArtifactReferences {
   evidenceLedger: 'evidence-ledger.json';
   claimGroups: 'claim-groups.json';
   sourceConflicts: 'source-conflicts.json';
-  schemas: {
-    sourceDescriptor: typeof SOURCE_DESCRIPTOR_SCHEMA_PATH;
-    evidenceItem: typeof EVIDENCE_ITEM_SCHEMA_PATH;
-    sourceRegistry: typeof SOURCE_REGISTRY_SCHEMA_PATH;
-    evidenceLedger: typeof EVIDENCE_LEDGER_SCHEMA_PATH;
-    claimGroup: typeof CLAIM_GROUP_SCHEMA_PATH;
-    claimGroups: typeof CLAIM_GROUPS_SCHEMA_PATH;
-    sourceConflict: typeof SOURCE_CONFLICT_SCHEMA_PATH;
-    sourceConflicts: typeof SOURCE_CONFLICTS_SCHEMA_PATH;
-    endpointContract: typeof ENDPOINT_CONTRACT_SCHEMA_PATH;
-    planningContract: typeof PLANNING_CONTRACT_SCHEMA_PATH;
-    resolvedContract: typeof RESOLVED_CONTRACT_SCHEMA_PATH;
-    manifest: typeof MANIFEST_SCHEMA_PATH;
-    inventory: typeof INVENTORY_SCHEMA_PATH;
-    findings: typeof FINDINGS_CATALOG_SCHEMA_PATH;
-    decisions: typeof DECISIONS_CATALOG_SCHEMA_PATH;
-    releaseReadiness: typeof RELEASE_READINESS_SCHEMA_PATH;
-    evidenceIndex: typeof EVIDENCE_INDEX_SCHEMA_PATH;
-    endpointReport: typeof ENDPOINT_REPORT_SCHEMA_PATH;
-    executionEvidence: typeof EXECUTION_EVIDENCE_SCHEMA_PATH;
-    manualContract: typeof MANUAL_CONTRACT_SCHEMA_PATH;
-    probePlan: typeof PROBE_PLAN_SCHEMA_PATH;
-    extractionCoverage: typeof EXTRACTION_COVERAGE_SCHEMA_PATH;
-    sourceMap: typeof SOURCE_MAP_SCHEMA_PATH;
-    inspectionReport: typeof INSPECTION_REPORT_SCHEMA_PATH;
-  };
+  /** Every published schema, from the same registry that writes them, so none can be missing. */
+  schemas: { [K in keyof typeof foundationalArtifactSchemas]: (typeof foundationalArtifactSchemas)[K]['path'] };
   planningContracts: Array<{
     operationId: string;
     artifact: string;
@@ -203,32 +162,7 @@ export async function writeCoreArtifacts(input: CoreArtifactInput): Promise<Core
     evidenceLedger: 'evidence-ledger.json',
     claimGroups: 'claim-groups.json',
     sourceConflicts: 'source-conflicts.json',
-    schemas: {
-      sourceDescriptor: SOURCE_DESCRIPTOR_SCHEMA_PATH,
-      evidenceItem: EVIDENCE_ITEM_SCHEMA_PATH,
-      sourceRegistry: SOURCE_REGISTRY_SCHEMA_PATH,
-      evidenceLedger: EVIDENCE_LEDGER_SCHEMA_PATH,
-      claimGroup: CLAIM_GROUP_SCHEMA_PATH,
-      claimGroups: CLAIM_GROUPS_SCHEMA_PATH,
-      sourceConflict: SOURCE_CONFLICT_SCHEMA_PATH,
-      sourceConflicts: SOURCE_CONFLICTS_SCHEMA_PATH,
-      endpointContract: ENDPOINT_CONTRACT_SCHEMA_PATH,
-      planningContract: PLANNING_CONTRACT_SCHEMA_PATH,
-      resolvedContract: RESOLVED_CONTRACT_SCHEMA_PATH,
-      manifest: MANIFEST_SCHEMA_PATH,
-      inventory: INVENTORY_SCHEMA_PATH,
-      findings: FINDINGS_CATALOG_SCHEMA_PATH,
-      decisions: DECISIONS_CATALOG_SCHEMA_PATH,
-      releaseReadiness: RELEASE_READINESS_SCHEMA_PATH,
-      evidenceIndex: EVIDENCE_INDEX_SCHEMA_PATH,
-      endpointReport: ENDPOINT_REPORT_SCHEMA_PATH,
-      executionEvidence: EXECUTION_EVIDENCE_SCHEMA_PATH,
-      manualContract: MANUAL_CONTRACT_SCHEMA_PATH,
-      probePlan: PROBE_PLAN_SCHEMA_PATH,
-      extractionCoverage: EXTRACTION_COVERAGE_SCHEMA_PATH,
-      sourceMap: SOURCE_MAP_SCHEMA_PATH,
-      inspectionReport: INSPECTION_REPORT_SCHEMA_PATH,
-    },
+    schemas: Object.fromEntries(Object.entries(foundationalArtifactSchemas).map(([name, entry]) => [name, entry.path])) as CoreArtifactReferences['schemas'],
     planningContracts: planningArtifactReferences(input.planningContracts),
     resolvedContracts: resolvedArtifactReferences(input.resolvedContracts ?? []),
   };

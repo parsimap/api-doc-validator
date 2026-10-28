@@ -154,3 +154,45 @@ test('subjects that differ only by an undefined optional field form one claim gr
   assert.equal(groups.length, 1);
   assert.equal(groups[0].status, 'agreement');
 });
+
+function parameterEvidence(id: string, sourceId: string, name: string, property: string, value: EvidenceItem['value']): EvidenceItem {
+  return {
+    ...evidence(id, sourceId, ''),
+    subject: { id: `operation:get:/items#parameter:query:${name}:${property}`, kind: 'operation-parameter', operationId: 'operation:get:/items', property, path: ['query', name] },
+    value,
+  };
+}
+
+function exampleGroup(items: EvidenceItem[], name: string) {
+  return buildClaimGroups(items).find((group) => group.subject.id === `operation:get:/items#parameter:query:${name}:example`);
+}
+
+test('compares text examples as the declared scalar type, keeping original evidence values', () => {
+  const items = [
+    parameterEvidence('evidence:docs-type', 'source:docs', 'limit', 'type', 'integer'),
+    parameterEvidence('evidence:docs-example', 'source:docs', 'limit', 'example', 2),
+    parameterEvidence('evidence:postman-example', 'source:postman', 'limit', 'example', '2'),
+    parameterEvidence('evidence:docs-flag-type', 'source:docs', 'flag', 'type', 'boolean'),
+    parameterEvidence('evidence:docs-flag', 'source:docs', 'flag', 'example', true),
+    parameterEvidence('evidence:postman-flag', 'source:postman', 'flag', 'example', 'true'),
+  ];
+  for (const name of ['limit', 'flag']) {
+    const group = exampleGroup(items, name);
+    assert.equal(group?.status, 'agreement', name);
+    assert.equal(group?.values.length, 1);
+    assert.equal(typeof group?.values[0].value, name === 'limit' ? 'number' : 'boolean');
+    assert.equal(group?.evidenceIds.length, 2);
+  }
+  assert.equal(items.find((item) => item.id === 'evidence:postman-example')?.value, '2');
+});
+
+test('genuine differences, non-canonical text and conflicting type declarations stay conflicts', () => {
+  const base = [parameterEvidence('evidence:type', 'source:docs', 'limit', 'type', 'integer'), parameterEvidence('evidence:docs', 'source:docs', 'limit', 'example', 2)];
+  assert.equal(exampleGroup([...base, parameterEvidence('evidence:pm', 'source:postman', 'limit', 'example', '3')], 'limit')?.status, 'conflict');
+  assert.equal(exampleGroup([...base, parameterEvidence('evidence:pm', 'source:postman', 'limit', 'example', '02')], 'limit')?.status, 'conflict');
+  assert.equal(exampleGroup([...base, parameterEvidence('evidence:pm', 'source:postman', 'limit', 'example', 'two')], 'limit')?.status, 'conflict');
+  const conflictingTypes = [...base, parameterEvidence('evidence:other-type', 'source:openapi', 'limit', 'type', 'string'), parameterEvidence('evidence:pm', 'source:postman', 'limit', 'example', '2')];
+  assert.equal(exampleGroup(conflictingTypes, 'limit')?.status, 'conflict');
+  // Without any declared type, text and numbers are not coerced.
+  assert.equal(exampleGroup([parameterEvidence('evidence:docs', 'source:docs', 'limit', 'example', 2), parameterEvidence('evidence:pm', 'source:postman', 'limit', 'example', '2')], 'limit')?.status, 'conflict');
+});

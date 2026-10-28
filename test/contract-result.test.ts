@@ -113,3 +113,30 @@ test('projects missing and network-failed responses as execution errors', () => 
   assert.equal(networkFailure.result, 'execution-error');
   assert.equal(networkFailure.reason, 'connection refused');
 });
+
+test('a 5xx never confirms an expected rejection, even with an application failure body', () => {
+  for (const status of [500, 503]) {
+    const result = evaluateExecution(contract, {
+      expectedAcceptance: 'rejected',
+      response: { status, json: { status: 'UNAUTHORIZED' } },
+    });
+    assert.equal(result.acceptance.result, 'rejected');
+    assert.equal(result.expectation.result, 'not-tested');
+    assert.match(String(result.expectation.reason), new RegExp(`HTTP ${status} is a server failure`));
+    assert.equal(result.result, 'indeterminate');
+  }
+  // A positive probe on a 5xx is still a failure.
+  const positive = evaluateExecution(contract, { expectedAcceptance: 'accepted', response: { status: 500, json: { status: 'ERROR' } } });
+  assert.equal(positive.expectation.result, 'contradicted');
+  assert.equal(positive.result, 'fail');
+});
+
+test('client errors and documented application failures still confirm expected rejections', () => {
+  for (const response of [{ status: 400, json: { message: 'bad' } }, { status: 200, json: { status: 'INVALID_PARAMETERS' } }]) {
+    const result = evaluateExecution(contract, { expectedAcceptance: 'rejected', response });
+    assert.equal(result.expectation.result, 'confirmed', JSON.stringify(response));
+    assert.equal(result.result, 'pass');
+  }
+  const accepted = evaluateExecution(contract, { expectedAcceptance: 'accepted', response: { status: 200, json: { status: 'OK' } } });
+  assert.equal(accepted.expectation.result, 'confirmed');
+});

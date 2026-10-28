@@ -143,3 +143,40 @@ test('endpoint block attributes outrank identities inferred from block examples'
   assert.equal(deleteRoute.endpoint?.evidence?.source, 'attribute:data-method+data-path');
   assert.equal(deleteRoute.parameters.find((parameter) => parameter.name === 'route_id')?.location, 'path');
 });
+
+test('a selected response example is not reported as an unparsed request example', async () => {
+  const html = `<main><section data-method="GET" data-path="/widgets">
+    <h1>GET /widgets</h1><h2>Request</h2>
+    <pre class="request"><code>curl 'http://127.0.0.1:43182/widgets'</code></pre>
+    <h2>Response schema</h2><table><tr><th>Path</th><th>Type</th></tr><tr><td>ok</td><td>boolean</td></tr></table>
+    <h2>Response example</h2><pre class="response"><code>{"ok":true}</code></pre>
+    <h2>Other example</h2><pre><code>GET http://127.0.0.1:43182/excluded-by-selector</code></pre>
+    </section></main>`;
+  const page = { url: 'http://127.0.0.1:43181/docs/page', html };
+  for (const settings of [
+    { endpointSelector: 'section', requestExampleSelector: 'pre.request', responseExampleSelector: 'pre.response' },
+    { endpointSelector: 'section', requestExampleSelector: 'pre.request' },
+  ]) {
+    const result = await semanticHtmlAdapter.extract(page, context(settings));
+    const codes = result.diagnostics.map((diagnostic) => diagnostic.code);
+    assert.ok(!codes.includes('REQUEST_EXAMPLE_UNPARSED'), `no unparsed-request warning for ${JSON.stringify(settings)}: ${codes.join(', ')}`);
+    assert.equal(result.operationCandidates.length, 1);
+  }
+  const withoutSelectors = await semanticHtmlAdapter.extract({ url: page.url, html: html.replace(/<h2>Other example[\s\S]*?<\/pre>/, '') }, context());
+  assert.ok(!withoutSelectors.diagnostics.some((diagnostic) => diagnostic.code === 'REQUEST_EXAMPLE_UNPARSED'), 'a parsed JSON response under an "example" heading is not a request');
+});
+
+test('example selectors that match the <code> inside a <pre> keep the example', () => {
+  const html = `<main><section data-method="GET" data-path="/widgets">
+    <h1>GET /widgets</h1><h2>Request</h2>
+    <pre><code class="request">curl 'http://127.0.0.1:43182/widgets?selector=proof'</code></pre>
+    <pre><code>GET http://127.0.0.1:43182/not-a-request</code></pre>
+    <h2>Response example</h2><pre><code class="response">{"ok":true}</code></pre>
+    <pre><code>{"unrelated":true}</code></pre></section></main>`;
+  const contract = extractDocumentationPage({ url: 'http://127.0.0.1:43181/docs/page', html }, {
+    requestExampleSelector: '.request',
+    responseExampleSelector: '.response',
+  });
+  assert.deepEqual(contract.sampleRequests.map((request) => request.url), ['http://127.0.0.1:43182/widgets?selector=proof']);
+  assert.deepEqual(contract.sampleResponses.map((response) => response.value), [{ ok: true }]);
+});

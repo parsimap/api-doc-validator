@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
+import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
+import type { ResolvedValidatorConfig } from '../src/types.js';
 
 test('normalizes table and request-example values to declared JSON types', () => {
   const contract = extractDocumentationPage({
@@ -102,4 +104,53 @@ test('decodes path templates discovered from request examples', () => {
   });
   assert.equal(contract.endpoint.path, '/invoices/{invoice_id}');
   assert.equal(contract.parameters.find((parameter) => parameter.name === 'invoice_id').location, 'path');
+});
+
+test('reads Minimum/Maximum table columns as typed bounds and plans boundary probes for them', async () => {
+  const { generateVerificationCases } = await import('../src/probes.js');
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/widgets',
+    html: `
+      <main>
+        <h1>Widgets</h1>
+        <pre>GET https://api.example.test/api/widgets?color=red&amp;limit=2</pre>
+        <table>
+          <tr><th>Parameter</th><th>Type</th><th>Required</th><th>Default</th><th>Allowed values</th><th>Minimum</th><th>Maximum</th></tr>
+          <tr><td>color</td><td>string</td><td>yes</td><td></td><td></td><td>-</td><td>n/a</td></tr>
+          <tr><td>limit</td><td>integer</td><td>no</td><td>2</td><td></td><td>1</td><td>5</td></tr>
+          <tr><td>ratio</td><td>number</td><td>no</td><td></td><td></td><td>0.5</td><td></td></tr>
+          <tr><td>size</td><td>integer</td><td>no</td><td></td><td></td><td>about ten</td><td></td></tr>
+        </table>
+      </main>`,
+  });
+  const parameter = (name: string) => contract.parameters.find((p) => p.name === name);
+  assert.equal(parameter('limit').min, 1);
+  assert.equal(parameter('limit').max, 5);
+  assert.equal(parameter('ratio').min, 0.5);
+  assert.equal(parameter('ratio').max, undefined);
+  // "No bound" cells are absent; ambiguous text is kept verbatim rather than invented as a number.
+  assert.equal(parameter('color').min, undefined);
+  assert.equal(parameter('color').max, undefined);
+  assert.equal(parameter('size').min, 'about ten');
+
+  const plan = generateVerificationCases(contract, {
+    docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth: { headers: {}, query: {} }, request: { userAgent: 'test' },
+    probe: { maxGeneratedPerEndpoint: 20, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
+  });
+  const boundaries = plan.cases.filter((c) => c.rule === 'documented-boundary' && c.parameter === 'limit');
+  assert.deepEqual(boundaries.map((c) => new URL(c.request.url).searchParams.get('limit')).sort(), ['1', '5']);
+  assert.ok(plan.cases.some((c) => c.id === 'min-ratio-0-5'));
+
+  // An ambiguous bound is never sent: it is listed in the reviewable plan as an omission instead.
+  assert.ok(!plan.cases.some((c) => c.parameter === 'size' && c.rule === 'documented-boundary'));
+  assert.ok(plan.cases.every((c) => !new URL(c.request.url).searchParams.get('size')?.includes('about')));
+  assert.match(plan.omissionReasons['min-size-about-ten'], /documented min for size \("about ten"\) is not a finite number/);
+  const artifact = buildProbePlanArtifact('operation:get:/api/widgets', plan, {
+    dryRun: false, allowWriteMethods: false, auth: { headers: {}, query: {} }, probe: { maxGeneratedPerEndpoint: 20 },
+  } as unknown as ResolvedValidatorConfig);
+  assert.ok(!artifact.cases.some((c) => c.id === 'min-size-about-ten'));
+  assert.deepEqual(artifact.omitted.find((c) => c.id === 'min-size-about-ten'), {
+    id: 'min-size-about-ten', rule: 'documented-boundary', parameter: 'size', reason: plan.omissionReasons['min-size-about-ten'],
+  });
+  assert.ok(artifact.cases.filter((c) => c.rule === 'documented-boundary').every((c) => c.safety.classification === 'executable'));
 });

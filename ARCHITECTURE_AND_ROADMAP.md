@@ -418,20 +418,37 @@ This direct orchestration is understandable for the current project size, but th
 
 ## Current public-use limitations
 
-- The HTML extractor is one built-in heuristic implementation rather than a formal adapter.
-- One HTML page produces at most one endpoint contract.
-- Client-rendered documentation is not supported.
-- Table parsing can confuse request-parameter and response-field tables on unfamiliar sites.
-- Response-table extraction is less general than parameter-table extraction.
-- Documentation structure is only minimally configurable.
-- Manual overrides cannot rescue pages rejected before the override stage.
-- The normalized contract does not yet have a published versioned schema.
-- There is no supported third-party plugin API or conformance suite.
-- Request generation does not yet cover many body-oriented, stateful, or signed APIs.
-- There is no diagnostic command explaining why a page was or was not recognized.
-- Output artifacts do not yet have a complete public catalog, schema set, consumer matrix, or compatibility policy.
-- `index.json` currently combines run-manifest and endpoint-inventory responsibilities.
-- Stable provenance for individual normalized facts is not separated clearly from unstable parser-debug output.
+These are the limits of the current release (Phases 1–4 delivered). Each phase guide's **Known limitations** section
+is the detailed, authoritative list; this summary should change whenever one of those does.
+
+- Client-rendered documentation is not supported. Static HTML that looks client-rendered is reported as
+  `STATIC_HTML_LIKELY_INCOMPLETE`; browser-backed rendering is a Phase 5 item.
+- HTML extraction is heuristic. On unfamiliar sites, parameter and response tables may need `html.tableColumns`,
+  `html.responseTableColumns`, or `html.headings` aliases, and built-in profiles are structural only
+  ([Phase 2 limitations](docs/phase-2-migration.md#known-limitations-carried-into-phase-3)).
+- Request generation does not yet cover body-oriented or stateful APIs: HTML body parameters are not projected into
+  request bodies, and request-body serialization strategies and stateful authentication beyond token acquisition remain
+  Phase 5 items ([Phase 3](docs/phase-3-migration.md#known-limitations-carried-into-phase-4),
+  [Phase 4](docs/phase-4-migration.md#known-limitations-carried-into-phase-5) limitations).
+- OpenAPI import omits `oauth2`/`openIdConnect` flows and parameter-level `minLength`, `maxLength`, and `pattern`.
+- Plugins run in the validator's process and are referenced by file path. Request builders are synchronous and stay on
+  the `apiBaseUrl` origin, and one acceptance classifier applies per run.
+- `index.json` is still written as a compatibility index during the migration period; new consumers should start from
+  `manifest.json` and `inventory.json`.
+
+Earlier versions of this list also named limitations that have since been delivered:
+
+- Documentation adapters are formal: built-in HTML extraction is the `builtin/html-semantic` adapter, and
+  `html.endpointSelector` with method/path attributes yields several operations from one page.
+- Documentation structure is configurable through site profiles and `html` settings, including example selectors.
+- `manual/contract` sources rescue a page named by `documentationUrl` that no adapter recognized.
+- Normalized contracts and every core artifact have published versioned schemas, written to each run's `schemas/`
+  directory, with a catalog and stability guidance in the README **Output** section.
+- A supported extension API with reusable conformance helpers is documented in
+  [docs/extension-api.md](docs/extension-api.md).
+- The read-only `inspect` command explains why a page was or was not recognized.
+- `manifest.json` and `inventory.json` separate run and inventory responsibilities, and `source-map.json` carries
+  stable fact-level provenance apart from the unstable `debug/source.json`.
 
 ---
 
@@ -1475,6 +1492,8 @@ At the end of Phase 3:
 ---
 
 ## Phase 4: stable public extension API
+
+> **Status:** implemented. See [docs/phase-4-migration.md](docs/phase-4-migration.md) for the gap analysis, delivery order, exit-criteria evidence, and known limitations, and [docs/extension-api.md](docs/extension-api.md) for the extension reference.
 
 ### Objective
 

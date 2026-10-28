@@ -69,10 +69,11 @@ function canonicalHeader(text: string, configured?: HtmlExtractionSettings['tabl
   const normalized = normalizedLabel(text);
   const explicit = exactAlias<ParameterColumnRole>(normalized, configured);
   if (explicit) return explicit;
-  for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
-    if (aliases.some((alias) => normalized === alias || normalized.includes(alias))) return key;
-  }
-  return normalized;
+  // Exact labels win before substrings, so "Minimum" is min rather than location (via "in").
+  const roles = Object.entries(HEADER_ALIASES);
+  return roles.find(([, aliases]) => aliases.includes(normalized))?.[0]
+    ?? roles.find(([, aliases]) => aliases.some((alias) => normalized.includes(alias)))?.[0]
+    ?? normalized;
 }
 
 function canonicalResponseHeader(text: string, configured?: HtmlExtractionSettings['responseTableColumns']): string {
@@ -191,6 +192,15 @@ function parseTables($: CheerioAPI, settings: HtmlExtractionSettings): ParsedTab
   return tables;
 }
 
+/**
+ * A documented bound cell, kept verbatim for declared-type normalization. Cells that say there is
+ * no bound (empty, a dash, "n/a", "none") are absent rather than invented.
+ */
+function tableBound(cell: Cell | undefined): string | undefined {
+  const text = normalizeWhitespace(cell?.text);
+  return !text || /^(?:[-–—]|n\/?a|none|no limit|unbounded)$/i.test(text) ? undefined : text;
+}
+
 function tableParameters(tables: ParsedTable[]): ParameterContract[] {
   const params: ParameterContract[] = [];
   for (const table of tables) {
@@ -217,6 +227,8 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         example: get('example')?.text || undefined,
         default: get('default')?.text || extractDefault(description),
         allowedValues: allowed.length ? allowed : undefined,
+        min: tableBound(get('min')),
+        max: tableBound(get('max')),
         location: get('location')?.text || undefined,
         evidence: { class: 'documented', source: `table:${table.index}`, heading: table.heading },
       });
@@ -238,7 +250,8 @@ function getCodeBlocks($: CheerioAPI, settings: HtmlExtractionSettings): CodeTex
   const matched = $(selector).toArray();
   // A configured container and the <pre> inside it describe the same example; keep the outermost.
   const outermost = matched.filter((element) => !matched.some((other) => other !== element && $.contains(other, element)));
-  const within = (element: AnyNode, target?: string): boolean => Boolean(target) && ($(element).is(target) || $(element).closest(target).length > 0);
+  // The kept outermost node is classified by the selector whether it matches the node, a container around it, or a <code> inside it.
+  const within = (element: AnyNode, target?: string): boolean => Boolean(target) && ($(element).is(target) || $(element).closest(target).length > 0 || $(element).find(target).length > 0);
   return outermost.map((element, index): CodeText | null => {
     const node = $(element);
     const codeText = node.is('pre') && node.find('code').length ? node.find('code').text() : node.find('pre').length ? node.find('pre').text() : node.text();
@@ -629,6 +642,8 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
   for (const parameter of parameters) {
     parameter.example = normalizeDocumentedValue(parameter.example, parameter.type);
     parameter.default = normalizeDocumentedValue(parameter.default, parameter.type);
+    parameter.min = normalizeDocumentedValue(parameter.min, parameter.type);
+    parameter.max = normalizeDocumentedValue(parameter.max, parameter.type);
     if (parameter.allowedValues) {
       parameter.allowedValues = unique(parameter.allowedValues.map((value) => normalizeDocumentedValue(value, parameter.type)));
     }
@@ -697,7 +712,7 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
         responseTables: responseTables.length,
       },
       tables: tables.map((t) => ({ heading: t.heading, role: t.role, headers: t.rawHeaders, normalizedHeaders: t.headers, rowCount: t.rows.length })),
-      codeBlocks: codeBlocks.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 8000) })),
+      codeBlocks: codeBlocks.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 8000), requestCandidate: b.requestCandidate })),
       inlineCode: inlineCode.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 1000) })),
     },
   };

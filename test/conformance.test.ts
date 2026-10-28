@@ -227,3 +227,19 @@ test('conformance reports name the checks a non-conforming extension fails', asy
   const probeReport = await checkProbeProviderConformance(unstableProbes, [{ contract: ordersContract }]);
   assert.deepEqual(probeReport.checks.filter((check) => !check.passed).map((check) => check.name), ['stable-identifiers']);
 });
+
+test('the adapter helper reports malformed extraction output as failed checks instead of throwing', async () => {
+  const incomplete = {
+    name: 'incomplete-adapter',
+    version: '1.0.0',
+    canHandle: () => true,
+    extract: async () => ({ bad: true }),
+  } as unknown as DocumentationAdapterDefinition;
+  const page = { url: 'http://127.0.0.1/docs', html: '<main>Static fixture</main>', contentType: 'text/html' };
+  const report = await checkDocumentationAdapterConformance(incomplete, [{ page }, { page, expectedOperations: ['operation:get:/a', 'operation:get:/b'] }]);
+  assert.equal(report.passed, false);
+  const failed = new Map(report.checks.filter((check) => !check.passed).map((check) => [check.name, check.issues]));
+  assert.ok(failed.get('valid-output')?.length, 'the boundary violation is reported under valid-output');
+  assert.ok(failed.has('multiple-operations'), 'later checks still run against the malformed result');
+  await assert.rejects(async () => assertConformance(report), /incomplete-adapter failed conformance/);
+});

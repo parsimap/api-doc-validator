@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
 import type { ContractParameter, ContractResponseField, EndpointContractProjection, EvidenceBacked } from '../contracts/model.js';
+import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import { encodePointer } from '../openapi/references.js';
@@ -70,6 +71,8 @@ export interface OpenApiCandidatePackage {
 export interface CandidateInput {
   contracts: readonly ResolvedContractProjection[];
   catalogs: ReadonlyMap<string, ResponseCatalogArtifact>;
+  /** Claim groups the contracts cite, so unresolved entries can name the subjects they concern. */
+  claimGroups?: readonly ClaimGroup[];
   title?: string;
   version?: string;
   runId: string;
@@ -202,6 +205,7 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
     });
   };
 
+  const subjectByClaimGroup = new Map((input.claimGroups ?? []).map((group) => [group.id, group.subject.id]));
   for (const projection of input.contracts) {
     const contract = projection.contract;
     const method = contract.operation.method.toLowerCase();
@@ -213,7 +217,9 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
     for (const claimGroupId of projection.unresolvedClaimGroupIds) {
       const resolution: ReconciliationResolution | undefined = unresolvedById.get(claimGroupId);
       const inexpressible = /no place in this contract projection/.test(resolution?.reason ?? '');
+      const subjectId = subjectByClaimGroup.get(claimGroupId);
       flag(contract, inexpressible ? 'inexpressible-fact' : 'conflicting-evidence', resolution?.reason ?? 'The claim group was not resolved.', {
+        subjectIds: subjectId ? [subjectId] : [],
         claimGroupIds: [claimGroupId],
         evidenceIds: [...(resolution?.evidenceIds ?? [])],
       });

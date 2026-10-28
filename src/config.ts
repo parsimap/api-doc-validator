@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from './util.js';
 import { ConfigurationError, type ConfigurationIssue } from './configuration/model.js';
-import { validateConfigurationShape } from './configuration/schema.js';
+import { closestName, validateConfigurationShape } from './configuration/schema.js';
 import { createProfileRegistry, validateProfiles } from './configuration/profiles.js';
 import { isHtmlSource, legacySources, resolveSources } from './configuration/sources.js';
 import { validateReconciliationConfiguration } from './reconciliation/configured.js';
@@ -69,13 +69,21 @@ function merge(a: ConfigValue, b: ConfigValue): ConfigValue {
   return out as ConfigValue;
 }
 
-function interpolate(value: ConfigValue, env = process.env): ConfigValue {
+/**
+ * Replaces `${NAME}` references with environment values. A reference to an unset variable becomes
+ * empty and is reported to `missing` with its configuration path, so a credential that was never
+ * supplied can be told apart from one deliberately configured as empty.
+ */
+function interpolate(value: ConfigValue, env = process.env, missing?: (path: string, name: string) => void, at = ''): ConfigValue {
   if (typeof value === 'string') {
-    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => env[name] ?? '');
+    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => {
+      if (env[name] === undefined) missing?.(at, name);
+      return env[name] ?? '';
+    });
   }
-  if (Array.isArray(value)) return value.map((v) => interpolate(v, env));
+  if (Array.isArray(value)) return value.map((v, i) => interpolate(v, env, missing, `${at}[${i}]`));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, env)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, env, missing, at ? `${at}.${k}` : k)]));
   }
   return value;
 }
@@ -139,7 +147,10 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
     openapiOutput: cli.openapiOutput ? { enabled: true } : undefined,
   };
   config = merge(config as ConfigValue, Object.fromEntries(Object.entries(direct).filter(([, v]) => v !== undefined)) as ConfigValue) as ValidatorConfig;
-  config = pruneEmptyAuth(interpolate(config as ConfigValue) as ValidatorConfig);
+  const unresolvedCredentials: string[] = [];
+  config = pruneEmptyAuth(interpolate(config as ConfigValue, process.env, (at, name) => {
+    if (at === 'auth' || at.startsWith('auth.')) unresolvedCredentials.push(`${at} references unset environment variable ${name}`);
+  }) as ValidatorConfig);
 
   // Precedence: built-in defaults < selected profiles < configuration file < command line.
   // Source order never implies evidence authority; that belongs to reconciliation policies.
@@ -178,6 +189,8 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   config.referencedSources = resolution.referencedSources;
   config.extensions = extensions.registry;
   config.auth = resolveAuthentication(config.auth);
+  // An unset variable is an unresolved credential, not a deliberately empty one, so execution is blocked.
+  if (unresolvedCredentials.length) config.unresolvedCredentials = [...new Set(unresolvedCredentials)];
   return config as ResolvedValidatorConfig;
 }
 
@@ -197,10 +210,17 @@ function validateCliArgs(cli: CliArgs): ConfigurationIssue[] {
   return issues;
 }
 
+const CLI_FLAGS = ['--config', '--docs', '--api', '--out', '--postman', '--env-file', '--max-pages', '--page', '--all', '--source', '--report', '--save-fixtures', '--dry-run', '--openapi-output', '--help'];
+
+/** A user mistake on the command line, reported like a configuration error rather than as a crash. */
+function argumentError(path: string, message: string, suggestion = 'Run with --help to list every option'): ConfigurationError {
+  return new ConfigurationError([{ path, message, suggestion }], 'command-line arguments');
+}
+
 export function parseArgs(argv: string[]): CliArgs {
   const out: CliArgs = {};
   const take = (i: number): string => {
-    if (i + 1 >= argv.length) throw new Error(`Missing value for ${argv[i]}`);
+    if (i + 1 >= argv.length) throw argumentError(argv[i], 'requires a value');
     return argv[i + 1];
   };
 
@@ -227,10 +247,13 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--dry-run': out.dryRun = true; break;
       case '--openapi-output': out.openapiOutput = true; break;
       case '--help': out.help = true; break;
-      default: throw new Error(`Unknown argument: ${arg}`);
+      default: {
+        const closest = arg.startsWith('-') ? closestName(`--${arg.replace(/^-+/, '')}`, CLI_FLAGS) : undefined;
+        throw argumentError(arg, 'unknown argument', closest ? `Did you mean "${closest}"? Run with --help to list every option` : undefined);
+      }
     }
   }
-  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw new Error('--report and --save-fixtures are only available with the inspect command');
+  if ((out.reportPath || out.fixturesDir) && out.command !== 'inspect') throw argumentError(out.reportPath ? '--report' : '--save-fixtures', 'is only available with the inspect command', 'Use: inspect --config <file> --report <file>');
   return out;
 }
 

@@ -28,7 +28,9 @@ evidence report for human review / OpenAPI generation
 
 Nothing below the normalized contract layer needs to know whether an endpoint belongs to catalog, billing, search, notifications, or another service.
 
-Declared JSON scalar types are applied to documented examples, defaults, bounds, and enum values before the normalized contract is used. For example, a documented boolean `false` and integer enum `0 | 1` are stored as `false` and `[0, 1]`, not as strings. The same normalization applies to documented response-field examples and manual overrides.
+Declared JSON scalar types are applied to documented examples, defaults, bounds, and enum values before the normalized contract is used. For example, a documented boolean `false` and integer enum `0 | 1` are stored as `false` and `[0, 1]`, not as strings. The same normalization applies to documented response-field examples and manual overrides. Parameter-table `Minimum` / `Maximum` columns become the parameter's bounds and drive `documented-boundary` probes; a cell that says there is no bound (`-`, `n/a`, `none`, or empty) is left out, and text that is not a number of the declared type is kept as written. Only a finite numeric bound becomes a boundary probe; any other bound is listed under `omitted` in `probe-plan.json` for review and is never sent.
+
+Sources such as Postman carry every query value as text. When every source that declares a parameter's type agrees on `integer`, `number` or `boolean`, reconciliation compares a value in its exact canonical text form (`"2"`, `"true"`) as the typed value, so it agrees with a documented `2` or `true`. Other text (`"02"`), genuinely different values, and conflicting type declarations remain source conflicts, and every evidence item keeps its original value.
 
 ### Conservative hierarchy resolution
 
@@ -155,6 +157,8 @@ The baseline is the documented example. Additional bounded probes are generated 
 
 Probe selection is fair across probe families before applying the configured per-endpoint cap, so one large enum or optional-parameter set cannot starve boundary/negative probes.
 
+Probes never remove or alter a credential. A parameter carries a credential when its name is a configured `auth.query` / `auth.headers` name (or one an authentication provider owns), or when its documented value is a placeholder such as `YOUR_API_KEY` or `{{apiKey}}`. Every built-in and plugin probe's actual request is compared with the baseline: a probe that removes, adds or changes a credential query parameter or header (for example a required-omission probe for `key`, or a plugin probe that drops `Authorization` while naming another parameter as its basis) is listed under `omitted` in `probe-plan.json` with the reason, and is never sent. Configured schemes count by the header or query parameter they resolve to. When the baseline still carries an unresolved placeholder, no probe that would drop it is planned either.
+
 ### Rich execution state
 
 Reports no longer rely on a single `pass` value. Each execution records independent states such as:
@@ -221,6 +225,8 @@ The extracted contract contains:
 
 If response-path extraction is incomplete, `undocumented-output` findings are suppressed rather than inferred from incomplete documentation.
 
+Explicit response-field definitions outrank JSON examples. When the field definitions are complete, adding a response example never weakens comparison: the fields remain the basis for type checks and `undocumented-output` detection. If the example has paths the fields lack, or types they contradict, a `resolve-response-example-disagreement` decision lists them, and the schema is not changed. A container is documented when its contents are: `items[].id` documents `items[]`, and any documented field documents the response root `$`.
+
 This is especially important for older/non-migrated pages.
 
 ### Postman matching
@@ -244,7 +250,15 @@ Unresolved Postman path variables are treated as one-segment wildcards during ma
 
 Postman query evidence is collected from both structured Postman URL data and raw URLs. Explicit literal lists in Postman parameter descriptions such as `Values: json, csv, xml` are also retained as supporting evidence. Parameter-set differences and Postman values outside documented enums are reported as source conflicts, not automatically treated as contract truth.
 
-Reports distinguish `postmanSource.status = unavailable`, `supplied-unmatched`, and `matched`.
+Each endpoint report's `postman` object tells the three cases apart:
+
+| Case | `postman` |
+|---|---|
+| No collection supplied | `{ "available": false, "matched": false, "matchCount": 0 }` |
+| Collection supplied, no request matched | `{ "available": true, "matched": false, "matchCount": 0 }` |
+| Collection supplied and matched | `{ "available": true, "matched": true, "matchCount": 1, "matchedOperation": "GET /api/widgets", ... }` |
+
+A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDifferences`.
 
 ## Requirements
 
@@ -267,7 +281,7 @@ API_KEY=...
 API_REFERER=...
 ```
 
-Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence.
+Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence.
 
 ## Analyze selected pages
 
@@ -405,7 +419,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `headings.request`, `.requiredParameters`, `.optionalParameters`, `.responseSchema` | Extra heading names for these sections |
 | `tableColumns.<role>` | Extra parameter-table header names (`name`, `type`, `required`, `description`, `example`, `default`, `allowed`, `location`, `min`, `max`) |
 | `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
-| `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples |
+| `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
 Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
@@ -491,7 +505,7 @@ Policies resolve claim groups for matching subjects without writing code:
 
 A policy selects a value only when all of its preferred evidence agrees, and records itself as `config:<id>` in the projection's `reconciliationBasis`. Every contributing claim stays referenced and the conflict stays in `source-conflicts.json`. If preferred evidence is absent, the core rules apply; if preferred evidence disagrees, or two policies match one subject, the subject stays unresolved. Precedence is human decision, configured override, configured policy, then exact agreement. No rule falls back to source order.
 
-Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`.
+Projections only claim what they contain: a selection whose subject has no place in the contract (for example an operation-level flag the contract does not model) is recorded as unresolved with an explanation, which keeps the operation out of `candidate-ready`. A container type implied by documented fields (the root `$` as `object` above `ok`, or `items[]` as `object` above `items[].id`) has a place, so an agreeing runtime observation of it is applied. An observed container with no documented contents stays unresolved.
 
 The planning contract drives execution. Candidates for the same operation from several snapshots are merged into one operation, later snapshots only fill gaps, and probes and comparisons use the reconciled planning values. A fact the planning contract leaves unresolved is withheld from probe generation rather than taken from whichever source arrived first.
 
@@ -540,7 +554,7 @@ An excepted gate is reported as `excepted` with the exception and the outcome it
 | `cookie` | `name`, `value` | `Cookie: <name>=<value>` |
 | `plugin` | `provider` | A credential from a [plugin](#plugins) authentication provider, such as an OAuth token that expires |
 
-A scheme whose credential is empty after interpolation sends nothing, like an empty static header.
+A scheme whose credential is empty after interpolation sends nothing, like an empty static header. That applies to a variable that is set to an empty value. A `${VAR}` in `auth` that names an **unset** variable is an unresolved credential instead: the run warns on stderr, adds an `UNRESOLVED_CREDENTIALS` warning to `manifest.json`, and blocks every request as `unresolved-placeholder`, so nothing is sent unauthenticated by accident.
 
 ## Acceptance classifiers
 
@@ -552,6 +566,8 @@ A scheme whose credential is empty after interpolation sends nothing, like an em
 | `http-status` | HTTP 2xx accepts, anything else rejects; application fields are ignored |
 | `boolean-field` | `acceptance.booleanField.path` holds a boolean; `acceptedValue` (default `true`) accepts and the opposite rejects |
 | A plugin classifier | Project-specific logic, with the same accepted/rejected/unknown vocabulary and compact evidence |
+
+Whatever the classifier says, an HTTP 5xx never **confirms** an expected rejection: a server failure is not evidence that the API validated its input. Negative probes (`required-omission`, `invalid-enum`) that receive a 5xx record `expectation: not-tested` and are `indeterminate`. A positive probe that receives a 5xx still fails.
 
 ## Plugins
 
@@ -697,6 +713,24 @@ Report/index schema version is `6`; `openapi-input.json` schema version is `1`. 
 
 Each execution has one combined raw artifact under `evidence/`. Parsed JSON replaces duplicate JSON `bodyText`; non-JSON bodies retain `bodyText`. Stable fact-level provenance lives in `source-map.json`; `debug/source.json` keeps unstable parser details.
 
+## Exit status and CI
+
+The exit status says whether the run **completed**, not whether the API passed:
+
+| Exit status | Meaning |
+|---|---|
+| `0` | The run completed and wrote the validation package, whatever its findings and readiness outcome (including `blocked`) |
+| `1` | The run did not complete: invalid configuration or command-line arguments, or an unexpected error |
+
+Validation results live in the package. To make a CI step fail on them, check `release-readiness.json` after the run; its `outcome` is `candidate-ready`, `review-required` or `blocked`:
+
+```bash
+api-doc-validator --config validator.config.json
+node -e "const r = require('./validation-output/release-readiness.json'); if (r.outcome === 'blocked') { console.error('release readiness: ' + r.outcome); process.exit(1); }"
+```
+
+Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
+
 ## Safety
 
 - GET/read-oriented requests remain the default execution boundary.
@@ -705,8 +739,10 @@ Each execution has one combined raw artifact under `evidence/`. Parsed JSON repl
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
-- Unresolved credentials cause execution to be skipped.
-- API keys, tokens, authorization values, cookies, and configured secrets are redacted.
+- Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
+- Probes never remove or alter a configured or documented credential parameter.
+- API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`.
+- Redaction depends on context. Captured content (request and response bodies, headers, examples, observed values, and URLs or timestamps an API returns), messages, and report text lose every known secret wherever it appears, even inside other text, in any URL encoding (percent escapes in any letter case). Validator metadata outside captured content (timestamps, run and evidence IDs, versions, content hashes, artifact references, pointers, and vocabulary such as readiness states), the scheme and host of URLs the validator builds, and relative artifact links in its reports keep their form when they merely contain a secret shorter than six characters, so a credential such as `7` cannot rewrite dates or break references. A value that equals a secret, or contains one of six or more characters, is redacted everywhere.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
 - Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.
 
