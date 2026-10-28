@@ -741,7 +741,8 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 - Per-host pacing and low default concurrency limit accidental load.
 - Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
 - Probes never remove or alter a configured or documented credential parameter.
-- API keys, tokens, authorization values, cookies, and configured secrets are redacted.
+- API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`.
+- A secret shorter than six characters is redacted only where it stands alone (not touching a letter or digit) and never inside an ISO timestamp, so a credential such as `7` cannot rewrite dates, identifiers, or file references.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
 - Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.
 

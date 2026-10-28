@@ -7,6 +7,9 @@ const NON_CREDENTIAL_HEADER = /^(?:accept|content-type|content-length|user-agent
 const JWTISH = /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
 const CREDENTIAL_PLACEHOLDER = /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
+/** Secrets shorter than this are replaced only as whole tokens, so a credential such as `7` cannot rewrite unrelated text. */
+const SHORT_SECRET_LENGTH = 6;
+const ISO_DATE_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g;
 
 /** Whether a value is a documented stand-in for a credential, such as `YOUR_API_KEY` or `{{apiKey}}`. */
 export function isCredentialPlaceholder(value: string): boolean {
@@ -24,23 +27,58 @@ function redactCredentialAssignments(value: string): string {
     sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match);
 }
 
-/** Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime. */
+/**
+ * Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime.
+ * Every configured static header and query value is a credential at any length; only headers that never
+ * carry one (such as `Accept`) are left out.
+ */
 export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>): string[] {
   const secrets = new Set<string>();
-  const addKnown = (value: unknown, includeShort = false): void => {
-    if (typeof value === 'string' && value && !value.includes('${') && (includeShort || value.length >= 6)) secrets.add(value);
+  const addKnown = (value: unknown): void => {
+    if (typeof value === 'string' && value && !value.includes('${')) secrets.add(value);
   };
   for (const [name, value] of Object.entries(config.auth?.headers ?? {})) {
-    const sensitive = sensitiveName(name);
-    if (!NON_CREDENTIAL_HEADER.test(name)) addKnown(value, sensitive);
-    if (sensitive && typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1], true);
+    if (NON_CREDENTIAL_HEADER.test(name)) continue;
+    addKnown(value);
+    if (sensitiveName(name) && typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
   }
-  for (const [name, value] of Object.entries(config.auth?.query ?? {})) addKnown(value, sensitiveName(name));
-  for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field], true);
+  for (const value of Object.values(config.auth?.query ?? {})) addKnown(value);
+  for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field]);
   // Declared plugin secrets and acquired credentials are also known credentials.
   const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
-  for (const value of known) addKnown(value, true);
+  for (const value of known) addKnown(value);
   return [...secrets].sort((a, b) => b.length - a.length);
+}
+
+function lowerPercentEscapes(value: string): string {
+  return value.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+}
+
+/** The secret as written and as URL serialization writes it (path, component, and form encoding, either hex case). */
+function secretForms(secret: string): string[] {
+  const forms = new Set([secret]);
+  try {
+    for (const encoded of [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ v: secret }).toString().slice(2)]) {
+      forms.add(encoded);
+      forms.add(lowerPercentEscapes(encoded));
+    }
+  } catch { /* a lone surrogate has no URL encoding */ }
+  return [...forms];
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Replaces a short secret only where it stands alone (not touching a letter or digit) and outside ISO
+ * timestamps, so a one-character credential cannot corrupt dates, identifiers, or references.
+ */
+function replaceShortSecret(text: string, form: string): string {
+  const timestamps = [...text.matchAll(ISO_DATE_TIME)].map((match) => [match.index, match.index + match[0].length]);
+  const pattern = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(form)}(?![A-Za-z0-9])`, 'g');
+  return text.replace(pattern, (match, offset: number) =>
+    timestamps.some(([start, end]) => offset < end && offset + match.length > start) ? match : '[REDACTED]');
 }
 
 export function redactString(value: OptionalScalar, secrets: string[] = []): string {
@@ -48,7 +86,9 @@ export function redactString(value: OptionalScalar, secrets: string[] = []): str
   s = s.replace(BEARER, 'Bearer [REDACTED]').replace(JWTISH, '[REDACTED_JWT]');
   for (const secret of secrets) {
     if (!secret) continue;
-    s = s.split(secret).join('[REDACTED]');
+    for (const form of secretForms(secret)) {
+      s = secret.length < SHORT_SECRET_LENGTH ? replaceShortSecret(s, form) : s.split(form).join('[REDACTED]');
+    }
   }
   return redactCredentialAssignments(s);
 }

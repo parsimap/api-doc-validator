@@ -123,15 +123,59 @@ test('secret collection includes short known credentials while excluding non-cre
   assert.ok(!secrets.includes('${TOKEN}'));
 });
 
-test('ordinary short header values remain visible while short sensitive headers are redacted', () => {
+test('non-credential headers remain visible while every other configured value is a secret at any length', () => {
   const secrets = collectSecrets({
-    auth: { headers: { accept: 'application/json', 'x-page': '2', authorization: 'Bearer x', 'x-api-key': 'k' }, query: {} },
+    auth: { headers: { accept: 'application/json', 'x-private': 'xy', authorization: 'Bearer x', 'x-api-key': 'k' }, query: { credential: 'qz' } },
   });
-  assert.ok(!secrets.includes('2'));
   assert.ok(!secrets.includes('application/json'));
+  assert.ok(secrets.includes('xy'), 'a short value under a custom header name is a credential');
+  assert.ok(secrets.includes('qz'), 'a short value under a custom query name is a credential');
   assert.ok(secrets.includes('x'));
   assert.ok(secrets.includes('k'));
-  assert.equal(redactString('page 2 accepts application/json', secrets), 'page 2 accepts application/json');
+  assert.equal(redactString('accepts application/json', secrets), 'accepts application/json');
+});
+
+test('short configured static credentials are redacted from URLs, headers, and reflected values', () => {
+  const secrets = collectSecrets({ auth: { headers: { 'X-Private': 'xy' }, query: { credential: 'xy' } } });
+  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=xy', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
+  assert.deepEqual(redactHeaders({ 'X-Private': 'xy' }, secrets), { 'X-Private': '[REDACTED]' });
+  assert.deepEqual(redactDeep({ ok: true, echo: 'xy' }, secrets), { ok: true, echo: '[REDACTED]' });
+});
+
+test('URL-encoded forms of known secrets are redacted wherever they appear', () => {
+  const secrets = collectSecrets({ auth: { headers: {}, query: { credential: 'Ia+Query/37' } } });
+  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=Ia%2BQuery%2F37', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
+  assert.deepEqual(
+    redactDeep({ echo: 'Ia+Query/37', nested: { url: 'http://127.0.0.1:43182/echo?credential=Ia%2bQuery%2f37' } }, secrets),
+    { echo: '[REDACTED]', nested: { url: 'http://127.0.0.1:43182/echo?credential=[REDACTED]' } },
+  );
+  const spaced = collectSecrets({ auth: { headers: {}, query: { credential: 'two words!' } } });
+  assert.equal(redactString('a=two+words%21 b=two%20words!', spaced), 'a=[REDACTED] b=[REDACTED]');
+});
+
+test('an encoded Basic authorization reflected into a nested URL is redacted', () => {
+  const basic = `Basic ${Buffer.from('IaUser:Ia+Pass/37').toString('base64')}`;
+  const secrets = collectSecrets({ auth: { type: 'basic', username: 'IaUser', password: 'Ia+Pass/37', headers: { authorization: basic }, query: {} } });
+  const reflected = `http://127.0.0.1:43182/echo?auth=${encodeURIComponent(basic)}`;
+  assert.equal(redactString(reflected, secrets), 'http://127.0.0.1:43182/echo?auth=[REDACTED]');
+});
+
+test('a one-character credential is redacted without corrupting timestamps or identifiers', () => {
+  const secrets = collectSecrets({ auth: { headers: {}, query: {} }, runtimeSecrets: new Set(['7', '10']) });
+  const artifact = {
+    startedAt: '2026-10-27T09:11:47.274Z',
+    completedAt: '2026-10-07T10:10:07+07:00',
+    runId: '7f3c2a77-1a07-4b7e-9c71-27a7d0e1f777',
+    headers: { 'X-Private': '7' },
+    body: '{"ok":true,"credential":"7"}',
+    note: 'sent 7 at 2026-10-27T09:11:47Z with code 10',
+  };
+  assert.deepEqual(redactDeep(artifact, secrets), {
+    ...artifact,
+    headers: { 'X-Private': '[REDACTED]' },
+    body: '{"ok":true,"credential":"[REDACTED]"}',
+    note: 'sent [REDACTED] at 2026-10-27T09:11:47Z with code [REDACTED]',
+  });
 });
 
 test('deep redaction handles nulls, arrays, JSON values, sensitive parents, and scalar values', () => {
