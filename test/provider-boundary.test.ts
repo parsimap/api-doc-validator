@@ -149,7 +149,7 @@ test('normalizes Postman collections through the provider boundary without creat
   assert.equal(result.source.revision.value, 'a'.repeat(64));
   assert.deepEqual(result.operationCandidates, []);
   assert.ok(result.evidence.some((item) => item.subject.id === 'operation:get:/items#parameter:query:limit:enum'));
-  assert.ok(result.evidence.some((item) => item.subject.id === 'operation:get:/items#parameter:query:key:example' && item.value === '[REDACTED]'));
+  assert.ok(result.evidence.some((item) => item.subject.id === 'operation:get:/items#parameter:query:key:example' && item.value === '{{credential}}'));
   assert.ok(result.diagnostics.some((diagnostic) => diagnostic.code === 'POSTMAN_COLLECTION_NORMALIZED'));
 });
 
@@ -161,4 +161,30 @@ test('aligns concrete Postman paths with discovered template operation identitie
 
   assert.ok(result.evidence.length > 0);
   assert.ok(result.evidence.every((item) => item.subject.operationId === 'operation:get:/assets/{kind}/{version}/{name}/{variant}'));
+});
+
+test('documentation and Postman credential placeholders agree without recording secrets, while other examples still conflict', async () => {
+  const { buildClaimGroups, findSourceConflicts } = await import('../src/evidence/claim-groups.js');
+  const registry = createDefaultProviderRegistry();
+  const docs = await registry.extract(htmlDocumentationSource({
+    url: 'https://docs.example.test/widgets',
+    contentType: 'text/html',
+    html: `<main><h1>Widgets</h1><pre>GET https://api.example.test/api/widgets?key=YOUR_API_KEY&amp;color=red</pre>
+      <table><tr><th>Parameter</th><th>Type</th><th>Required</th></tr>
+      <tr><td>key</td><td>string</td><td>yes</td></tr><tr><td>color</td><td>string</td><td>yes</td></tr></table></main>`,
+  }), '2026-10-24T10:00:00.000Z');
+  for (const key of ['{{apiKey}}', 'real-secret-value-123']) {
+    const postman = await registry.extract(postmanCollectionSource({
+      name: 'Widgets',
+      requests: [{ method: 'GET', path: '/api/widgets', rawUrl: `https://api.example.test/api/widgets?key=${key}&color=blue`, parameters: [
+        { name: 'key', location: 'query', example: key },
+        { name: 'color', location: 'query', example: 'blue' },
+      ] }],
+    }), '2026-10-24T10:00:00.000Z');
+    const evidence = [...docs.evidence, ...postman.evidence];
+    assert.ok(!JSON.stringify(evidence).includes('real-secret-value-123'));
+    const conflicts = findSourceConflicts(buildClaimGroups(evidence)).map((conflict) => conflict.subjectId);
+    assert.ok(!conflicts.includes('operation:get:/api/widgets#parameter:query:key:example'), key);
+    assert.ok(conflicts.includes('operation:get:/api/widgets#parameter:query:color:example'), key);
+  }
 });

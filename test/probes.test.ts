@@ -122,6 +122,24 @@ test('blocks the plan instead of failing when no request URL can be built', () =
   assert.match(plan.blockedReason, /no apiBaseUrl is configured/);
 });
 
+test('documented bounds become boundary probes only when they are finite numbers', () => {
+  const contract = {
+    endpoint: { method: 'GET', path: '/x' },
+    sampleRequests: [{ method: 'GET', url: 'https://api.example.test/x?a=1', headers: {} }],
+    parameters: [
+      { name: 'a', location: 'query', required: false, min: '2', max: 9.5 },
+      { name: 'b', location: 'query', required: false, min: 'about ten', max: 'Infinity' },
+      { name: 'c', location: 'query', required: false, min: '', max: '1e3' },
+    ],
+  };
+  const plan = generateVerificationCases(contract, { ...config, probe: { ...config.probe, maxGeneratedPerEndpoint: 20 } });
+  const planned = plan.cases.filter((c) => c.rule === 'documented-boundary').map((c) => c.id).sort();
+  assert.deepEqual(planned, ['max-a-9-5', 'min-a-2']);
+  const unplanned = plan.omitted.filter((c) => c.rule === 'documented-boundary').map((c) => c.id).sort();
+  assert.deepEqual(unplanned, ['max-b-infinity', 'max-c-1e3', 'min-b-about-ten', 'min-c-endpoint']);
+  for (const id of unplanned) assert.match(plan.omissionReasons[id], /is not a finite number/);
+});
+
 function credentialContract(keyExample = 'YOUR_API_KEY', keyRequired = true) {
   return {
     endpoint: { method: 'GET', path: '/api/widgets' },
