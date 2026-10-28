@@ -1,0 +1,108 @@
+name: End-to-end acceptance
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  schedule:
+    - cron: '41 2 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: acceptance smoke (Node ${{ matrix.node-version }})
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build product
+        run: npm run build
+
+      - name: Prove harness and known-failure audit controls
+        run: |
+          node e2e-independent/selftest.mjs
+          node --test e2e-independent/triage.test.mjs
+
+      - name: Run representative acceptance cases
+        run: >-
+          node e2e-independent/run.mjs
+          --label=ci-${{ github.run_id }}-${{ matrix.node-version }}
+          --filter='^(IA-012-standalone|IA-021-json-3.1.0|IA-029-prefix-lookalike|IA-033-bundled-literal|IA-044-malformed|IA-050-retries-1|IA-053-save|IA-054-live)$'
+
+  packed-consumer:
+    name: clean packed consumer (Node 22)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and build
+        run: npm ci && npm run build
+
+      - name: Install and exercise the packed tarball in a clean project
+        shell: pwsh
+        run: ./e2e-independent/package-consumer.ps1 -Label ci-consumer-${{ github.run_id }}
+
+  full:
+    name: weekly full acceptance (Windows, Node 24)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full suite and assertion-level audit
+        shell: pwsh
+        run: ./e2e-independent/run-all.ps1 -Label full-${{ github.run_id }} -Ci
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-evidence-${{ github.run_id }}
+          path: e2e-independent/.runs/
+          include-hidden-files: true
+          retention-days: 14
