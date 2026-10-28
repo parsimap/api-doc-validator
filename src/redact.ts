@@ -16,16 +16,17 @@ const REDACTED = '[REDACTED]';
 const SHORT_SECRET_LENGTH = 6;
 /** Fields that hold captured request, response, or example data rather than validator metadata. */
 const CONTENT_KEY = /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
-/** Validator-generated tokens that cannot carry a reflected credential, kept even inside captured content. */
-const OPAQUE_TOKENS = [
+/**
+ * Shapes of validator metadata: timestamps, run IDs, content hashes, hashed IDs, versions, operation IDs,
+ * artifact paths, kinds, slugs, enum values, and diagnostic codes. A shape alone proves nothing (an API can
+ * return a timestamp), so these apply only outside captured content.
+ */
+const METADATA_TOKENS = [
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/,
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^(?:sha256:)?[0-9a-f]{64}$/,
   /^[a-z][a-z-]*:[0-9a-f]{12,}$/,
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
-];
-/** Validator vocabulary and references: operation IDs, artifact paths, kinds, slugs, enum values, and diagnostic codes. */
-const METADATA_TOKENS = [
   /^operation:[a-z]+:\/[^\s?#]*$/,
   /^(?![./])(?!.*\.\.)[\p{L}\p{N}._{}/-]+\.(?:json|md|ya?ml|html)$/u,
   /^[a-z][a-z0-9]*(?:[-_/][a-z0-9]+)*$/,
@@ -33,11 +34,20 @@ const METADATA_TOKENS = [
 ];
 const POINTER_KEY = /^(?:pointer|source|evidence|documentationUrl)$/;
 const POINTER = /^(?![a-z][a-z0-9+.-]*:\/\/)[\w.~{}:/#+-]+$/i;
+/** URLs the validator builds or admits from configuration: requests, same-origin redirects, configured and crawled locations. */
+const TRUSTED_URL_KEY = /^(?:url|finalUrl|locator|environment|apiBaseUrl|docsRoot|documentationUrl|location)$/;
+const TRUSTED_URL_PREFIX = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\s@]*@)?([^/?#\s]*)/i;
+const MARKERS = /\[REDACTED(?:_JWT)?\]|%5BREDACTED%5D/gi;
+const REPORT_LINK_TARGET = /(?<=\]\()(?![a-z][a-z0-9+.-]*:)[^)\s?#]+\.(?:json|md)(?=\))/gi;
+
 /**
- * Spans of text a short secret never rewrites: a URL's scheme and host (not its user information, path, or
- * query), ISO timestamps, relative Markdown link targets, and earlier redactions.
+ * Where text comes from decides which spans a short secret may skip:
+ * - `content`: captured or API-controlled text; only earlier redaction markers are kept.
+ * - `trusted-url`: a URL the validator built or admitted; its scheme and host are kept, never its user
+ *   information, path, query, or fragment.
+ * - `report`: validator-written Markdown; relative links to package artifacts are kept.
  */
-const PROTECTED_SPANS = /\b[a-z][a-z0-9+.-]*:\/\/|(?<=:\/\/(?:[^/?#\s@]*@)?)[^/?#\s@]+(?![^/?#\s]*@)|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|(?<=\]\()(?![a-z][a-z0-9+.-]*:)[^)\s?#]+(?=\))|\[REDACTED(?:_JWT)?\]|%5BREDACTED%5D/gi;
+export type RedactionContext = 'content' | 'trusted-url' | 'report';
 
 /** Whether a value is a documented stand-in for a credential, such as `YOUR_API_KEY` or `{{apiKey}}`. */
 export function isCredentialPlaceholder(value: string): boolean {
@@ -78,18 +88,11 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 
-function lowerPercentEscapes(value: string): string {
-  return value.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
-}
-
-/** The secret as written and as URL serialization writes it (path, component, and form encoding, either hex case). */
+/** The secret as written and as URL serialization writes it (path, component, and form encoding). */
 function secretForms(secret: string): string[] {
   const forms = new Set([secret]);
   try {
-    for (const encoded of [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ v: secret }).toString().slice(2)]) {
-      forms.add(encoded);
-      forms.add(lowerPercentEscapes(encoded));
-    }
+    for (const encoded of [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ v: secret }).toString().slice(2)]) forms.add(encoded);
   } catch { /* a lone surrogate has no URL encoding */ }
   return [...forms];
 }
@@ -98,9 +101,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A form's pattern; percent-escape hex digits match in any case, so `%2b` and `%2B` mix freely. */
+function formPattern(form: string): string {
+  return escapeRegExp(form).replace(/%([0-9A-F])([0-9A-F])/gi, (_escape, high: string, low: string) =>
+    `%${[high, low].map((digit) => /[a-f]/i.test(digit) ? `[${digit.toLowerCase()}${digit.toUpperCase()}]` : digit).join('')}`);
+}
+
 interface SecretMatcher {
-  /** Every form of every secret, for whole-value matches. */
-  exact: Set<string>;
+  /** A whole value that is one form of a secret. */
+  exact?: RegExp;
   all?: RegExp;
   long?: RegExp;
 }
@@ -108,42 +117,63 @@ interface SecretMatcher {
 const matchers = new WeakMap<readonly string[], SecretMatcher>();
 
 /** One alternation, longest form first, so a single pass never rewrites a marker an earlier secret inserted. */
-function alternation(forms: string[]): RegExp | undefined {
+function alternation(forms: string[]): string | undefined {
   const unique = [...new Set(forms)].sort((a, b) => b.length - a.length);
-  return unique.length ? new RegExp(unique.map(escapeRegExp).join('|'), 'g') : undefined;
+  return unique.length ? unique.map(formPattern).join('|') : undefined;
 }
 
 function secretMatcher(secrets: readonly string[]): SecretMatcher {
   let matcher = matchers.get(secrets);
   if (!matcher) {
     const known = secrets.filter(Boolean);
-    const all = known.flatMap(secretForms);
-    matcher = { exact: new Set(all), all: alternation(all), long: alternation(known.filter((secret) => secret.length >= SHORT_SECRET_LENGTH).flatMap(secretForms)) };
+    const all = alternation(known.flatMap(secretForms));
+    const long = alternation(known.filter((secret) => secret.length >= SHORT_SECRET_LENGTH).flatMap(secretForms));
+    matcher = {
+      exact: all ? new RegExp(`^(?:${all})$`) : undefined,
+      all: all ? new RegExp(all, 'g') : undefined,
+      long: long ? new RegExp(long, 'g') : undefined,
+    };
     matchers.set(secrets, matcher);
   }
   return matcher;
 }
 
-/** Replaces long secrets everywhere and, unless the text is validator metadata, short secrets outside protected spans. */
-function replaceSecrets(text: string, matcher: SecretMatcher, metadata: boolean): string {
+function protectedSpans(text: string, context: RedactionContext): number[][] {
+  const spans = [...text.matchAll(MARKERS)].map((match) => [match.index, match.index + match[0].length]);
+  if (context === 'trusted-url') {
+    const prefix = TRUSTED_URL_PREFIX.exec(text);
+    if (prefix) {
+      const hostStart = prefix[1].length + (prefix[2]?.length ?? 0);
+      spans.push([0, prefix[1].length], [hostStart, hostStart + prefix[3].length]);
+    }
+  }
+  if (context === 'report') spans.push(...[...text.matchAll(REPORT_LINK_TARGET)].map((match) => [match.index, match.index + match[0].length]));
+  return spans;
+}
+
+/** Replaces long secrets everywhere and, unless the text is validator metadata, short secrets outside the context's protected spans. */
+function replaceSecrets(text: string, matcher: SecretMatcher, context: RedactionContext | 'metadata'): string {
   const s = matcher.long ? text.replace(matcher.long, REDACTED) : text;
-  if (metadata || !matcher.all) return s;
-  const spans = [...s.matchAll(PROTECTED_SPANS)].map((match) => [match.index, match.index + match[0].length]);
+  if (context === 'metadata' || !matcher.all) return s;
+  const spans = protectedSpans(s, context);
   return s.replace(matcher.all, (match: string, offset: number) =>
     spans.some(([start, end]) => offset < end && offset + match.length > start) ? match : REDACTED);
 }
 
-function metadataToken(value: string, key: string, inContent: boolean): boolean {
-  if (value.length > 512) return false;
-  if (OPAQUE_TOKENS.some((pattern) => pattern.test(value))) return true;
-  return !inContent && (METADATA_TOKENS.some((pattern) => pattern.test(value)) || (POINTER_KEY.test(key) && POINTER.test(value)));
+/** A source revision's `value` is the validator's content hash of a snapshot, not captured data. */
+function revisionHash(objectKey: string, key: string): boolean {
+  return objectKey === 'revision' && key === 'value';
 }
 
-/** Redacts credential-bearing text: captured content, URLs, headers, messages, and Markdown. */
-export function redactString(value: OptionalScalar, secrets: string[] = []): string {
+function metadataToken(value: string, key: string): boolean {
+  return value.length <= 512 && (METADATA_TOKENS.some((pattern) => pattern.test(value)) || (POINTER_KEY.test(key) && POINTER.test(value)));
+}
+
+/** Redacts text. Without a trusted context, every known secret is removed wherever it appears. */
+export function redactString(value: OptionalScalar, secrets: string[] = [], context: RedactionContext = 'content'): string {
   let s = String(value ?? '');
   s = s.replace(BEARER, 'Bearer [REDACTED]').replace(JWTISH, '[REDACTED_JWT]');
-  return redactCredentialAssignments(replaceSecrets(s, secretMatcher(secrets), false));
+  return redactCredentialAssignments(replaceSecrets(s, secretMatcher(secrets), context));
 }
 
 export function redactHeaders(headers: Record<string, string> = {}, secrets: string[] = []): Record<string, string> {
@@ -159,7 +189,7 @@ export function redactUrl(url: string, secrets: string[] = []): string {
     for (const key of u.searchParams.keys()) {
       if (SENSITIVE_KEY.test(key) || SENSITIVE_PARAMETER_NAME.test(key)) u.searchParams.set(key, '[REDACTED]');
     }
-    return redactString(u.toString(), secrets);
+    return redactString(u.toString(), secrets, 'trusted-url');
   } catch {
     return redactString(url, secrets);
   }
@@ -167,18 +197,20 @@ export function redactUrl(url: string, secrets: string[] = []): string {
 
 /**
  * Redacts a value for persistence. Captured content (bodies, headers, examples, observed values) and free text
- * lose every known secret at any length. Validator metadata — timestamps, IDs, versions, hashes, artifact
- * references, pointers, and vocabulary — keeps its form unless it equals a secret or contains a long one.
+ * lose every known secret at any length. Validator metadata outside captured content — timestamps, IDs,
+ * versions, hashes, artifact references, pointers, and vocabulary — keeps its form unless it equals a secret
+ * or contains a long one.
  */
 export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', inContent = CONTENT_KEY.test(parentKey)): T {
   if (value == null) return value;
   if (typeof value === 'string') {
     if (SENSITIVE_KEY.test(parentKey)) return REDACTED as T;
-    if (metadataToken(value, parentKey, inContent)) {
+    if (!inContent && metadataToken(value, parentKey)) {
       const matcher = secretMatcher(secrets);
-      return (matcher.exact.has(value) ? REDACTED : replaceSecrets(value, matcher, true)) as T;
+      return (matcher.exact?.test(value) ? REDACTED : replaceSecrets(value, matcher, 'metadata')) as T;
     }
-    const redacted = redactString(value, secrets);
+    const trustedUrl = !inContent && TRUSTED_URL_KEY.test(parentKey) && TRUSTED_URL_PREFIX.test(value);
+    const redacted = redactString(value, secrets, trustedUrl ? 'trusted-url' : 'content');
     const trimmed = redacted.trim();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try {
@@ -200,7 +232,7 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
         && !CREDENTIAL_PLACEHOLDER.test(String(v));
       return [
         k,
-        (SENSITIVE_KEY.test(k) || parameterValueField) ? REDACTED : redactDeep(v, secrets, k, inContent || CONTENT_KEY.test(k)),
+        (SENSITIVE_KEY.test(k) || parameterValueField) ? REDACTED : redactDeep(v, secrets, k, inContent || (CONTENT_KEY.test(k) && !revisionHash(parentKey, k))),
       ];
     })) as T;
   }

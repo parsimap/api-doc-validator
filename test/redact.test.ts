@@ -168,14 +168,32 @@ test('a one-character credential is redacted from content without corrupting tim
     runId: '7f3c2a77-1a07-4b7e-9c71-27a7d0e1f777',
     headers: { 'X-Private': '7' },
     body: '{"ok":true,"credential":"7"}',
-    note: 'sent 7 at 2026-10-27T09:11:47Z with code 10',
+    note: 'sent 7 with code 10',
   };
   assert.deepEqual(redactDeep(artifact, secrets), {
     ...artifact,
     headers: { 'X-Private': '[REDACTED]' },
     body: '{"ok":true,"credential":"[REDACTED]"}',
-    note: 'sent [REDACTED] at 2026-10-27T09:11:47Z with code [REDACTED]',
+    note: 'sent [REDACTED] with code [REDACTED]',
   });
+});
+
+test('timestamps and other metadata shapes returned by an API are content, not validator metadata', () => {
+  assert.deepEqual(redactDeep({ body: { echo: '2026-10-27T09:11:47Z' } }, ['7']), { body: { echo: '2026-10-2[REDACTED]T09:11:4[REDACTED]Z' } });
+  assert.deepEqual(
+    redactDeep({ json: { id: '7f3c2a77-1a07-4b7e-9c71-27a7d0e1f777', version: '1.7.0' } }, ['7']),
+    { json: { id: '[REDACTED]f3c2a[REDACTED][REDACTED]-1a0[REDACTED]-4b[REDACTED]e-9c[REDACTED]1-2[REDACTED]a[REDACTED]d0e1f[REDACTED][REDACTED][REDACTED]', version: '1.[REDACTED].0' } },
+  );
+  assert.equal(redactString('issued at 2026-10-27T09:11:47Z', ['7']), 'issued at 2026-10-2[REDACTED]T09:11:4[REDACTED]Z', 'free text keeps no timestamp exemption');
+});
+
+test('percent escapes match in any mix of upper and lower case', () => {
+  const secrets = ['Ia+Query/37'];
+  for (const encoded of ['Ia%2BQuery%2F37', 'Ia%2bQuery%2f37', 'Ia%2bQuery%2F37', 'Ia%2BQuery%2f37']) {
+    assert.equal(redactString(`credential=${encoded}`, secrets), 'credential=[REDACTED]', encoded);
+    assert.equal(redactDeep({ executionId: encoded }, secrets).executionId, '[REDACTED]', `${encoded} as a whole metadata value`);
+  }
+  assert.equal(redactString('x=%2b%2f', ['+/']), 'x=[REDACTED]', 'short secrets match mixed-case escapes too');
 });
 
 test('short credentials embedded in surrounding letters or digits are removed from content', () => {
@@ -211,17 +229,22 @@ test('a credential equal to or longer than a metadata token is still redacted th
   assert.equal(redactDeep('evidence/secret-abcdef.json', ['secret-abcdef']), 'evidence/[REDACTED].json', 'a long secret inside a reference is a leak, not a coincidence');
 });
 
-test('URLs keep their scheme and host but lose short credentials in user information, path, and query', () => {
+test('validator-built URLs keep their scheme and host; API-supplied URLs keep nothing', () => {
   const secrets = ['1', 'xy'];
-  assert.equal(redactString('http://127.0.0.1:43182/widgets?credential=1', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
-  assert.equal(redactString('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets), 'https://u:[REDACTED]@proxy.example.test/echo/prefix[REDACTED]suffix');
+  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=1', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
+  assert.equal(redactUrl('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets), 'https://u:[REDACTED]@proxy.example.test/echo/prefix[REDACTED]suffix');
+  assert.deepEqual(
+    redactDeep({ request: { url: 'http://127.0.0.1:1/a?k=1' }, json: { next: 'http://127.0.0.1:1/a?k=1' } }, ['1']),
+    { request: { url: 'http://127.0.0.1:1/a?k=[REDACTED]' }, json: { next: 'http://[REDACTED]27.0.0.[REDACTED]:[REDACTED]/a?k=[REDACTED]' } },
+  );
 });
 
-test('Markdown keeps relative link targets and timestamps while text loses short credentials', () => {
+test('validator reports keep relative artifact links while their text loses short credentials', () => {
   assert.equal(
-    redactString('1 decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=1)', ['1']),
-    '[REDACTED] decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=[REDACTED])',
+    redactString('1 decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=1)', ['1'], 'report'),
+    '[REDACTED] decision at 2026-[REDACTED]0-0[REDACTED]T0[REDACTED]:0[REDACTED]:0[REDACTED]Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=[REDACTED])',
   );
+  assert.equal(redactString('[x](endpoints/get-widgets-1/report.json)', ['1']), '[x](endpoints/get-widgets-[REDACTED]/report.json)', 'captured text gets no link exemption');
 });
 
 test('one-pass replacement never rewrites a redaction marker that an earlier secret inserted', () => {

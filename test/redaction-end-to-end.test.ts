@@ -57,6 +57,16 @@ const SCHEMAS: Array<[RegExp, string]> = [
 
 interface Credentials { query: string; header: string }
 
+/** URL-encodes a value with its first percent escape in lower case and the rest in upper case. */
+function mixedCaseEncoding(value: string): string {
+  let first = true;
+  return encodeURIComponent(value).replace(/%[0-9A-F]{2}/g, (escape) => {
+    if (!first) return escape;
+    first = false;
+    return escape.toLowerCase();
+  });
+}
+
 /** A strict API that answers only with both credentials and reflects them plainly, embedded, and URL-encoded. */
 async function reflectingApi(t: test.TestContext, credentials: Credentials): Promise<{ origin: string; received: () => number }> {
   let received = 0;
@@ -73,6 +83,9 @@ async function reflectingApi(t: test.TestContext, credentials: Credentials): Pro
       echo: credentials.query,
       note: `issued ${credentials.header} for order ${credentials.query}`,
       nested: { url: `http://127.0.0.1/echo?credential=${encodeURIComponent(credentials.query)}&private=${encodeURIComponent(credentials.header)}` },
+      // API-controlled values shaped like validator metadata are still captured content.
+      issuedAt: `2026-10-2${credentials.query.slice(0, 1)}T0${credentials.query.slice(0, 1)}:11:47Z`,
+      mixedCase: `credential=${mixedCaseEncoding(credentials.query)}`,
     }));
   });
   t.after(() => new Promise<void>((resolve) => {
@@ -172,7 +185,10 @@ test('short credentials are removed from captured content while references, IDs,
   assert.equal(reflected.echo, '[REDACTED]');
   assert.equal(reflected.id, 'prefix[REDACTED]suffix', 'a short credential embedded in other text is still removed');
   assert.equal(reflected.note, 'issued [REDACTED] for order [REDACTED]');
-  assert.match(reflected.nested.url, /^http:\/\/127\.0\.0\.1\/echo\?credential=\[REDACTED\]&private=\[REDACTED\]$/);
+  assert.ok(!reflected.nested.url.includes(credentials.query) && !reflected.nested.url.includes(credentials.header), 'an API-supplied URL is content, host included');
+  assert.equal(reflected.issuedAt, '2026-[REDACTED]0-2[REDACTED]T0[REDACTED]:[REDACTED][REDACTED]:47Z', 'a timestamp the API returns is content, not validator metadata');
+  assert.equal(reflected.mixedCase, 'credential=[REDACTED]');
+  assert.match(execution.request.url, /^http:\/\/127\.0\.0\.1:\d+\/widgets\?/, 'the validator-built request URL keeps its configured host');
 
   const manifest = await readJson(outputDir, 'manifest.json');
   assert.ok(!Number.isNaN(Date.parse(manifest.run.startedAt)) && !manifest.run.startedAt.includes('REDACTED'));
@@ -190,9 +206,13 @@ test('special-character and timestamp-shaped credentials leave no raw or URL-enc
 
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
   assert.deepEqual(await schemaIssues(outputDir), []);
-  const forms = [...new Set(Object.values(credentials).flatMap((value) => [value, encodeURIComponent(value), encodeURIComponent(value).toLowerCase()]))];
+  // Raw, and URL-encoded with percent escapes in any mix of cases (the API reflects `Ia%2bQuery%2F37`).
+  const forms = Object.values(credentials).flatMap((value) => [value, encodeURIComponent(value)])
+    .map((form) => new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%([0-9A-F]{2})/g, (_escape, hex: string) => `%${[...hex].map((digit) => `[${digit.toLowerCase()}${digit}]`).join('')}`)));
   for (const file of await packageFiles(outputDir)) {
     const text = await fs.readFile(path.join(outputDir, file), 'utf8');
-    for (const form of forms) assert.ok(!text.includes(form), `${file} contains ${form}`);
+    for (const form of forms) assert.ok(!form.test(text), `${file} contains ${form}`);
   }
+  const execution = await documentedExecution(outputDir);
+  assert.equal(execution.response.json.mixedCase, 'credential=[REDACTED]');
 });
