@@ -250,7 +250,8 @@ function getCodeBlocks($: CheerioAPI, settings: HtmlExtractionSettings): CodeTex
   const matched = $(selector).toArray();
   // A configured container and the <pre> inside it describe the same example; keep the outermost.
   const outermost = matched.filter((element) => !matched.some((other) => other !== element && $.contains(other, element)));
-  const within = (element: AnyNode, target?: string): boolean => Boolean(target) && ($(element).is(target) || $(element).closest(target).length > 0);
+  // The kept outermost node is classified by the selector whether it matches the node, a container around it, or a <code> inside it.
+  const within = (element: AnyNode, target?: string): boolean => Boolean(target) && ($(element).is(target) || $(element).closest(target).length > 0 || $(element).find(target).length > 0);
   return outermost.map((element, index): CodeText | null => {
     const node = $(element);
     const codeText = node.is('pre') && node.find('code').length ? node.find('code').text() : node.find('pre').length ? node.find('pre').text() : node.text();
