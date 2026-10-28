@@ -192,6 +192,8 @@ export interface ValidatorConfig {
   plugins?: PluginConfig[];
   /** Credentials acquired during the run (for example by authentication providers), redacted from every output. */
   runtimeSecrets?: Set<string>;
+  /** Authentication fields whose `${VAR}` reference named an unset environment variable; nothing is sent while any remain. */
+  unresolvedCredentials?: string[];
   [key: string]: unknown;
 }
 

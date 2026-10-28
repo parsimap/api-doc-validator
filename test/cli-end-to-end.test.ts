@@ -352,6 +352,37 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
   assert.ok(ledger.evidence.some((item: { modality: string }) => item.modality === 'observed'));
 });
 
+test('CLI sends no API request while a configured credential names an unset environment variable', async (t) => {
+  const server = await startFixtureServer();
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));
+  t.after(async () => {
+    await server.close();
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  const apiRequests: string[] = [];
+  server.onApiRequest = (pathname) => apiRequests.push(pathname);
+  const outputDir = path.join(workDir, 'out');
+  const configPath = path.join(workDir, 'unset.config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    docsRoot: `${server.origin}/docs/`,
+    apiBaseUrl: `${server.origin}/`,
+    outputDir,
+    pages: [`${server.origin}/docs/item`],
+    request: { timeoutMs: 3000, retries: 0, concurrency: 1, minIntervalMsPerHost: 0 },
+    auth: { type: 'bearer', token: '${DOC_VALIDATOR_CLI_UNSET_TOKEN}' },
+  }));
+  const env = { ...process.env };
+  delete env.DOC_VALIDATOR_CLI_UNSET_TOKEN;
+  const { stderr } = await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, env, cwd: workDir });
+  assert.deepEqual(apiRequests, []);
+  assert.match(stderr, /auth\.token references unset environment variable DOC_VALIDATOR_CLI_UNSET_TOKEN; no API request will be sent/);
+  const manifest = await readJson(path.join(outputDir, 'manifest.json'));
+  assert.deepEqual(manifest.warnings.find((warning: { code: string }) => warning.code === 'UNRESOLVED_CREDENTIALS'), { code: 'UNRESOLVED_CREDENTIALS', count: 1 });
+  const plan = await readJson(path.join(outputDir, 'endpoints', 'get-api-item', 'probe-plan.json'));
+  assert.equal(plan.counts.executable, 0);
+  assert.ok(plan.cases.every((testCase: { safety: { code?: string } }) => testCase.safety.code === 'unresolved-placeholder'));
+});
+
 async function runReadinessFixture(t: { after: (fn: () => Promise<void>) => void }, body: unknown, responseFields: unknown[]): Promise<{ readiness: Record<string, any>; resolved: Record<string, any>; unresolvedSubjects: string[] }> {
   const server = http.createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });

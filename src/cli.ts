@@ -177,6 +177,9 @@ async function main(): Promise<void> {
 
   const config = await loadConfig(args.configPath, args);
   config.runtimeSecrets = new Set();
+  for (const credential of config.unresolvedCredentials ?? []) {
+    console.warn(`[warn] ${credential}; no API request will be sent. Set the variable, or set it to an empty value to send no credential deliberately.`);
+  }
   const extensions = config.extensions ?? EMPTY_EXTENSION_REGISTRY;
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
@@ -394,6 +397,7 @@ async function main(): Promise<void> {
     const probePlan = generateVerificationCases(contract, probeConfig, {
       materialize: createRequestMaterializer(probeConfig, extensions, authenticator?.credentialNames, pluginDiagnostics),
       pluginProbes,
+      credentialNames: authenticator?.credentialNames,
     });
     // The plan is validated and persisted before any request is sent, so proposed network activity
     // is reviewable even if the run is interrupted.

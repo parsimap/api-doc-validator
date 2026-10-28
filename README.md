@@ -155,6 +155,8 @@ The baseline is the documented example. Additional bounded probes are generated 
 
 Probe selection is fair across probe families before applying the configured per-endpoint cap, so one large enum or optional-parameter set cannot starve boundary/negative probes.
 
+Probes never remove or alter a credential. A parameter carries a credential when its name is a configured `auth.query` / `auth.headers` name (or one an authentication provider owns), or when its documented value is a placeholder such as `YOUR_API_KEY` or `{{apiKey}}`. Every built-in and plugin probe's actual request is compared with the baseline: a probe that removes, adds or changes a credential query parameter or header (for example a required-omission probe for `key`, or a plugin probe that drops `Authorization` while naming another parameter as its basis) is listed under `omitted` in `probe-plan.json` with the reason, and is never sent. Configured schemes count by the header or query parameter they resolve to. When the baseline still carries an unresolved placeholder, no probe that would drop it is planned either.
+
 ### Rich execution state
 
 Reports no longer rely on a single `pass` value. Each execution records independent states such as:
@@ -550,7 +552,7 @@ An excepted gate is reported as `excepted` with the exception and the outcome it
 | `cookie` | `name`, `value` | `Cookie: <name>=<value>` |
 | `plugin` | `provider` | A credential from a [plugin](#plugins) authentication provider, such as an OAuth token that expires |
 
-A scheme whose credential is empty after interpolation sends nothing, like an empty static header.
+A scheme whose credential is empty after interpolation sends nothing, like an empty static header. That applies to a variable that is set to an empty value. A `${VAR}` in `auth` that names an **unset** variable is an unresolved credential instead: the run warns on stderr, adds an `UNRESOLVED_CREDENTIALS` warning to `manifest.json`, and blocks every request as `unresolved-placeholder`, so nothing is sent unauthenticated by accident.
 
 ## Acceptance classifiers
 
@@ -735,7 +737,8 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
-- Unresolved credentials cause execution to be skipped.
+- Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
+- Probes never remove or alter a configured or documented credential parameter.
 - API keys, tokens, authorization values, cookies, and configured secrets are redacted.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
 - Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.

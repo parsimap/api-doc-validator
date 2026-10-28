@@ -21,8 +21,11 @@ export function hasUnresolvedPlaceholder(request: MaterializedRequest): boolean 
  * The single safety decision shared by probe planning and execution, so a reviewed plan states
  * exactly which requests the run will send.
  */
-export function executionSafety(request: MaterializedRequest, config: Pick<ValidatorConfig, 'dryRun' | 'allowWriteMethods'>): ExecutionSafety {
+export function executionSafety(request: MaterializedRequest, config: Pick<ValidatorConfig, 'dryRun' | 'allowWriteMethods' | 'unresolvedCredentials'>): ExecutionSafety {
   if (config.dryRun) return { executable: false, code: 'dry-run', reason: 'dry-run' };
+  if (config.unresolvedCredentials?.length) {
+    return { executable: false, code: 'unresolved-placeholder', reason: `unresolved configured credential: ${config.unresolvedCredentials.join('; ')}` };
+  }
   if (hasUnresolvedPlaceholder(request)) return { executable: false, code: 'unresolved-placeholder', reason: 'unresolved credential or environment placeholder' };
   if (isLikelyWriteMethod(request.method) && !config.allowWriteMethods) {
     return { executable: false, code: 'write-method-blocked', reason: 'write-oriented method blocked by default safety policy' };

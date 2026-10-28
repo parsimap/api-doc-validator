@@ -69,13 +69,21 @@ function merge(a: ConfigValue, b: ConfigValue): ConfigValue {
   return out as ConfigValue;
 }
 
-function interpolate(value: ConfigValue, env = process.env): ConfigValue {
+/**
+ * Replaces `${NAME}` references with environment values. A reference to an unset variable becomes
+ * empty and is reported to `missing` with its configuration path, so a credential that was never
+ * supplied can be told apart from one deliberately configured as empty.
+ */
+function interpolate(value: ConfigValue, env = process.env, missing?: (path: string, name: string) => void, at = ''): ConfigValue {
   if (typeof value === 'string') {
-    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => env[name] ?? '');
+    return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => {
+      if (env[name] === undefined) missing?.(at, name);
+      return env[name] ?? '';
+    });
   }
-  if (Array.isArray(value)) return value.map((v) => interpolate(v, env));
+  if (Array.isArray(value)) return value.map((v, i) => interpolate(v, env, missing, `${at}[${i}]`));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, env)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, env, missing, at ? `${at}.${k}` : k)]));
   }
   return value;
 }
@@ -139,7 +147,10 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
     openapiOutput: cli.openapiOutput ? { enabled: true } : undefined,
   };
   config = merge(config as ConfigValue, Object.fromEntries(Object.entries(direct).filter(([, v]) => v !== undefined)) as ConfigValue) as ValidatorConfig;
-  config = pruneEmptyAuth(interpolate(config as ConfigValue) as ValidatorConfig);
+  const unresolvedCredentials: string[] = [];
+  config = pruneEmptyAuth(interpolate(config as ConfigValue, process.env, (at, name) => {
+    if (at === 'auth' || at.startsWith('auth.')) unresolvedCredentials.push(`${at} references unset environment variable ${name}`);
+  }) as ValidatorConfig);
 
   // Precedence: built-in defaults < selected profiles < configuration file < command line.
   // Source order never implies evidence authority; that belongs to reconciliation policies.
@@ -178,6 +189,8 @@ export async function loadConfig(configPath?: string, cli: CliArgs = {}): Promis
   config.referencedSources = resolution.referencedSources;
   config.extensions = extensions.registry;
   config.auth = resolveAuthentication(config.auth);
+  // An unset variable is an unresolved credential, not a deliberately empty one, so execution is blocked.
+  if (unresolvedCredentials.length) config.unresolvedCredentials = [...new Set(unresolvedCredentials)];
   return config as ResolvedValidatorConfig;
 }
 
