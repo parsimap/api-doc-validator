@@ -187,6 +187,21 @@ test('timestamps and other metadata shapes returned by an API are content, not v
   assert.equal(redactString('issued at 2026-10-27T09:11:47Z', ['7']), 'issued at 2026-10-2[REDACTED]T09:11:4[REDACTED]Z', 'free text keeps no timestamp exemption');
 });
 
+test('evidence wrapper references retain short digit matches while captured values remain redacted', () => {
+  const id = 'evidence:6da97468182d9e24e0e64ac0';
+  const wrapper = { evidenceIds: [id], value: { evidenceIds: [id], credential: '7' }, body: { evidenceIds: [id] } };
+  for (const key of ['values', 'requestExamples', 'responseExamples', 'examples']) {
+    const result = redactDeep({ [key]: [wrapper] }, ['7'])[key][0];
+    assert.deepEqual(result.evidenceIds, [id]);
+    assert.equal(result.value.credential, '[REDACTED]');
+    assert.ok(result.value.evidenceIds[0].includes('[REDACTED]'));
+    assert.ok(result.body.evidenceIds[0].includes('[REDACTED]'));
+    const captured = redactDeep({ body: { [key]: [wrapper] } }, ['7']).body[key][0];
+    assert.ok(captured.evidenceIds[0].includes('[REDACTED]'));
+  }
+  assert.ok(redactDeep({ values: [wrapper] }, ['974681']).values[0].evidenceIds[0].includes('[REDACTED]'));
+});
+
 test('percent escapes match in any mix of upper and lower case', () => {
   const secrets = ['Ia+Query/37'];
   for (const encoded of ['Ia%2BQuery%2F37', 'Ia%2bQuery%2f37', 'Ia%2bQuery%2F37', 'Ia%2BQuery%2f37']) {
