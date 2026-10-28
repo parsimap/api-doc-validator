@@ -95,3 +95,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 The optional `openapi/generated.yaml` is OpenAPI 3.1.0. It is validated in tests with
 `@seriousme/openapi-schema-validator`, and re-importing it reproduces the normalized operation identities and
 parameters of the imported specification.
+
+A parameter enum that contains a value its declared type cannot hold, such as an ambiguous numeral kept
+verbatim in an `integer` enum, is omitted whole rather than trimmed, so the candidate never rejects a documented
+value. The omission is listed in `openapi/unresolved.json` as `enum-type-mismatch` with the values and evidence.

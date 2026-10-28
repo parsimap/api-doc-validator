@@ -33,6 +33,7 @@ export const PROJECTION_RULES = {
   fieldSchema: 'openapi:schema-from-documented-fields',
   noResponse: 'openapi:no-documented-response-placeholder',
   securitySchemes: 'openapi:security-schemes-from-requirements',
+  incompatibleEnumOmitted: 'openapi:enum-incompatible-with-type-omitted',
 } as const;
 
 export interface ProvenanceEntry {
@@ -52,7 +53,7 @@ export interface ProvenanceEntry {
 export interface UnresolvedEntry {
   id: string;
   operationId: string;
-  kind: 'conflicting-evidence' | 'observed-undocumented-status' | 'inexpressible-fact' | 'undeclared-path-parameter' | 'no-documented-response' | 'circular-schema' | 'unstructured-authentication' | 'duplicate-operation-id' | 'conflicting-security-scheme' | 'body-parameter-not-projected';
+  kind: 'conflicting-evidence' | 'observed-undocumented-status' | 'inexpressible-fact' | 'undeclared-path-parameter' | 'no-documented-response' | 'circular-schema' | 'unstructured-authentication' | 'duplicate-operation-id' | 'conflicting-security-scheme' | 'body-parameter-not-projected' | 'enum-type-mismatch';
   summary: string;
   /** Where the fact would appear in the generated specification. */
   pointer?: string;
@@ -91,12 +92,29 @@ function scalarSchema(type: string | undefined, nullable: boolean | undefined): 
   return { type: nullable ? [type, 'null'] : type };
 }
 
-function parameterSchema(parameter: ContractParameter): JsonObject {
+/** Whether a value can satisfy the declared scalar type; the generator does not check other types. */
+function matchesType(value: JsonValue, type: string | undefined, nullable: boolean | undefined): boolean {
+  if (value === null) return nullable === true || !type;
+  switch (type) {
+    case 'integer': return Number.isInteger(value);
+    case 'number': return typeof value === 'number' && Number.isFinite(value);
+    case 'string': return typeof value === 'string';
+    case 'boolean': return typeof value === 'boolean';
+    default: return true;
+  }
+}
+
+/** Documented enum values that no value of the declared type can equal, such as ambiguous numerals kept verbatim. */
+function incompatibleEnumValues(parameter: ContractParameter): JsonValue[] {
+  return (parameter.enum ?? []).filter((value) => !matchesType(value, parameter.type, parameter.nullable));
+}
+
+function parameterSchema(parameter: ContractParameter, includeEnum: boolean): JsonObject {
   return defined({
     ...scalarSchema(parameter.type, parameter.nullable),
     format: parameter.format,
     items: parameter.type === 'array' && parameter.itemsType ? { type: parameter.itemsType } : undefined,
-    enum: parameter.enum,
+    enum: includeEnum ? parameter.enum : undefined,
     default: parameter.default,
     minimum: typeof parameter.minimum === 'number' ? parameter.minimum : undefined,
     maximum: typeof parameter.maximum === 'number' ? parameter.maximum : undefined,
@@ -248,15 +266,20 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
       }
       const pointer = `${base}/parameters/${parameters.length}`;
       const isPath = parameter.location === 'path';
+      // A partial enum would reject documented values, so an enum with any incompatible value is omitted whole.
+      const incompatible = incompatibleEnumValues(parameter);
       parameters.push(defined({
         name: parameter.name,
         in: parameter.location,
         required: isPath ? true : parameter.required === true ? true : undefined,
         description: parameter.description,
         example: parameter.example,
-        schema: parameterSchema(parameter),
+        schema: parameterSchema(parameter, !incompatible.length),
       }) as JsonObject);
-      record(pointer, contract, [parameter], isPath ? [PROJECTION_RULES.pathParameterRequired] : []);
+      record(pointer, contract, [parameter], [...(isPath ? [PROJECTION_RULES.pathParameterRequired] : []), ...(incompatible.length ? [PROJECTION_RULES.incompatibleEnumOmitted] : [])]);
+      if (incompatible.length) {
+        flag(contract, 'enum-type-mismatch', `Parameter ${parameter.name} (${parameter.location}) is typed ${parameter.type} but documents ${JSON.stringify(incompatible)}, kept verbatim; the enum ${JSON.stringify(parameter.enum)} was omitted.`, { pointer: `${pointer}/schema`, evidenceIds: [...parameter.evidenceIds] });
+      }
     }
     for (const name of [...contract.operation.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1])) {
       if (contract.parameters.some((parameter) => parameter.location === 'path' && parameter.name === name)) continue;

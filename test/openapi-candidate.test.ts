@@ -12,7 +12,7 @@ import { createDefaultProviderRegistry, htmlDocumentationSource } from '../src/s
 import { buildClaimGroups } from '../src/evidence/claim-groups.js';
 import { mergeDuplicateCandidates } from '../src/evidence/manual-contracts.js';
 import { projectResolvedContract } from '../src/reconciliation/resolved.js';
-import { buildOpenApiCandidate, writeOpenApiCandidate, type OpenApiCandidatePackage } from '../src/output/openapi-candidate.js';
+import { buildOpenApiCandidate, PROJECTION_RULES, writeOpenApiCandidate, type OpenApiCandidatePackage } from '../src/output/openapi-candidate.js';
 import { buildResponseCatalog, type ResponseCatalogArtifact } from '../src/output/response-catalog.js';
 import { OPENAPI_PROVENANCE_SCHEMA_PATH, OPENAPI_UNRESOLVED_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
@@ -166,4 +166,37 @@ test('imported and generated specifications preserve normalized operation identi
   assert.deepEqual(operations(reimported), operations(imported));
   const parameters = (result: ExtractionResult) => result.operationCandidates.flatMap((operation) => (operation.contract.parameters ?? []).map((parameter) => `${operation.id} ${parameter.location}:${parameter.name}:${parameter.type ?? ''}:${parameter.required}`)).sort();
   assert.deepEqual(parameters(reimported), parameters(imported));
+});
+
+async function enumPage(allowedValues: string): Promise<ExtractionResult> {
+  return registry.extract(htmlDocumentationSource({
+    url: 'https://docs.example.test/offsets',
+    contentType: 'text/html',
+    html: `<main><h1>List offsets</h1><pre>GET https://api.example.test/offsets?shift=0</pre>
+      <table><tr><th>Parameter</th><th>Type</th><th>Allowed values</th></tr>
+      <tr><td>shift</td><td>integer</td><td>${allowedValues}</td></tr></table></main>`,
+  }), capturedAt);
+}
+
+test('an enum with values its declared type cannot hold is omitted and listed as unresolved', async () => {
+  const candidate = generate([await enumPage('<code>−۱</code>, <code>۰</code>')]);
+  await independentlyValid(candidate.document);
+  assert.deepEqual(validateArtifact(OPENAPI_UNRESOLVED_SCHEMA_PATH, candidate.unresolved), []);
+  const shift = (candidate.document.paths as any)['/offsets'].get.parameters.find((parameter: any) => parameter.name === 'shift');
+  assert.deepEqual(shift.schema, { type: 'integer' }, 'no partial enum that would reject a documented value');
+  const entries = candidate.unresolved.entries.filter((entry) => entry.kind === 'enum-type-mismatch');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].pointer, '/paths/~1offsets/get/parameters/0/schema');
+  assert.match(entries[0].summary, /shift \(query\) is typed integer but documents \["−۱"\]/);
+  assert.match(entries[0].summary, /the enum \["−۱",0\] was omitted/);
+  assert.ok(entries[0].evidenceIds.length > 0);
+  const provenance = candidate.provenance.entries.find((entry) => entry.pointer === '/paths/~1offsets/get/parameters/0');
+  assert.deepEqual(provenance?.projectionRules, [PROJECTION_RULES.incompatibleEnumOmitted]);
+});
+
+test('an enum whose values all match the declared type is emitted unchanged', async () => {
+  const candidate = generate([await enumPage('<code>-1</code>, <code>۰</code>, <code>2</code>')]);
+  const shift = (candidate.document.paths as any)['/offsets'].get.parameters.find((parameter: any) => parameter.name === 'shift');
+  assert.deepEqual(shift.schema, { type: 'integer', enum: [-1, 0, 2] });
+  assert.equal(candidate.unresolved.entries.some((entry) => entry.kind === 'enum-type-mismatch'), false);
 });

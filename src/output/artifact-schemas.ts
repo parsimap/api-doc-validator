@@ -28,7 +28,7 @@ export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
 export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
 export const RESPONSE_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
 export const OPENAPI_PROVENANCE_SCHEMA_VERSION = '1.0.0' as const;
-export const OPENAPI_UNRESOLVED_SCHEMA_VERSION = '1.0.0' as const;
+export const OPENAPI_UNRESOLVED_SCHEMA_VERSION = '1.1.0' as const;
 export const PLUGINS_SCHEMA_VERSION = '1.0.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
@@ -1170,7 +1170,7 @@ export const openApiUnresolvedSchema: JsonSchema = {
         properties: {
           id: nonEmptyString,
           operationId: nonEmptyString,
-          kind: { enum: ['conflicting-evidence', 'observed-undocumented-status', 'inexpressible-fact', 'undeclared-path-parameter', 'no-documented-response', 'circular-schema', 'unstructured-authentication', 'duplicate-operation-id', 'conflicting-security-scheme', 'body-parameter-not-projected'] },
+          kind: { enum: ['conflicting-evidence', 'observed-undocumented-status', 'inexpressible-fact', 'undeclared-path-parameter', 'no-documented-response', 'circular-schema', 'unstructured-authentication', 'duplicate-operation-id', 'conflicting-security-scheme', 'body-parameter-not-projected', 'enum-type-mismatch'] },
           summary: nonEmptyString,
           pointer: { type: 'string', pattern: '^/' },
           subjectIds: stringArray,
