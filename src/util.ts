@@ -53,7 +53,8 @@ export async function writeCompactJson<T>(file: string, value: T, secrets: strin
 
 export async function writeText<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
   await ensureDir(path.dirname(file));
-  await fs.writeFile(file, redactString(String(value), secrets), 'utf8');
+  // Text files are validator-written reports; relative links to package artifacts keep resolving.
+  await fs.writeFile(file, redactString(String(value), secrets, 'report'), 'utf8');
 }
 
 export async function readJson<T = unknown>(file: string): Promise<T> {
