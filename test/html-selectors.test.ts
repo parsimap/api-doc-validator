@@ -143,3 +143,18 @@ test('endpoint block attributes outrank identities inferred from block examples'
   assert.equal(deleteRoute.endpoint?.evidence?.source, 'attribute:data-method+data-path');
   assert.equal(deleteRoute.parameters.find((parameter) => parameter.name === 'route_id')?.location, 'path');
 });
+
+test('example selectors that match the <code> inside a <pre> keep the example', () => {
+  const html = `<main><section data-method="GET" data-path="/widgets">
+    <h1>GET /widgets</h1><h2>Request</h2>
+    <pre><code class="request">curl 'http://127.0.0.1:43182/widgets?selector=proof'</code></pre>
+    <pre><code>GET http://127.0.0.1:43182/not-a-request</code></pre>
+    <h2>Response example</h2><pre><code class="response">{"ok":true}</code></pre>
+    <pre><code>{"unrelated":true}</code></pre></section></main>`;
+  const contract = extractDocumentationPage({ url: 'http://127.0.0.1:43181/docs/page', html }, {
+    requestExampleSelector: '.request',
+    responseExampleSelector: '.response',
+  });
+  assert.deepEqual(contract.sampleRequests.map((request) => request.url), ['http://127.0.0.1:43182/widgets?selector=proof']);
+  assert.deepEqual(contract.sampleResponses.map((response) => response.value), [{ ok: true }]);
+});
