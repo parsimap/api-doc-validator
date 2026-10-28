@@ -155,7 +155,7 @@ The baseline is the documented example. Additional bounded probes are generated 
 
 Probe selection is fair across probe families before applying the configured per-endpoint cap, so one large enum or optional-parameter set cannot starve boundary/negative probes.
 
-Probes never remove or alter a credential. A parameter carries a credential when its name is a configured `auth.query` / `auth.headers` name (or one an authentication provider owns), or when its documented value is a placeholder such as `YOUR_API_KEY` or `{{apiKey}}`. Probes for such a parameter (for example a required-omission probe for `key`) are listed under `omitted` in `probe-plan.json` with the reason, and are never sent. When the baseline still carries an unresolved placeholder, no probe that would drop it is planned either.
+Probes never remove or alter a credential. A parameter carries a credential when its name is a configured `auth.query` / `auth.headers` name (or one an authentication provider owns), or when its documented value is a placeholder such as `YOUR_API_KEY` or `{{apiKey}}`. Every built-in and plugin probe's actual request is compared with the baseline: a probe that removes, adds or changes a credential query parameter or header (for example a required-omission probe for `key`, or a plugin probe that drops `Authorization` while naming another parameter as its basis) is listed under `omitted` in `probe-plan.json` with the reason, and is never sent. Configured schemes count by the header or query parameter they resolve to. When the baseline still carries an unresolved placeholder, no probe that would drop it is planned either.
 
 ### Rich execution state
 

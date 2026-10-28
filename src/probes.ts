@@ -116,37 +116,76 @@ function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfi
   return base;
 }
 
+interface ProtectedCredentials {
+  /** Query names that carry a credential, with why. */
+  query: Map<string, string>;
+  /** Header names (lowercase) that carry a credential, with why. */
+  headers: Map<string, string>;
+}
+
 /**
- * Why a parameter carries a credential, or null. Credentials come from configured authentication,
- * names an authentication provider owns, and credential placeholders in the documented request.
+ * Names that carry a credential: configured authentication (after scheme resolution, so bearer,
+ * basic, api-key and cookie credentials are headers or query parameters here), names an
+ * authentication provider owns, and documented or baseline values that are credential placeholders.
  */
-function credentialReason(p: ParameterContract, baseline: MaterializedRequest, config: ProbeConfig, credentialNames?: CredentialNames): string | null {
-  const named = (names: string[]) => names.some((name) => name.toLowerCase() === p.name.toLowerCase());
-  if (p.location === 'query' && named([...Object.keys(config.auth?.query ?? {}), ...(credentialNames?.query ?? [])])) return 'it is a configured credential';
-  if (p.location === 'header' && named([...Object.keys(config.auth?.headers ?? {}), ...(credentialNames?.headers ?? [])])) return 'it is a configured credential';
-  const documented = [p.example, p.default, p.location === 'query' ? new URL(baseline.url).searchParams.get(p.name) : null];
-  if (documented.some((value) => typeof value === 'string' && isCredentialPlaceholder(value))) return 'its documented value is a credential placeholder';
-  return null;
+function protectedCredentials(baseline: MaterializedRequest, contract: DocumentationContract, config: ProbeConfig, credentialNames?: CredentialNames): ProtectedCredentials {
+  const query = new Map<string, string>();
+  const headers = new Map<string, string>();
+  for (const name of [...Object.keys(config.auth?.query ?? {}), ...(credentialNames?.query ?? [])]) query.set(name, 'it is a configured credential');
+  for (const name of [...Object.keys(config.auth?.headers ?? {}), ...(credentialNames?.headers ?? [])]) headers.set(name.toLowerCase(), 'it is a configured credential');
+  for (const [name, value] of new URL(baseline.url).searchParams) {
+    if (!query.has(name) && isCredentialPlaceholder(value)) query.set(name, 'its documented value is a credential placeholder');
+  }
+  for (const [name, value] of Object.entries(baseline.headers ?? {})) {
+    if (!headers.has(name.toLowerCase()) && isCredentialPlaceholder(value)) headers.set(name.toLowerCase(), 'its documented value is a credential placeholder');
+  }
+  for (const p of contract.parameters ?? []) {
+    if (![p.example, p.default].some((value) => typeof value === 'string' && isCredentialPlaceholder(value))) continue;
+    if (p.location === 'query' && !query.has(p.name)) query.set(p.name, 'its documented value is a credential placeholder');
+    if (p.location === 'header' && !headers.has(p.name.toLowerCase())) headers.set(p.name.toLowerCase(), 'its documented value is a credential placeholder');
+  }
+  return { query, headers };
+}
+
+function headerValue(request: MaterializedRequest, lowerName: string): string | undefined {
+  return Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === lowerName)?.[1];
+}
+
+/**
+ * What a probe's request does to credentials, compared with the baseline it was derived from: a
+ * protected query parameter or header that is removed, added, or set to a different value.
+ */
+function credentialChanges(request: MaterializedRequest, baseline: MaterializedRequest, credentials: ProtectedCredentials): string[] {
+  const before = new URL(baseline.url).searchParams;
+  const after = new URL(request.url).searchParams;
+  const changes: string[] = [];
+  for (const [name, reason] of credentials.query) {
+    if (JSON.stringify(before.getAll(name)) !== JSON.stringify(after.getAll(name))) changes.push(`query parameter ${name} (${reason})`);
+  }
+  for (const [name, reason] of credentials.headers) {
+    if (headerValue(baseline, name) !== headerValue(request, name)) changes.push(`header ${name} (${reason})`);
+  }
+  return changes;
 }
 
 /**
  * Probes never remove or alter a credential: that would send unauthenticated traffic, which is
- * authentication-bypass testing. A probe that drops an unresolved placeholder the baseline still
- * carries would likewise send a request the baseline itself may not send. Such probes stay visible
- * as omissions with their reason.
+ * authentication-bypass testing. The decision compares each probe's actual request with the
+ * baseline, so it holds for built-in and plugin probes alike, whatever parameter a probe claims as
+ * its basis. A probe that drops an unresolved placeholder the baseline still carries is held back
+ * the same way. Such probes stay visible as omissions with their reason.
  */
 function protectCredentials(cases: VerificationCase[], baseline: MaterializedRequest, contract: DocumentationContract, config: ProbeConfig, credentialNames?: CredentialNames) {
-  const reasons = new Map(contract.parameters.map((p) => [`${p.location}:${p.name}`, credentialReason(p, baseline, config, credentialNames)]));
+  const credentials = protectedCredentials(baseline, contract, config, credentialNames);
   const baselineUnresolved = hasUnresolvedPlaceholder(baseline);
   const kept: VerificationCase[] = [];
   const protectedCases: VerificationCase[] = [];
   const omissionReasons: Record<string, string> = {};
   for (const testCase of cases) {
-    const location = typeof testCase.probe?.location === 'string' ? testCase.probe.location : 'query';
-    const reason = testCase.parameter ? reasons.get(`${location}:${testCase.parameter}`) : null;
-    if (reason) {
+    const changes = credentialChanges(testCase.request, baseline, credentials);
+    if (changes.length) {
       protectedCases.push(testCase);
-      omissionReasons[testCase.id] = `Not planned: parameter ${testCase.parameter} carries a credential (${reason}); probes never remove or alter credentials.`;
+      omissionReasons[testCase.id] = `Not planned: the probe would remove or alter a credential: ${changes.join('; ')}. Probes never remove or alter credentials.`;
     } else if (baselineUnresolved && !hasUnresolvedPlaceholder(testCase.request)) {
       protectedCases.push(testCase);
       omissionReasons[testCase.id] = 'Not planned: the baseline request has an unresolved credential placeholder that this probe would drop.';
