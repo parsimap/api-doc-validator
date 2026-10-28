@@ -1,11 +1,9 @@
 {
-  "description": "Known product failures are matched by case, assertion name and normative source. Any additional assertion failure remains unexpected.",
+  "description": "Known product failures are matched by case, assertion name and normative source. Any additional assertion failure remains unexpected. Issues are GitHub issue numbers in parsimap/api-doc-validator.",
   "cases": {
-    "IA-075-short-1": {"issues": ["IA-D005"], "failures": [
+    "IA-075-short-1": {"issues": [53], "failures": [
       {"name": "artifact graph and semantic integrity", "source": "docs/phase-1-3-test-contract-matrix.md"}
     ]}
   },
-  "libraryCases": {},
-  "documentationOnly": [],
-  "gates": {"test:mutation": ["IA-D009"]}
+  "libraryCases": {}
 }

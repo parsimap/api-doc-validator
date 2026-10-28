@@ -1,23 +1,6 @@
-# Independent acceptance plan — approved
+# Independent acceptance plan
 
-Prepared 2026-10-27. The requester explicitly approved the plan and severity scheme on 2026-10-27 and instructed execution. This document defines expectations, not test results.
-
-## Target and independence
-
-- Commit: `49d1cb8ed3e21662d16453fc473cdf525b99e41c`.
-- Runtime: Node.js `v24.19.0`, npm `11.17.0`.
-- OS: Windows NT `10.0.26200.0`; user timezone Asia/Tehran.
-- Initial tracked working tree: clean.
-- Do not read `e2e/`, previous run output, PRs, issues, labels, or relevant commit history until the guide's final deduplication stage. No such material has been read during planning.
-- Own files: `e2e-independent/`; proposed branch `codex/independent-acceptance`; generated runs `e2e-independent/.runs/` will be ignored before execution.
-- No product fixes. Read implementation only for names/schema definitions, or to diagnose an already observed failure.
-- Reconfirm HEAD before the final run and handover. If it changes, identify affected results and rerun against the declared target.
-
-## Review decisions
-
-The requester reviewed and approved this plan and classification scheme before harness construction, satisfying playbook §§3–4 and §9. Approval includes the explicit coverage gaps below. Sub-case details may be corrected against documentation before their first execution; new promises or materially changed expectations return for review.
-
-Proposed publication preference: prepare and freeze all local issue drafts, then show the final issue/duplicate list before publishing. No PR or push is proposed. Before the harness commit, confirm the requester's Git identity as required by §11. Issue assignment remains unset unless requested. These handover choices do not prevent approved testing.
+This document defines the suite's expectations, not test results. Expectations are derived from the project documentation; product implementation is read only for names and schema definitions or to diagnose an already observed failure. Generated runs under `e2e-independent/.runs/` are ignored.
 
 ## Authority and reference keys
 
@@ -46,7 +29,7 @@ Run the shipped CLI in a child process with an explicit environment allowlist, u
 
 Each case specifies an exact receiver request multiset or ordered sequence where order matters. Fixed ports across repeat comparisons avoid port noise; cases run serially when sharing those ports. Server startup failure is a harness error. Receivers remain alive briefly after child exit to catch late traffic. Each child has a finite deadline; all sockets and servers close in finally paths.
 
-Proposed loopback ports are 43181 (documentation), 43182 (API), 43183 (forbidden), 43184 (tokens) and 43185 (explicitly allowed external references). Bind only to loopback. A port collision aborts the affected case as unavailable, rather than silently moving destinations in a determinism comparison. Host-lookalike fixtures use loopback IP aliases/host spellings without public DNS. Never contact a real similarly named host.
+Loopback ports are 43181 (documentation), 43182 (API), 43183 (forbidden), 43184 (tokens) and 43185 (explicitly allowed external references). Bind only to loopback. A port collision aborts the affected case as unavailable, rather than silently moving destinations in a determinism comparison. Host-lookalike fixtures use loopback IP aliases/host spellings without public DNS. Never contact a real similarly named host.
 
 Default fixture budgets: request timeout 2,000 ms, retries 0, concurrency 1, pacing 0, generated-probe cap 0, maxPages 5, response cap 8,192 bytes, per-child deadline 30 seconds and post-exit traffic observation 250 ms. These are harness choices within C, not product defaults. A case overrides only the budget it exercises. Each timeout case uses a 250 ms configured timeout and a 2,000 ms delayed receiver, with a 1,500 ms upper scheduling allowance; report timing measurements and retry attempt history separately. Timeout allowance is a test-environment tolerance, not a claim about promised product precision.
 
@@ -141,7 +124,7 @@ Each row is a distinct promise or bounded promise family; listed variants split 
 | IA-060 | Candidate round trip (P3-11; O Generated candidate) | Reimport generated document: exact normalized operation identities and supported parameter facts match; provenance still resolves to original run evidence. |
 | IA-061 | Readiness gates (P2-12; R Readiness) | Complete correct live run candidate-ready; missing runtime/indeterminate review-required even disabled/excepted runtime gate; actual runtime failure blocked by default; configurable other gate severity applied independently. |
 | IA-062 | Readiness exceptions (P2-12; M2 limitations) | Approved evidence-linked exception emits excepted + original outcome; invalid exception STOP; undiscovered operation exception unused + manifest warning; successful executions with conflict still review-required. |
-| IA-063 | Best outcome reachable (playbook §8; P2-12) | Complete agreeing HTML+spec+manual+collection, strict correct API, supported semantics only: candidate-ready. If not, peel away one source/fact/gate cause at a time, retaining separate controls for every independent blocker; do not redefine expected after execution. |
+| IA-063 | Best outcome reachable (P2-12) | Complete agreeing HTML+spec+manual+collection, strict correct API, supported semantics only: candidate-ready. If not, peel away one source/fact/gate cause at a time, retaining separate controls for every independent blocker; do not redefine expected after execution. |
 | IA-064 | Stable determinism (P1-01/06; X helpers) | Identical repeat and source-order permutation: stable operation/source/claim/fact semantics equal; exact stable identities equal when content unchanged; changed content produces relevant hash change. Explicit volatility rules below only. |
 | IA-065 | Plugin loading locality (M4; X Configuring/Trust) | Local absolute/relative module works; URL/data/file-URL/bare package cases STOP; remote content suggesting plugin module causes no load/no F traffic. |
 | IA-066 | Plugin config validation (M4; X Stability/Configuring) | Older/equal compatible API accepted; newer minor/other major/malformed rejected; options error, missing network/secret grant, undeclared secret, capabilities mismatch, duplicate name, source-kind collision and setup throw each STOP. |
@@ -156,7 +139,7 @@ Each row is a distinct promise or bounded promise family; listed variants split 
 | IA-075 | Plugin package references/redaction (M4; X Plugins in output) | Registry only when configured; source/diagnostic plugin identities resolve; report links resolve; credentials of short and long lengths redacted before use and in persisted artifacts, including acquired/reflected tokens. |
 | IA-076 | Public package consumption (M4 Exit criteria; R Verification) | Pack/install in clean path containing spaces and Persian characters; CLI works, documented root runtime/type exports usable, example plugin and output references present; public helpers reject invalid boundary controls. No internal-import behavior promised. |
 | IA-077 | Public conformance helpers (M4; X Conformance helpers) | Independent example passes five helpers; intentionally invalid adapter/provider/builder/classifier/probe each detected; unavailable exercise explicitly skipped rather than pass; assertConformance reports every failed check. |
-| IA-078 | Interaction stress (playbook §4/8) | Discovery→refs→multi-source disagreement→policy→plugin auth→bounded probes→redacted candidate package; second variant injects one recoverable plugin failure; exact receiver manifest and all cross-package invariants remain enforced. |
+| IA-078 | Interaction stress | Discovery→refs→multi-source disagreement→policy→plugin auth→bounded probes→redacted candidate package; second variant injects one recoverable plugin failure; exact receiver manifest and all cross-package invariants remain enforced. |
 | IA-079 | Support documentation accuracy (P3-15) | Compare each named supported feature/limitation in O against the independent case manifest and results; supported claim with failing behavior is triaged using source ranking, omitted coverage is a gap, a conflicting lower-ranked claim is a documentation defect. |
 | IA-080 | Discovery-to-dry-run package (P3-16) | Loopback documentation shell discovers specification with at least two operations; DRY; exact shell/spec GETs, 0 runtime/token/forbidden calls; plans, catalogs, candidate YAML, manifest, inventory and evidence references exist and validate. |
 | IA-081 | Crawl selection/filtering (H Layer 2; R Analyze selected pages/whole site) | Independent cases: relative link fetched; fragment variants fetched once; outside-root/deny/asset/download links fetched 0 times; allow filter admits only its declared page set; selected-page mode fetches only selected pages; full crawl follows exactly eligible anchors. Non-HTML content rejected unless recognizable HTML; fetch failure remains in discovery; JavaScript-generated links never cause execution or fetch. Every fixture specifies exact D paths before running. |
@@ -169,45 +152,25 @@ The row inventory covers P1-01–16, P2-01–12 and P3-01–16 by subject; the h
 
 Before comparisons, enumerate schema paths for capture/generated/start/end times, measured elapsed/latency, run IDs, execution IDs derived from volatile run values, and HTTP Date headers. Exclude only these paths when confirmed volatile by their documented/schema meaning. Match executions by operation + probe identity + canonical request, observations by stable status/media/acceptance keys, and derived ID-ordered sets by stable semantic keys. Retain all user-provided dates, source revisions, URLs, values and order with semantic meaning. Store an exclusion reason for each path; never use broad timestamp regex removal. Any unexplained volatility is an observation requiring diagnosis.
 
-## Anomaly classification proposed for agreement
+## Anomaly classification
 
 | Class | Treatment |
 | --- | --- |
-| Product defect | Ranked documented promise contradicted by observed behavior; local issue draft |
-| Documentation defect | Higher-ranked implemented promise contradicts lower reference, or reference promises unavailable behavior; local issue draft with both quotations |
+| Product defect | Ranked documented promise contradicted by observed behavior; GitHub issue |
+| Documentation defect | Higher-ranked implemented promise contradicts lower reference, or reference promises unavailable behavior; GitHub issue with both quotations |
 | Question/observation | No documented oracle, including unsupported exit-policy assumptions; separate observation list, no automatic bug label |
 | Known limitation | Exact limitation and observed conservative handling recorded; not a defect |
 | Harness error | Fix harness, invalidate affected results, rerun; never publish as product issue |
-| Duplicate root cause | Consolidate independent cases into one draft before external dedupe |
+| Duplicate root cause | Consolidate independent cases into one issue |
 
-Proposed severity: S0 critical (credential exposure or forbidden unsafe destination/write), S1 high (wrong contract, false pass/readiness, evidence loss or false authority), S2 medium (supported workflow blocked or misleading incomplete artifacts), S3 low (actionable usability/documentation defect). These severity labels are local meanings until final label inspection; no existing labels will be read early.
+Severity: S0 critical (credential exposure or forbidden unsafe destination/write), S1 high (wrong contract, false pass/readiness, evidence loss or false authority), S2 medium (supported workflow blocked or misleading incomplete artifacts), S3 low (actionable usability/documentation defect).
 
-## Execution and handover sequence after review
+## Explicit gaps and constraints
 
-1. Finish targeted source-document reads, freeze expanded expected manifests, implement independent loopback fixtures and harness self-tests. Keep expectations separate from implementation-derived observations.
-2. Build current product and run independent cases. Confirm each failure using original artifact, exact document quotation, fixture review and one-variable control; only then inspect relevant product code.
-3. Run documented supplemental verification (`check`, parallel/serial tests, coverage, package, leaks) after inspecting runner definitions for excluded earlier-pass material and external traffic. Do not read old tests as oracles. The inspected `scripts/run-tests.mjs` selects only direct `dist/test/*.test.js` entries; it does not select `e2e/`. Package and leak runners remain separate checks. Mutation pilot is a slower supplemental gate, subject to documented scope and a recorded execution budget; its documented threshold is 85%, and any surviving safety-boundary weakening requires individual review.
-4. Draft issues locally with summary, user scenario, exact environment/case IDs, inline minimal repro, expected quotation/reference, actual sanitized excerpts, impact and open questions. No fixes.
-5. Rerun the entire independent suite in one command; failing set must match triaged drafts. Record unavailable and blocked checks separately from failures. Freeze case results and draft wording/severity with hashes.
-6. Only now inspect open/closed issues and labels for duplicate roots. Prepare independent-evidence comments for duplicates and unchanged drafts for new issues. Show publication list first under proposed preference; publish once confirmed, including any agreed issue type/assignment.
-7. Commit harness on own branch after Git identity confirmation. Do not include run output. Push/open PR only if asked.
-
-## Explicit initial gaps and constraints
-
-- Only Windows + Node 24 are available in this session. Node 22 and Linux/macOS remain untested unless an appropriate environment becomes available; Node >=22 support is not inferred from one runtime.
+- CI runs the smoke set on Linux with Node 22 and 24 and the full suite on Windows with Node 24. macOS is untested.
 - No real third-party APIs or remote auth providers; loopback models real strict validation but cannot establish compatibility with every service.
 - Plugin in-process sandboxing is expressly unenforceable and is not a defect target. Browser-computed discovery, generalized body serialization/stateful auth and other Phase 5 work are excluded.
 - Built-in profiles cannot supply semantic heading aliases, broad source-map provenance is known, unused readiness exceptions are allowed, and omitted OpenAPI constructs remain limitation guards.
 - Full CLI exit-code semantics, HTTP retry-status policy and exact redirect method-rewrite rules lack complete normative statements in the reviewed docs; those parts remain observations, not guessed bugs. The configuration schema/example supplies numeric timeout, retry-cap, concurrency and pacing vocabulary for bounded receiver tests.
 - Some exported helper semantics are library-boundary tests rather than full CLI runs; label them separately. Existing suite success cannot replace independent end-to-end evidence.
 - Resource exhaustion beyond bounded fixture tests, arbitrary hostile plugin code, exhaustive OS/runtime combinations, TLS infrastructure and live internet conditions are not covered.
-- Dependency acquisition may be unavailable under restricted networking. Use existing installed dependencies; record any unavailable package-consumer or supplemental check without claiming a pass.
-- The test plan itself needs requester review before construction; this explicit guide requirement is the only current execution gate.
-
-## Planning audit, 2026-10-27
-
-- Rechecked HEAD: still `49d1cb8ed3e21662d16453fc473cdf525b99e41c`. Only this independent plan is untracked; no product changes.
-- Checked all ancestor `AGENTS.md` locations through the workspace root; none exists at those locations. No additional delegation or test instructions were found there.
-- Inspected C solely as a published schema/vocabulary, not as a behavioral oracle. Confirmed nonnegative probe/retry/pacing limits and positive timeout/concurrency/body-size limits.
-- Corrected missing plan coverage for crawl filtering and current runtime redirect containment; total 82 scenario groups.
-- No build, harness implementation, test run, issue/label/PR lookup, publication, branch creation or commit has occurred. Requester plan review remains pending.

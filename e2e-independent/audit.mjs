@@ -5,7 +5,6 @@ import {cases} from './catalog.mjs';
 import {classifyCaseFailures} from './triage.mjs';
 
 const label=process.argv.find(value=>value.startsWith('--label='))?.slice(8);
-const updateDocs=process.argv.includes('--update-docs');
 if(!label||!/^[A-Za-z0-9._-]+$/.test(label))throw new Error('A safe existing run label is required');
 const runDir=path.join(SUITE,'.runs',label);
 const optionalJson=async(file,fallback=null)=>{try{return await json(file);}catch(error){if(error.code==='ENOENT')return fallback;throw error;}};
@@ -42,7 +41,6 @@ const coverageText=coverage.join('\n');
 const reportText=report.join('\n')+'\n';
 await writeFile(path.join(runDir,'COVERAGE.md'),coverageText);
 await writeFile(path.join(runDir,'REPORT.md'),reportText);
-if(updateDocs){await writeFile(path.join(SUITE,'COVERAGE.md'),coverageText);await writeFile(path.join(SUITE,'REPORT.md'),reportText);}
 
 const failed=triage.unknownFailures.length||triage.unexpectedFailures.length||triage.missingExpectedFailures.length||missingCaseExecutions.length||environmentProblems.length||unknownLibraryFailures.length||unexpectedlyPassingLibrary.length||!packagePassed||groupsWithoutEvidence.length;
 console.log(JSON.stringify({label,counts:summary.counts,knownFailures:triage.knownFailing.map(item=>item.case),unknownFailures:triage.unknownFailures.map(item=>item.case),unexpectedFailures:triage.unexpectedFailures.map(item=>item.case),missingExpectedFailures:triage.missingExpectedFailures.map(item=>item.case),missingCaseExecutions,environmentProblems,unknownLibraryFailures,unexpectedlyPassingLibrary,packagePassed,groupsWithoutEvidence}));

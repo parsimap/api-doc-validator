@@ -28,5 +28,3 @@ for(const secret of ['xy','7','~'])add({id:`IA-075-short-${secret.length}${secre
  // These cases assert exact credential-bearing fields and retain all schema/graph invariants instead.
  return {sources:[{id:'manual',kind:'manual/contract',location:file}],plugins:[{module,allowNetwork:true,options:{tokenUrl:`${ORIGINS.token}/token`}}],auth:{type:'plugin',provider:'ia-auth'}};
 },verify:c=>{const raw=Object.entries(c.artifacts).find(([n])=>n.includes('/evidence/')&&!n.endsWith('index.json'))?.[1];c.assert.equal('returned short credential reaches API',c.traffic.find(e=>e.destination==='api')?.headers['x-private'],secret,SOURCE.plugin);c.assert.equal('short header value is redacted',raw?.request?.headers?.['X-Private']??raw?.request?.headers?.['x-private'],'[REDACTED]',SOURCE.plugin);c.assert.equal('reflected short credential is redacted',raw?.response?.json?.credential,'[REDACTED]',SOURCE.plugin);}});
-
-

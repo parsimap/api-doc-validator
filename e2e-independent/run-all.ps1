@@ -1,7 +1,6 @@
 param(
  [string]$Label=('final-'+(Get-Date -Format 'yyyyMMdd-HHmmss')),
  [switch]$Ci,
- [switch]$UpdateDocs,
  [switch]$ReuseInstalledDependencies
 )
 $ErrorActionPreference='Stop'
@@ -39,7 +38,6 @@ try {
  if($commit -ne $endCommit){$results += [pscustomobject]@{gate='unchanged target commit';exit=1}}else{$results += [pscustomobject]@{gate='unchanged target commit';exit=0}}
  [pscustomobject]@{commit=$commit;endCommit=$endCommit;runtime=(& node --version);gates=$results;label=$Label} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $runStorage ($Label+'-gates.json'))
  $auditArguments=@('e2e-independent/audit.mjs',"--label=$Label")
- if($UpdateDocs){$auditArguments+='--update-docs'}
  & node @auditArguments
  $results += [pscustomobject]@{gate='triage completeness audit';exit=$LASTEXITCODE}
  [pscustomobject]@{commit=$commit;endCommit=$endCommit;runtime=(& node --version);gates=$results;label=$Label} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $runStorage ($Label+'-gates.json'))
