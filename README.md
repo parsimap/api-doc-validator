@@ -419,7 +419,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `headings.request`, `.requiredParameters`, `.optionalParameters`, `.responseSchema` | Extra heading names for these sections |
 | `tableColumns.<role>` | Extra parameter-table header names (`name`, `type`, `required`, `description`, `example`, `default`, `allowed`, `location`, `min`, `max`) |
 | `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
-| `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples |
+| `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
 Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
