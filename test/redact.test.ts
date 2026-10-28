@@ -160,7 +160,7 @@ test('an encoded Basic authorization reflected into a nested URL is redacted', (
   assert.equal(redactString(reflected, secrets), 'http://127.0.0.1:43182/echo?auth=[REDACTED]');
 });
 
-test('a one-character credential is redacted without corrupting timestamps or identifiers', () => {
+test('a one-character credential is redacted from content without corrupting timestamps or identifiers', () => {
   const secrets = collectSecrets({ auth: { headers: {}, query: {} }, runtimeSecrets: new Set(['7', '10']) });
   const artifact = {
     startedAt: '2026-10-27T09:11:47.274Z',
@@ -176,6 +176,56 @@ test('a one-character credential is redacted without corrupting timestamps or id
     body: '{"ok":true,"credential":"[REDACTED]"}',
     note: 'sent [REDACTED] at 2026-10-27T09:11:47Z with code [REDACTED]',
   });
+});
+
+test('short credentials embedded in surrounding letters or digits are removed from content', () => {
+  assert.equal(redactString('prefixxysuffix', ['xy']), 'prefix[REDACTED]suffix');
+  assert.equal(redactString('order-17-ok', ['7']), 'order-1[REDACTED]-ok');
+  assert.deepEqual(
+    redactDeep({ json: { id: 'prefix-xy-1', status: 'xyz' }, scalarValues: ['axyb'], applicationStatusLiterals: ['zxy'] }, ['xy']),
+    { json: { id: 'prefix-[REDACTED]-1', status: '[REDACTED]z' }, scalarValues: ['a[REDACTED]b'], applicationStatusLiterals: ['z[REDACTED]'] },
+    'metadata-shaped values inside captured content are still content',
+  );
+  assert.equal(redactDeep('documented-example-1', ['1'], 'body'), 'documented-example-[REDACTED]', 'a top-level request body is content');
+});
+
+test('validator references, IDs, versions, hashes, and vocabulary keep their form under short credentials', () => {
+  const artifact = {
+    artifact: 'evidence/documented-example-1.json',
+    executionId: 'documented-example-1',
+    claimGroupId: 'claim-group:d07316ea8bd1183ecfd7c9d8',
+    operationId: 'operation:get:/v1/widgets',
+    pointer: 'operations/0/responseFields/1/type',
+    schemaVersion: '1.1.0',
+    revision: { kind: 'sha256', value: '51f04ee8844b88b94ba5530cbc1671bd9f200e21b68bdc48efc8e3f60608b065' },
+    readiness: 'review-required',
+    code: 'PARAMETERS_UNAVAILABLE',
+  };
+  assert.deepEqual(redactDeep(artifact, ['1', 're', 'A']), artifact);
+});
+
+test('a credential equal to or longer than a metadata token is still redacted there', () => {
+  const timestamp = '2026-10-27T09:11:47.274Z';
+  assert.deepEqual(redactDeep({ startedAt: timestamp, json: { issuedAt: `at ${timestamp}` } }, [timestamp]), { startedAt: '[REDACTED]', json: { issuedAt: 'at [REDACTED]' } });
+  assert.equal(redactDeep('review-required', ['review-required']), '[REDACTED]', 'a whole-value match is redacted at any length');
+  assert.equal(redactDeep('evidence/secret-abcdef.json', ['secret-abcdef']), 'evidence/[REDACTED].json', 'a long secret inside a reference is a leak, not a coincidence');
+});
+
+test('URLs keep their scheme and host but lose short credentials in user information, path, and query', () => {
+  const secrets = ['1', 'xy'];
+  assert.equal(redactString('http://127.0.0.1:43182/widgets?credential=1', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
+  assert.equal(redactString('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets), 'https://u:[REDACTED]@proxy.example.test/echo/prefix[REDACTED]suffix');
+});
+
+test('Markdown keeps relative link targets and timestamps while text loses short credentials', () => {
+  assert.equal(
+    redactString('1 decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=1)', ['1']),
+    '[REDACTED] decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=[REDACTED])',
+  );
+});
+
+test('one-pass replacement never rewrites a redaction marker that an earlier secret inserted', () => {
+  assert.equal(redactString('token abcdefgh and E', ['abcdefgh', 'E', 'D']), 'token [REDACTED] and [REDACTED]');
 });
 
 test('deep redaction handles nulls, arrays, JSON values, sensitive parents, and scalar values', () => {

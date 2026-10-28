@@ -210,7 +210,7 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
         method,
         url: redactUrl(request.url, secrets),
         headers: redactHeaders(request.headers, secrets),
-        body: request.body ? redactDeep(request.body, secrets) : undefined,
+        body: request.body ? redactDeep(request.body, secrets, 'body') : undefined,
       },
       attempts: attempts.map((a) => redactDeep(a, secrets)),
       response: redactDeep(final, secrets) as Execution['response'],
