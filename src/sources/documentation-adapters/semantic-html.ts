@@ -150,7 +150,7 @@ function structuredDiagnostics(
   }
 
   const unsupportedParameterTables = (source.tables ?? []).map((table, index) => ({ table, index }))
-    .filter(({ table }) => table.role !== 'response' && /parameter|request|query|header/i.test(table.heading ?? '') && !(table.normalizedHeaders ?? []).includes('name'));
+    .filter(({ table }) => table.role === 'parameters' && /parameter|request|query|header/i.test(table.heading ?? '') && !(table.normalizedHeaders ?? []).includes('name'));
   if (unsupportedParameterTables.length) {
     diagnostics.push({
       code: 'UNSUPPORTED_PARAMETER_TABLE_HEADERS',
