@@ -11,7 +11,7 @@ export default {
   ],
   testRunner: 'command',
   commandRunner: {
-    command: 'node --test dist/test/redact.test.js dist/test/runtime-redirects.test.js dist/test/http-retry.test.js dist/test/host-limiter.test.js dist/test/resource-boundaries.test.js dist/test/request-parser.test.js dist/test/request-builders-auth.test.js dist/test/http-boundaries.test.js dist/test/redaction-boundaries.test.js',
+    command: 'node --test dist/test/redact.test.js dist/test/redaction-properties.test.js dist/test/runtime-redirects.test.js dist/test/http-retry.test.js dist/test/host-limiter.test.js dist/test/resource-boundaries.test.js dist/test/request-parser.test.js dist/test/request-builders-auth.test.js dist/test/http-boundaries.test.js dist/test/redaction-boundaries.test.js',
   },
   coverageAnalysis: 'off',
   mutator: {

@@ -87,16 +87,31 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
   }
   for (const value of Object.values(config.auth?.query ?? {})) addKnown(value);
   for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field]);
-  // Declared plugin secrets and acquired credentials are also known credentials.
+  // Declared plugin secrets and acquired credentials are also known credentials. A plugin
+  // provider's header value such as `Bearer <token>` is also known by its token alone.
   // Stryker disable next-line ArrayDeclaration: a placeholder plugin entry has no secrets property, so it contributes nothing.
   const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
-  for (const value of known) addKnown(value);
+  for (const value of known) {
+    addKnown(value);
+    if (typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
+  }
   return [...secrets].sort((a, b) => b.length - a.length);
 }
 
-/** The secret as written and as URL serialization writes it (path, component, and form encoding). */
+/** `\uXXXX` escapes for every character outside ASCII, as ASCII-only JSON encoders write them. */
+function asciiEscaped(text: string): string {
+  return text.replace(/[\u007f-￿]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/**
+ * The secret as written, as URL serialization writes it (path, component, and form encoding), and as
+ * JSON encoders write it inside a string: escaped quotes and backslashes, optionally with `\/` slashes
+ * and `\uXXXX` non-ASCII characters. Text that is not parseable JSON, such as a truncated body, keeps
+ * those escapes, so each one is matched directly.
+ */
 function secretForms(secret: string): string[] {
-  const forms = new Set([secret]);
+  const json = JSON.stringify(secret).slice(1, -1);
+  const forms = new Set([secret, json, json.replaceAll('/', '\\/'), asciiEscaped(json), asciiEscaped(json).replaceAll('/', '\\/')]);
   try {
     for (const encoded of [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ v: secret }).toString().slice(2)]) forms.add(encoded);
   } catch { /* a lone surrogate has no URL encoding */ }
@@ -107,10 +122,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A form's pattern; percent-escape hex digits match in any case, so `%2b` and `%2B` mix freely. */
+function anyCaseHex(digits: string): string {
+  return [...digits].map((digit) => /[a-f]/i.test(digit) ? `[${digit.toLowerCase()}${digit.toUpperCase()}]` : digit).join('');
+}
+
+/** A form's pattern; percent-escape and `\u` escape hex digits match in any case, so `%2b` and `%2B` mix freely. */
 function formPattern(form: string): string {
-  return escapeRegExp(form).replace(/%([0-9A-F])([0-9A-F])/gi, (_escape, high: string, low: string) =>
-    `%${[high, low].map((digit) => /[a-f]/i.test(digit) ? `[${digit.toLowerCase()}${digit.toUpperCase()}]` : digit).join('')}`);
+  return escapeRegExp(form)
+    .replace(/%([0-9A-F]{2})/gi, (_escape, hex: string) => `%${anyCaseHex(hex)}`)
+    .replace(/\\\\u([0-9a-f]{4})/gi, (_escape, hex: string) => `\\\\u${anyCaseHex(hex)}`);
 }
 
 interface SecretMatcher {
@@ -240,13 +260,18 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
   if (typeof value === 'object') {
     const record = value as { name?: OptionalScalar; key?: OptionalScalar };
     const sensitiveNamedParameter = sensitiveName(record.name ?? record.key);
+    const matcher = secretMatcher(secrets);
+    // Keys are structure: they lose long secrets anywhere, and inside captured content (an API can
+    // key a map by a token) also a whole key that is one form of a secret. A short secret that only
+    // occurs inside a key, or equals a validator field name, is coincidental and keeps the key intact.
+    const outputKey = (k: string): string => inContent && matcher.exact?.test(k) ? REDACTED : replaceSecrets(k, matcher, 'metadata');
     return Object.fromEntries(Object.entries(value).map(([k, v]) => {
       const parameterValueField = sensitiveNamedParameter
         && /^(?:value|example|default|currentValue)$/i.test(k)
         && v != null
         && !CREDENTIAL_PLACEHOLDER.test(String(v));
       if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
-        return [k, v.map((item) => {
+        return [outputKey(k), v.map((item) => {
           if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.evidenceIds)) {
             return redactDeep(item, secrets, k, true);
           }
@@ -255,7 +280,7 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
         })];
       }
       return [
-        k,
+        outputKey(k),
         (SENSITIVE_KEY.test(k) || parameterValueField) ? REDACTED : redactDeep(v, secrets, k, inContent || (CONTENT_KEY.test(k) && !revisionHash(parentKey, k))),
       ];
     })) as T;
