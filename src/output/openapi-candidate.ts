@@ -156,7 +156,7 @@ export function schemaFromFields(fields: readonly ContractResponseField[]): Json
     if (field.enum) node.enum = field.enum;
     if (field.required === true && segments.length) {
       const parent = nodeAt(segments.slice(0, -1));
-      const name = segments.at(-1);
+      const name = segments[segments.length - 1];
       if (name !== '[]') parent.required = sortedUnique([...((parent.required as string[]) ?? []), name]);
     }
   }

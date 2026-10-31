@@ -130,16 +130,18 @@ function documentedVariants(contract: EndpointContractProjection): DocumentedVar
  */
 export function buildResponseCatalog(operationId: string, contract: EndpointContractProjection, executions: readonly Execution[]): ResponseCatalogArtifact {
   const documented = documentedVariants(contract);
-  const groups = new Map<string, Execution[]>();
+  const groups = new Map<string, { status: number; members: Execution[] }>();
   for (const execution of executions) {
-    if (execution.response?.skipped || !execution.response?.status) continue;
+    const status = execution.response?.status;
+    if (execution.response?.skipped || !status) continue;
     const applicationStatus = execution.validation?.acceptance?.evidence?.observed;
-    const key = JSON.stringify([execution.response.status, acceptanceClass(execution), mediaType(execution) ?? null, applicationStatus ?? null]);
-    groups.set(key, [...(groups.get(key) ?? []), execution]);
+    const key = JSON.stringify([status, acceptanceClass(execution), mediaType(execution) ?? null, applicationStatus ?? null]);
+    const group = groups.get(key);
+    if (group) group.members.push(execution);
+    else groups.set(key, { status, members: [execution] });
   }
-  const observed = [...groups.values()].map((members): ObservedVariant => {
+  const observed = [...groups.values()].map(({ status, members }): ObservedVariant => {
     const [first] = members;
-    const status = first.response.status;
     const acceptance = acceptanceClass(first);
     const type = mediaType(first);
     const counts = new Map<string, { types: Set<string>; observedIn: number }>();

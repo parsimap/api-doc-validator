@@ -295,6 +295,6 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
   return { slug, dir, report, openapiInput: models.openapiInput };
 }
 
-export async function writeIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
+export async function writeIndex(config: ValidatorConfig & { outputDir: string }, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
   return writeCompatibilityIndex(config, entries, crawl);
 }

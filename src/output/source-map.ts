@@ -65,20 +65,21 @@ export function buildSourceMap(
 ): SourceMapArtifact {
   const evidenceById = new Map(ledger.evidence.map((item) => [item.id, item]));
   const sourcesById = new Map<string, SourceDescriptor>(ledger.sources.map((source) => [source.id, source]));
-  const referencedEvidence = new Set<string>();
+  const referencedEvidence = new Map<string, EvidenceItem>();
   const contracts: SourceMapArtifact['contracts'] = [];
   const facts: SourceMapFact[] = [];
 
   const visit = (stage: 'planning' | 'resolved', projection: PlanningContractProjection | ResolvedContractProjection, reference: { artifact: string; canonical: boolean }) => {
     contracts.push({ stage, artifact: reference.artifact, canonical: reference.canonical });
     for (const { pointer, fact } of contractFacts(projection.contract)) {
-      const evidenceIds = fact.evidenceIds.filter((id) => evidenceById.has(id));
-      const subjectIds = [...new Set(evidenceIds.map((id) => evidenceById.get(id).subject.id))].sort();
+      const items = fact.evidenceIds.map((id) => evidenceById.get(id)).filter((item): item is EvidenceItem => item !== undefined);
+      const evidenceIds = items.map((item) => item.id);
+      const subjectIds = [...new Set(items.map((item) => item.subject.id))].sort();
       const subjects = new Set(subjectIds);
       const resolutions = projection.reconciliationBasis
         .filter((resolution) => resolution.evidenceIds.some((id) => subjects.has(evidenceById.get(id)?.subject.id ?? '')))
         .map(({ claimGroupId, ruleId, status, reason }) => ({ claimGroupId, ruleId, status, reason }));
-      evidenceIds.forEach((id) => referencedEvidence.add(id));
+      items.forEach((item) => referencedEvidence.set(item.id, item));
       facts.push({ artifact: reference.artifact, stage, pointer, subjectIds, evidenceIds, resolutions });
     }
   };
@@ -91,10 +92,10 @@ export function buildSourceMap(
     if (reference) visit('resolved', projection, reference);
   });
 
-  const evidence = [...referencedEvidence].sort().map((id) => {
-    const item = evidenceById.get(id);
+  // Evidence IDs are unique, so this orders exactly as a default string sort of the IDs.
+  const evidence = [...referencedEvidence.values()].sort((left, right) => (left.id < right.id ? -1 : 1)).map((item) => {
     return {
-      evidenceId: id,
+      evidenceId: item.id,
       sourceId: item.source.sourceId,
       subjectId: item.subject.id,
       modality: item.modality,

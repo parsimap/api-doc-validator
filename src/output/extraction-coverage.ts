@@ -118,6 +118,12 @@ function operationNeeds(coverage: Omit<OperationCoverage, 'needs'>): CoverageNee
   return needs;
 }
 
+function setFor(map: Map<string, Set<string>>, key: string): Set<string> {
+  let set = map.get(key);
+  if (!set) map.set(key, (set = new Set()));
+  return set;
+}
+
 /**
  * Reports concrete extraction-coverage dimensions per source, input, and operation. It never
  * reduces quality to a single score; every count can be traced to contracts and diagnostics.
@@ -128,13 +134,13 @@ export function buildExtractionCoverage(input: ExtractionCoverageInput): Extract
   for (const { configuredSourceId, result } of input.results) {
     const pageWarnings = result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'info' && !diagnostic.operationId).map((diagnostic) => diagnostic.code);
     for (const candidate of result.operationCandidates) {
-      (operationSources.get(candidate.id) ?? operationSources.set(candidate.id, new Set()).get(candidate.id)).add(configuredSourceId);
-      const diagnostics = operationDiagnostics.get(candidate.id) ?? operationDiagnostics.set(candidate.id, new Set()).get(candidate.id);
+      setFor(operationSources, candidate.id).add(configuredSourceId);
+      const diagnostics = setFor(operationDiagnostics, candidate.id);
       pageWarnings.forEach((code) => diagnostics.add(code));
     }
     for (const diagnostic of result.diagnostics) {
       if (diagnostic.operationId && diagnostic.severity !== 'info') {
-        (operationDiagnostics.get(diagnostic.operationId) ?? operationDiagnostics.set(diagnostic.operationId, new Set()).get(diagnostic.operationId)).add(diagnostic.code);
+        setFor(operationDiagnostics, diagnostic.operationId).add(diagnostic.code);
       }
     }
   }
