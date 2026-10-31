@@ -12,6 +12,33 @@ interface PostmanItem { name?: string; request?: PostmanRequest; item?: PostmanI
 interface FlatPostmanItem { item: PostmanItem & { request: PostmanRequest }; folderPath: string[] }
 interface PostmanCollection { item?: PostmanItem[]; info?: { name?: string }; variable?: PostmanVariable[] }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function itemIssues(items: unknown, at: string): string[] {
+  if (items === undefined) return [];
+  if (!Array.isArray(items)) return [`${at} must be an array`];
+  return items.flatMap((item, index) => {
+    const here = `${at}[${index}]`;
+    if (!isRecord(item)) return [`${here} must be an object`];
+    const issues = itemIssues(item.item, `${here}.item`);
+    const request = item.request;
+    if (request === undefined) return issues;
+    if (!isRecord(request)) return [...issues, `${here}.request must be an object`];
+    const url = request.url;
+    if (url !== undefined && typeof url !== 'string' && !isRecord(url)) issues.push(`${here}.request.url must be a string or an object`);
+    if (request.header !== undefined && !Array.isArray(request.header)) issues.push(`${here}.request.header must be an array`);
+    if (isRecord(url) && url.query !== undefined && !Array.isArray(url.query)) issues.push(`${here}.request.url.query must be an array`);
+    return issues;
+  });
+}
+
+/** Checks the collection fields this parser reads, so a malformed export fails with configuration instead of crashing the run. */
+export function postmanCollectionIssues(collection: unknown): string[] {
+  if (!isRecord(collection)) return ['the collection must be a JSON object'];
+  const issues = collection.variable !== undefined && !Array.isArray(collection.variable) ? ['variable must be an array'] : [];
+  return [...issues, ...itemIssues(collection.item, 'item')];
+}
+
 function flattenItems(items: PostmanItem[] = [], parents: string[] = [], out: FlatPostmanItem[] = []): FlatPostmanItem[] {
   for (const item of items) {
     const nextParents = [...parents, item.name].filter(Boolean);

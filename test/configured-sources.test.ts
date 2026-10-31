@@ -176,6 +176,24 @@ test('an invalid regular-expression crawl filter fails instead of silently match
   assert.deepEqual(configured.map((issue) => issue.path), ['sources.0.deny.0']);
 });
 
+test('a malformed Postman collection fails with configuration, before any network activity', async (t) => {
+  const dir = await workspace(t);
+  await fs.writeFile(path.join(dir, 'broken.json'), JSON.stringify({ item: {} }));
+  await fs.writeFile(path.join(dir, 'not-json.json'), '{');
+  const file = path.join(dir, 'validator.config.json');
+  await fs.writeFile(file, JSON.stringify({
+    dryRun: true,
+    sources: [
+      { id: 'broken', kind: 'collection/postman', location: path.join(dir, 'broken.json') },
+      { id: 'not-json', kind: 'collection/postman', location: path.join(dir, 'not-json.json') },
+    ],
+  }));
+  const issues = await issuesOf(loadConfig(file, { envFile: path.join(dir, 'none.env') }));
+  assert.deepEqual(issues.map((issue) => issue.path), ['sources.0.location', 'sources.1.location']);
+  assert.match(issues[0].message, /^Postman collection .*broken.json is invalid: item must be an array$/);
+  assert.match(issues[1].message, /^Postman collection .*not-json.json is invalid: not readable JSON/);
+});
+
 test('valid regular-expression and plain-text crawl filters load unchanged', async (t) => {
   const config = await load(t, { docsRoot: 'https://docs.example.test/', allow: ['/\\/v[12]\\//', 'reference'], deny: ['/logout/'] });
   assert.deepEqual(config.sources[0].allow, ['/\\/v[12]\\//', 'reference']);
