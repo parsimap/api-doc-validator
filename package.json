@@ -31,7 +31,7 @@
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
     "check": "tsc --noEmit",
-    "lint": "oxlint src test",
+    "lint": "oxlint src test scripts e2e-independent",
     "quality:strict": "node scripts/strict-ratchet.mjs",
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",

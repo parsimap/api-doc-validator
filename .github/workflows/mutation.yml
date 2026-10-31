@@ -19,10 +19,13 @@ jobs:
       matrix:
         include:
           - scope: redaction and redirects
+            id: redaction
             script: test:mutation
           - scope: evaluation
+            id: evaluation
             script: test:mutation:evaluation
           - scope: reconciliation
+            id: reconciliation
             script: test:mutation:reconciliation
 
     steps:
@@ -40,3 +43,12 @@ jobs:
 
       - name: Run mutation testing
         run: npm run ${{ matrix.script }}
+
+      # The JSON report lists every surviving mutant, which is the work list for raising the score.
+      - name: Upload the mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.id }}
+          path: reports/mutation/*.json
+          if-no-files-found: ignore
