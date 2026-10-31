@@ -48,7 +48,7 @@
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.0.5",
     "@seriousme/openapi-schema-validator": "^2.11.0",
-    "@types/node": "^20.19.43",
+    "@types/node": "^22.20.5",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
