@@ -361,6 +361,8 @@ Any number of sources of the same kind may be configured, for example two collec
 
 `sources` cannot be combined with `docsRoot`, `pages`, or `postmanCollection`, nor with `--docs` or `--postman`; the validator stops with a migration message instead of guessing. Top-level `maxPages`, `allow`, and `deny` act as defaults for documentation sources.
 
+Each `allow` and `deny` entry matches a crawled URL as plain text, unless it is written between slashes (`"/\\/v[12]\\//"`), in which case it is a case-insensitive regular expression. An invalid regular expression stops the run with a configuration error.
+
 Configuration is layered deterministically:
 
 ```text

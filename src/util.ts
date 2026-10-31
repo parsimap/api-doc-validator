@@ -126,11 +126,18 @@ export function stripHash(url: string): string {
   return u.toString();
 }
 
+/** A filter pattern written as `/…/` is a case-insensitive regular expression; this returns its body. */
+export function regexPatternBody(pattern: string): string | undefined {
+  return pattern.startsWith('/') && pattern.endsWith('/') && pattern.length > 2 ? pattern.slice(1, -1) : undefined;
+}
+
 export function matchesAny(value: string, patterns: string[] = []): boolean {
   return patterns.some((p) => {
     if (!p) return false;
-    if (p.startsWith('/') && p.endsWith('/') && p.length > 2) {
-      try { return new RegExp(p.slice(1, -1), 'i').test(value); } catch { return value.includes(p); }
+    const body = regexPatternBody(p);
+    if (body !== undefined) {
+      // Configured patterns are rejected at load time when invalid; this fallback only covers unvalidated callers.
+      try { return new RegExp(body, 'i').test(value); } catch { return value.includes(p); }
     }
     return value.includes(p);
   });

@@ -158,6 +158,30 @@ test('missing, cyclic, reserved, and malformed profiles fail with actionable mes
   assert.ok(messages.some((message) => /sources\.0\.html\.ignoreSelectors\.0: Invalid CSS selector/.test(message)));
 });
 
+test('an invalid regular-expression crawl filter fails instead of silently matching nothing', async (t) => {
+  const legacy = await issuesOf(load(t, { docsRoot: 'https://docs.example.test/', deny: ['/admin(\\/logout/'] }));
+  assert.deepEqual(legacy.map((issue) => issue.path), ['deny.0']);
+  assert.match(legacy[0].message, /^Invalid regular expression \/admin\(\\\/logout\/: /);
+  assert.match(legacy[0].suggestion ?? '', /remove the surrounding slashes/);
+
+  const configured = await issuesOf(load(t, {
+    sources: [{
+      id: 'docs',
+      kind: 'documentation/html',
+      location: 'https://docs.example.test/',
+      allow: ['/\\/v[12]\\//', '/plain/text'],
+      deny: ['/[unclosed/'],
+    }],
+  }));
+  assert.deepEqual(configured.map((issue) => issue.path), ['sources.0.deny.0']);
+});
+
+test('valid regular-expression and plain-text crawl filters load unchanged', async (t) => {
+  const config = await load(t, { docsRoot: 'https://docs.example.test/', allow: ['/\\/v[12]\\//', 'reference'], deny: ['/logout/'] });
+  assert.deepEqual(config.sources[0].allow, ['/\\/v[12]\\//', 'reference']);
+  assert.deepEqual(config.sources[0].deny, ['/logout/']);
+});
+
 test('aliases accumulate while selectors are replaced when settings are layered', () => {
   assert.deepEqual(mergeHtmlSettings(
     { contentSelector: 'main', tableColumns: { name: ['Field'] }, attributes: { method: 'data-verb' } },
