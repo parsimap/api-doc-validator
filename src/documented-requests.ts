@@ -1,0 +1,68 @@
+import type { DocumentationContract } from './types.js';
+
+/** A code block an extractor recorded in `contract.source.codeBlocks`. */
+export interface RecordedCodeBlock {
+  index?: number;
+  heading?: string;
+  text?: string;
+  requestCandidate?: boolean;
+}
+
+type ContractEvidenceView = Pick<DocumentationContract, 'endpoint' | 'sampleRequests' | 'sampleResponses' | 'source'>;
+
+function codeReferences(items: readonly object[] | undefined): Set<string> {
+  return new Set((items ?? [])
+    .map((item) => String((item as { evidence?: { source?: unknown } }).evidence?.source ?? ''))
+    .filter((reference) => reference.startsWith('code:')));
+}
+
+/**
+ * Request-like code blocks that did not become executable requests. Blocks a request selector
+ * excludes and blocks already parsed as response examples are not request examples.
+ */
+export function unparsedRequestCodeBlocks(contract: ContractEvidenceView): RecordedCodeBlock[] {
+  const blocks = ((contract.source ?? {}) as { codeBlocks?: RecordedCodeBlock[] }).codeBlocks ?? [];
+  const parsedRequestBlocks = codeReferences(contract.sampleRequests);
+  const parsedResponseBlocks = codeReferences(contract.sampleResponses);
+  return blocks.filter((block) => {
+    const reference = `code:${block.index}`;
+    if (block.requestCandidate === false || parsedResponseBlocks.has(reference)) return false;
+    const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
+    return looksLikeRequest && !parsedRequestBlocks.has(reference);
+  });
+}
+
+/** Distinct `METHOD path` identities the page offered for its operation, including the parsed requests. */
+export function endpointIdentityCandidates(contract: ContractEvidenceView): Set<string> {
+  const alternatives = ((contract.endpoint as { alternatives?: Array<{ method?: string; raw?: string }> } | undefined)?.alternatives ?? []);
+  const requestIdentities = (contract.sampleRequests ?? []).map((request) => {
+    try {
+      return `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
+    } catch {
+      return `${request.method ?? 'GET'} ${request.url.split('?')[0]}`;
+    }
+  });
+  return new Set([
+    ...alternatives.map((candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`),
+    ...requestIdentities,
+  ]);
+}
+
+/**
+ * Why a request synthesized from the documented path cannot stand in for the published example, or
+ * null when it can. Without a parsed example, synthesis is safe only when the page offered no request
+ * the extractor failed to read and named one operation: otherwise the guess may be a different
+ * request, or a different operation, than the one documented.
+ */
+export function synthesizedBaselineBlocker(contract: ContractEvidenceView): string | null {
+  if (contract.sampleRequests?.length) return null;
+  const unparsed = unparsedRequestCodeBlocks(contract).length;
+  if (unparsed) {
+    return `The page shows ${unparsed} request example(s) that could not be parsed, so no request was synthesized in their place. Add a manual contract with requestExamples, or an adapter for this request format.`;
+  }
+  const candidates = endpointIdentityCandidates(contract).size;
+  if (candidates > 1) {
+    return `The page names ${candidates} candidate operations and no request example was parsed, so no request was synthesized. Split the page with html.endpointSelector, or add a manual contract.`;
+  }
+  return null;
+}

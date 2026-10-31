@@ -438,6 +438,8 @@ export interface PostmanRequestEvidence {
 export interface PostmanCollectionEvidence {
   name?: string;
   requests: PostmanRequestEvidence[];
+  /** Literal credentials found at credential locations; loading already replaced them in `requests`. */
+  credentialLiterals?: string[];
   source?: {
     locator: string;
     revision: { kind: 'sha256'; value: string };

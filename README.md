@@ -146,7 +146,7 @@ For conditional assertions, `when.notEquals` is false when the named request par
 
 ### Generic probes
 
-The baseline is the documented example. Additional bounded probes are generated only from normalized documented evidence:
+The baseline is the documented example. When a source has no request example (an OpenAPI operation, for instance), the baseline is synthesized from the documented method, path, and parameters, and keeps the `documented-example-1` case ID. A page that shows a request example the extractor could not parse, or that names several candidate operations, gets no synthesized baseline: its plan is blocked with the reason, and no request is sent until a manual contract with `requestExamples`, `html.endpointSelector`, or an adapter identifies the request. Additional bounded probes are generated only from normalized documented evidence:
 
 - optional parameter omission → expected accepted;
 - required parameter omission → expected rejected;
@@ -281,7 +281,7 @@ API_KEY=...
 API_REFERER=...
 ```
 
-Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence.
+Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence. A parameter or header at a location the run's authentication writes (an `auth.query` or `auth.headers` name, an `api-key` name, `Authorization` for `bearer` and `basic`, or a plugin provider's `credentialNames`) is a credential parameter whatever it is called. A Postman collection that saves a literal credential there contributes only `{{credential}}`, takes no part in enum comparison, and the literal is redacted from every artifact like a configured credential.
 
 ## Analyze selected pages
 
@@ -423,7 +423,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
 | `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
-Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
+Tables under response headings become response fields rather than request parameters. A response-section table with no field name, path, or type column whose first column is a status value (`Status`, `Status code`, `Code`, `Result`, `State`, `Value`), such as `Status | Description`, lists application statuses instead: it contributes no response fields and raises no `UNSUPPORTED_RESPONSE_TABLE_HEADERS` warning. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
 ## Explicit contract files
 
@@ -642,8 +642,8 @@ validation-output/
 ├── inventory.json                operation catalog with links to every endpoint artifact
 ├── discovery.json                per-source acquisition, provider/adapter/profile selection, diagnostics
 ├── extraction-coverage.json      concrete extraction coverage per source, input, and operation
-├── findings.json
-├── decisions.json
+├── findings.json                 every finding of the run, with operation context
+├── decisions.json                every review decision of the run, with operation context
 ├── plugins.json                  loaded plugins, their extensions, and recoverable plugin failures (with plugins only)
 ├── release-readiness.json
 ├── run-review.md                 human starting point for the run
@@ -669,6 +669,8 @@ validation-output/
         └── debug/
             └── source.json       unstable parser provenance
 ```
+
+In `findings.json` and `decisions.json` (catalog schema 2.0.0), `id` is unique across the run: `<endpointSlug>/<reportId>`. `reportId` is the item's ID inside its endpoint `report.json`, which is unique only within that operation, so join catalog items to reports on `endpointReport` and `reportId`.
 
 `probe-plan.json` lists the redacted baseline request, each planned case with the parameter it changes, its expectation and supporting evidence, whether the safety policy lets it run (`executable`, or `blocked` for dry-run, unresolved placeholders, or write methods), the cases left out by bounded selection, and disabled probe families. Planning and execution share one safety decision, so the plan states exactly which requests a run sends. Each plan is written before any of its requests is sent.
 

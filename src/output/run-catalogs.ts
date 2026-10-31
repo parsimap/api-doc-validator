@@ -4,13 +4,25 @@ import { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } fro
 
 export { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export interface RunFinding extends CompactFinding {
+/**
+ * Run-level catalog context. `id` is unique within the catalog (`<endpointSlug>/<reportId>`);
+ * `reportId` is the item's ID inside its endpoint report, which is unique only per operation.
+ */
+interface CatalogContext {
+  id: string;
+  reportId: string;
   operationId: string;
   endpointSlug: string;
   endpointReport: string;
 }
 
-export interface RunDecision extends Decision {
+export interface RunFinding extends CompactFinding, CatalogContext {
+  operationId: string;
+  endpointSlug: string;
+  endpointReport: string;
+}
+
+export interface RunDecision extends Decision, CatalogContext {
   operationId: string;
   endpointSlug: string;
   endpointReport: string;
@@ -42,8 +54,10 @@ export function buildRunCatalogs(entries: readonly ReportEntry[]): { findings: F
       endpointSlug: entry.slug,
       endpointReport: `endpoints/${entry.slug}/report.json`,
     };
-    for (const finding of entry.report.findings ?? []) findings.push({ ...structuredClone(finding), ...context });
-    for (const decision of entry.report.decisions ?? []) decisions.push({ ...structuredClone(decision), ...context });
+    // Endpoint slugs are unique within a run, so qualifying by slug makes every catalog ID unique.
+    const identity = (reportId: string) => ({ id: `${entry.slug}/${reportId}`, reportId });
+    for (const finding of entry.report.findings ?? []) findings.push({ ...structuredClone(finding), ...identity(finding.id), ...context });
+    for (const decision of entry.report.decisions ?? []) decisions.push({ ...structuredClone(decision), ...identity(decision.id), ...context });
   }
   return {
     findings: { schemaVersion: FINDINGS_CATALOG_SCHEMA_VERSION, findings },

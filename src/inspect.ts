@@ -12,6 +12,7 @@ import { createTextFetcher } from './openapi/fetch.js';
 import type { TextFetcher } from './openapi/references.js';
 import type { ResolvedSourceConfig } from './configuration/model.js';
 import { sha256 } from './evidence/identity.js';
+import { configuredCredentialLocations, type CredentialLocations } from './evidence/credentials.js';
 import type { ExtractionDiagnostic, ExtractionResult } from './evidence/model.js';
 import { loadPostmanCollection } from './postman.js';
 import { collectSecrets } from './redact.js';
@@ -266,7 +267,7 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   }
 
   for (const source of config.sources.filter((candidate) => !isHtmlSource(candidate))) {
-    inputs.push(await inspectFileSource(source, registry, fetchText, capturedAt, pluginDiagnostics));
+    inputs.push(await inspectFileSource(source, registry, fetchText, capturedAt, pluginDiagnostics, configuredCredentialLocations(config.auth)));
   }
 
   const failures = acquisitions.flatMap(({ source, crawl }) => crawl.failures.map((failure) => ({
@@ -311,7 +312,7 @@ export async function runInspection(config: ResolvedValidatorConfig, options: In
   return { report, text: renderText(report) };
 }
 
-async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, fetchText: TextFetcher, capturedAt: string, pluginDiagnostics: PluginDiagnostics): Promise<InspectedInput> {
+async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnType<typeof createDefaultProviderRegistry>, fetchText: TextFetcher, capturedAt: string, pluginDiagnostics: PluginDiagnostics, credentialLocations: CredentialLocations): Promise<InspectedInput> {
   let result: ExtractionResult;
   if (isPluginSource(source)) {
     result = (await extractPluginSource(source, registry, fetchText, capturedAt, pluginDiagnostics)).result;
@@ -325,7 +326,7 @@ async function inspectFileSource(source: ResolvedSourceConfig, registry: ReturnT
       configuredSource: configuredSourceReference(source),
     }, capturedAt);
   } else {
-    const collection = await loadPostmanCollection(source.location);
+    const collection = await loadPostmanCollection(source.location, credentialLocations);
     result = await registry.extract({ kind: source.kind, postmanCollection: collection, operationTargets: [], configuredSource: configuredSourceReference(source) }, capturedAt);
   }
   const base = inspectedInput(source.id, source.kind, source.configuredLocation, result);

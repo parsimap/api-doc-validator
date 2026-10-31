@@ -247,7 +247,7 @@ test('a recoverable plugin failure completes the run and is reported where it ap
     assert.equal(decision.status, 'pending');
     assert.match(decision.question, /Requests for this operation were not sent/);
     const decisions = await readJson(path.join(outputDir, 'decisions.json'));
-    assert.ok(decisions.decisions.some((entry: { id: string; operationId: string }) => entry.id === decision.id && entry.operationId === 'operation:get:/v1/orders'));
+    assert.ok(decisions.decisions.some((entry: { reportId: string; operationId: string }) => entry.reportId === decision.id && entry.operationId === 'operation:get:/v1/orders'));
     const evidenceIndex = await readJson(path.join(outputDir, orders.artifacts.evidenceIndex));
     const first = await readJson(path.join(outputDir, path.dirname(path.dirname(orders.artifacts.evidenceIndex)), evidenceIndex.executions[0].artifact));
     assert.equal(first.response.skipped, true);

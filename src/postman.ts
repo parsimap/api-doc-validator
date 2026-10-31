@@ -1,5 +1,7 @@
 import { readJson, normalizeWhitespace, unique } from './util.js';
 import { canonicalJson, sha256 } from './evidence/identity.js';
+import { CREDENTIAL_EXAMPLE, isCredentialLocation, type CredentialLocations } from './evidence/credentials.js';
+import { isCredentialPlaceholder } from './redact.js';
 import type { Endpoint, JsonValue, ParameterContract, PostmanCollectionEvidence, PostmanRequestEvidence } from './types.js';
 
 interface PostmanDescription { content?: string }
@@ -180,10 +182,62 @@ function headersEvidence(request: PostmanRequest, vars: Record<string, string>):
   }));
 }
 
-export async function loadPostmanCollection(file?: string | null): Promise<PostmanCollectionEvidence | null> {
+function literalCredential(value: unknown): string | undefined {
+  return typeof value === 'string' && value && value !== CREDENTIAL_EXAMPLE && !isCredentialPlaceholder(value) ? value : undefined;
+}
+
+function withoutQueryCredentials(rawUrl: string, credentials: CredentialLocations | undefined, literals: Set<string>): string {
+  return rawUrl.replace(/([?&])([^=&#]+)=([^&#]*)/g, (match, prefix: string, key: string, value: string) => {
+    let name = key;
+    let decoded = value;
+    try { name = decodeURIComponent(key); decoded = decodeURIComponent(value); } catch { /* keep raw */ }
+    if (!isCredentialLocation(credentials, 'query', name)) return match;
+    const literal = literalCredential(decoded);
+    if (literal) literals.add(literal);
+    return `${prefix}${key}=${CREDENTIAL_EXAMPLE}`;
+  });
+}
+
+/**
+ * A collection may save a real credential where the run authenticates. That value is never contract
+ * evidence: it is replaced by the shared credential placeholder before anything reads the request, and
+ * returned so the run can redact any other copy of it.
+ */
+function withoutCredentials(request: PostmanRequestEvidence, credentials: CredentialLocations | undefined, literals: Set<string>): PostmanRequestEvidence {
+  const parameters = (request.parameters ?? []).map((parameter) => {
+    if (!isCredentialLocation(credentials, 'query', parameter.name)) return parameter;
+    for (const value of [parameter.example, ...(parameter.allowedValues ?? [])]) {
+      const literal = literalCredential(value);
+      if (literal) literals.add(literal);
+    }
+    const { allowedValues: _allowedValues, example, ...rest } = parameter;
+    return { ...rest, ...(example !== undefined && example !== '' ? { example: CREDENTIAL_EXAMPLE } : {}) };
+  });
+  const headers = (request.headers ?? []).map((header) => {
+    if (!isCredentialLocation(credentials, 'header', String(header.name ?? ''))) return header;
+    const literal = literalCredential(header.value);
+    if (literal) {
+      literals.add(literal);
+      // `Bearer <token>` also leaks the token on its own.
+      const token = literal.match(/^\S+\s+(.+)$/)?.[1];
+      if (token) literals.add(token);
+    }
+    return { ...header, value: CREDENTIAL_EXAMPLE };
+  });
+  return { ...request, rawUrl: withoutQueryCredentials(request.rawUrl ?? '', credentials, literals), parameters, headers };
+}
+
+/**
+ * Loads a collection. Values at credential locations (credential-like names, plus `credentials` from
+ * the run's authentication) are replaced by the credential placeholder and listed in `credentialLiterals`.
+ */
+export async function loadPostmanCollection(file: string, credentials?: CredentialLocations): Promise<PostmanCollectionEvidence>;
+export async function loadPostmanCollection(file?: string | null, credentials?: CredentialLocations): Promise<PostmanCollectionEvidence | null>;
+export async function loadPostmanCollection(file?: string | null, credentials?: CredentialLocations): Promise<PostmanCollectionEvidence | null> {
   if (!file) return null;
   const collection = await readJson<PostmanCollection>(file);
   const vars = variableMap(collection);
+  const literals = new Set<string>();
   const requests = flattenItems(collection.item ?? []).map(({ item, folderPath }) => {
     const rawUrl = requestUrl(item.request, vars);
     const method = String(item.request.method ?? 'GET').toUpperCase();
@@ -201,10 +255,11 @@ export async function loadPostmanCollection(file?: string | null): Promise<Postm
       body: item.request.body ?? null,
       evidence: { class: 'postman', source: item.name },
     };
-  });
+  }).map((request) => withoutCredentials(request, credentials, literals));
   return {
     name: collection.info?.name ?? 'Postman collection',
     requests,
+    credentialLiterals: [...literals],
     source: { locator: file, revision: { kind: 'sha256', value: sha256(canonicalJson(collection)) } },
   };
 }
@@ -233,7 +288,8 @@ export function summarizePostmanParameterValues(matches: PostmanRequestEvidence[
   for (const match of matches) {
     for (const parameter of match.parameters ?? []) {
       if (!values.has(parameter.name)) values.set(parameter.name, new Set());
-      if (parameter.example !== undefined && parameter.example !== '') values.get(parameter.name).add(String(parameter.example));
+      // A credential is never an enum member, so its placeholder takes no part in value comparison.
+      if (parameter.example !== undefined && parameter.example !== '' && parameter.example !== CREDENTIAL_EXAMPLE) values.get(parameter.name).add(String(parameter.example));
       for (const value of parameter.allowedValues ?? []) values.get(parameter.name).add(String(value));
     }
   }
