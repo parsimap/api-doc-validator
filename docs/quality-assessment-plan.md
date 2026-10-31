@@ -39,7 +39,7 @@ Phase 0 does not fix anything. It records where `master` stands and makes sure n
 ## Phase 1: Architecture, boundaries, and build-vs-buy
 
 1. Draw the module dependency graph and check that layers point one way: `sources → evidence → reconciliation → output`, with `cli` on top.
-2. Move the pipeline out of `cli.ts` `main()` into a library-level `runValidation()`. The CLI then only parses arguments and sets exit codes, and the CLI and `index.ts` share one code path.
+2. Move the pipeline out of `cli.ts` `main()` into a library-level `runValidation()`. The CLI then only parses arguments and sets exit codes. (`index.ts` is the plugin and extension API and exports no run function; whether to make `runValidation()` public is a product decision.)
 3. Split `types.ts` by domain, and decide where each flat root module belongs.
 4. **Build-vs-buy review.** For each custom module that does a generic job, decide whether to keep it, replace it, or wrap a library. Replacing is worth it when most of these hold:
    - it deletes far more code than the adapter it needs;
