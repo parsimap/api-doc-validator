@@ -4,7 +4,8 @@ import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import type { BodyContent, DocumentationContract, DocumentedResponse, JsonValue, ParameterContract, ResponseField, SecurityRequirement } from '../types.js';
 import type { OpenApiVersion } from './document.js';
 import { documentLocator, encodePointer, ReferenceResolver, servedLocation, type DocumentSet } from './references.js';
-import { definedOnly, dereference, diagnose, isObject, nullableBranch, resolveSchema, schemaFields, schemaType, type SchemaContext } from './schema.js';
+import { dereference, diagnose, isObject, nullableBranch, resolveSchema, schemaFields, schemaType, type SchemaContext } from './schema.js';
+import { definedOnly } from '../util.js';
 
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
 const PARAMETER_LOCATIONS = new Set(['path', 'query', 'header', 'cookie']);

@@ -1,6 +1,7 @@
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import type { JsonValue, ResponseField } from '../types.js';
 import { arrayItemPath, joinPath } from '../path-model.js';
+import { definedOnly } from '../util.js';
 import type { OpenApiVersion } from './document.js';
 import type { ReferenceResolver } from './references.js';
 
@@ -276,6 +277,3 @@ export function schemaFields(root: JsonValue | undefined, context: SchemaContext
   return { fields, complete };
 }
 
-export function definedOnly<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
-}

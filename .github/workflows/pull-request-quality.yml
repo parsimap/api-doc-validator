@@ -189,6 +189,9 @@ jobs:
       - name: Lint (cycles enforced, size and complexity reported)
         run: npm run lint
 
+      - name: Lint warning count per rule must not rise
+        run: npm run quality:lint
+
       - name: Strict-mode error count must not rise
         run: npm run quality:strict
 

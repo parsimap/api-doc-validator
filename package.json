@@ -33,6 +33,7 @@
     "check": "tsc --noEmit",
     "lint": "oxlint src test scripts e2e-independent",
     "quality:strict": "node scripts/strict-ratchet.mjs",
+    "quality:lint": "node scripts/lint-ratchet.mjs",
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",
     "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",

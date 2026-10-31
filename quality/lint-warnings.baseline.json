@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "eslint(complexity)": 49,
+    "eslint(max-lines)": 3,
+    "eslint(max-lines-per-function)": 19,
+    "eslint(no-unused-expressions)": 1,
+    "eslint(no-unused-vars)": 17,
+    "eslint(no-useless-escape)": 11,
+    "unicorn(no-new-array)": 1,
+    "unicorn(no-thenable)": 3,
+    "unicorn(no-useless-fallback-in-spread)": 14,
+    "unicorn(no-useless-spread)": 3,
+    "unicorn(prefer-string-starts-ends-with)": 3
+  }
+}

@@ -1,4 +1,4 @@
-import { normalizeWhitespace, unique } from './util.js';
+import { normalizeWhitespace } from './util.js';
 import {
   arrayContainerPath,
   arrayItemPath,
@@ -6,7 +6,6 @@ import {
   fieldNameFromPath,
   joinPath,
   looksLikeCanonicalFieldPath,
-  parentPath,
   pathSegments,
 } from './path-model.js';
 import {

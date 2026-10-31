@@ -2,7 +2,7 @@ import { fieldPathSet, shapeMap } from './observe.js';
 import { summarizePostmanParameterValues } from './postman.js';
 import { unique } from './util.js';
 import { impliedContainerType } from './path-model.js';
-import type { DocumentationContract, EvidenceComparison, Execution, Finding, PostmanRequestEvidence, ResponseShape, ShapeField, UnknownRecord } from './types.js';
+import type { DocumentationContract, EvidenceComparison, Execution, Finding, PostmanRequestEvidence, ResponseShape, ShapeField } from './types.js';
 
 type FindingInput = Pick<Finding, 'id' | 'category' | 'summary'> & Partial<Pick<Finding, 'severity' | 'evidenceClass' | 'evidence' | 'details'>>;
 

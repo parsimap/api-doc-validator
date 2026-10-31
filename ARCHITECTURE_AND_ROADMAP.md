@@ -66,8 +66,8 @@ CLI arguments + configuration + environment variables
 
 Primary modules:
 
-- `src/cli.js`
-- `src/config.js`
+- `src/cli.ts`
+- `src/config.ts`
 - `validator.config.example.json`
 
 The CLI is the orchestration entry point. It parses command-line arguments, loads configuration, prepares the output directory, selects documentation pages, invokes extraction, generates probes, runs requests, evaluates responses, and writes reports.
@@ -95,7 +95,7 @@ Current limitation: documentation-format behavior is mostly compiled into the ex
 
 Primary module:
 
-- `src/crawl.js`
+- `src/crawl.ts`
 
 This layer retrieves documentation HTML in one of two modes:
 
@@ -125,8 +125,8 @@ Current limitations:
 
 Primary modules:
 
-- `src/extract.js`
-- `src/request-parser.js`
+- `src/extract.ts`
+- `src/request-parser.ts`
 
 The extractor converts one fetched HTML page into a candidate normalized contract. It uses Cheerio for static DOM parsing and combines several evidence strategies:
 
@@ -160,11 +160,11 @@ If an endpoint cannot be discovered, or no supporting parameter/request/response
 
 Primary modules:
 
-- `src/value-normalization.js`
-- `src/html-sections.js`
-- `src/path-model.js`
+- `src/value-normalization.ts`
+- `src/html-sections.ts`
+- `src/path-model.ts`
 
-This layer converts loosely documented values into consistent machine-readable representations. `src/value-normalization.js` holds the source-neutral value helpers (digits, type expressions, examples, defaults, enums, and bounds) shared by HTML extraction, OpenAPI mapping, manual contracts, overrides, and output. `src/html-sections.js` parses HTML semantic-token sections into parameters, response fields, and assertions, and only the HTML extractor imports it.
+This layer converts loosely documented values into consistent machine-readable representations. `src/value-normalization.ts` holds the source-neutral value helpers (digits, type expressions, examples, defaults, enums, and bounds) shared by HTML extraction, OpenAPI mapping, manual contracts, overrides, and output. `src/html-sections.ts` parses HTML semantic-token sections into parameters, response fields, and assertions, and only the HTML extractor imports it.
 
 It normalizes:
 
@@ -184,7 +184,7 @@ This layer also derives a small set of generic semantic assertions when document
 
 Primary orchestration:
 
-- `src/cli.js`
+- `src/cli.ts`
 
 After initial extraction, configured manual overrides can be merged into a contract by:
 
@@ -202,7 +202,7 @@ Current limitation: endpoint pages are filtered before manual overrides are appl
 
 Primary module:
 
-- `src/postman.js`
+- `src/postman.ts`
 
 An optional Postman collection can provide an additional current evidence source. The project flattens collection requests and matches them to extracted documentation operations using HTTP method plus normalized path identity.
 
@@ -221,8 +221,8 @@ Postman parameter names, example values, and explicitly described value lists be
 
 Primary modules:
 
-- `src/http.js`
-- `src/probes.js`
+- `src/http.ts`
+- `src/probes.ts`
 
 The request materializer converts a documented request or endpoint template into an executable HTTP request. It:
 
@@ -255,9 +255,9 @@ Current limitations:
 
 Primary modules:
 
-- `src/http.js`
-- `src/redact.js`
-- `src/util.js`
+- `src/http.ts`
+- `src/redact.ts`
+- `src/util.ts`
 
 The executor provides:
 
@@ -281,7 +281,7 @@ Redaction is applied to URLs, headers, nested objects, request bodies, evidence 
 
 Primary module:
 
-- `src/contract-result.js`
+- `src/contract-result.ts`
 
 Each execution is evaluated across independent dimensions instead of being reduced immediately to a single boolean.
 
@@ -308,9 +308,9 @@ An unknown application-status literal produces an indeterminate result rather th
 
 Primary modules:
 
-- `src/observe.js`
-- `src/response-diff.js`
-- `src/assertions.js`
+- `src/observe.ts`
+- `src/response-diff.ts`
+- `src/assertions.ts`
 
 Accepted JSON responses are converted into canonical shape observations containing paths, types, array cardinalities, and compact scalar evidence.
 
@@ -330,7 +330,7 @@ Machine-readable semantic assertions are evaluated only when their request condi
 
 Primary module:
 
-- `src/compare.js`
+- `src/compare.ts`
 
 This layer compares documentation, Postman, and runtime evidence. It creates structured findings, unknowns, conflicts, and decisions without treating any single source as unquestionable truth.
 
@@ -348,8 +348,8 @@ Completeness gates prevent strong findings when the source documentation was onl
 
 Primary modules:
 
-- `src/output-model.js`
-- `src/report.js`
+- `src/output-model.ts`
+- `src/report.ts`
 
 The project writes a discovery summary and an endpoint-specific package containing:
 
@@ -380,7 +380,7 @@ These files are useful, but their public roles are not yet formalized completely
 
 Primary module:
 
-- `src/cli.js`
+- `src/cli.ts`
 
 The CLI currently owns the complete workflow:
 
