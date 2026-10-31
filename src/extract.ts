@@ -10,7 +10,7 @@ import type { DocumentedResponseSample, DocumentationContract, DocumentationPage
 import type { HeadingRole, HtmlExtractionSettings, ParameterColumnRole, ResponseColumnRole } from './configuration/model.js';
 
 interface Cell { text: string; code: string[] }
-interface ParsedTable { index: number; heading: string; role: 'parameters' | 'response'; headers: string[]; rawHeaders: string[]; rows: Cell[][] }
+interface ParsedTable { index: number; heading: string; role: 'parameters' | 'response' | 'application-status'; headers: string[]; rawHeaders: string[]; rows: Cell[][] }
 interface CodeText { index: number; heading: string; text: string; requestCandidate?: boolean; responseCandidate?: boolean }
 interface RequestExample extends RequestInput { method: string; url: string; heading: string; evidence: Evidence & { source: string } }
 interface ResponseExample extends DocumentedResponseSample { heading: string; evidence: Evidence }
@@ -53,6 +53,8 @@ const DEFAULT_HEADINGS: Record<HeadingRole, RegExp> = {
   responseSchema: /^response\s+(?:structure|schema)$/i,
 };
 const RESPONSE_TABLE_HEADING = /^response\b/i;
+// The first column of a table that lists application status values rather than response fields.
+const STATUS_VALUE_HEADER = /^(?:application\s+|response\s+)?(?:status|state|result)(?:\s+(?:code|value))?s?$|^(?:code|value)s?$/;
 
 function normalizedLabel(text: string): string {
   return normalizeWhitespace(text).toLowerCase();
@@ -169,6 +171,16 @@ function inferLocation(name: string, endpointPath: string, examples: RequestExam
   return 'query';
 }
 
+/**
+ * A response-section table that lists status values and their meanings (`Status | Description`)
+ * documents application statuses, not response fields. A table with a type column but no recognized
+ * field column stays a response-field table, so an unrecognized field layout is still reported.
+ */
+function isApplicationStatusTable(headers: string[]): boolean {
+  if (headers.includes('name') || headers.includes('path') || headers.includes('type')) return false;
+  return STATUS_VALUE_HEADER.test(headers[0] ?? '');
+}
+
 function parseTables($: CheerioAPI, settings: HtmlExtractionSettings): ParsedTable[] {
   const tables: ParsedTable[] = [];
   $('table').each((index, table) => {
@@ -183,10 +195,11 @@ function parseTables($: CheerioAPI, settings: HtmlExtractionSettings): ParsedTab
     if (rows.length < 2) return;
     const rawHeaders = rows[0].map((c) => c.text);
     const heading = nearestHeading($, table);
-    const role = isResponseTableHeading(heading, settings) ? 'response' : 'parameters';
-    const headers = rawHeaders.map((header) => role === 'response'
+    const responseSection = isResponseTableHeading(heading, settings);
+    const headers = rawHeaders.map((header) => responseSection
       ? canonicalResponseHeader(header, settings.responseTableColumns)
       : canonicalHeader(header, settings.tableColumns));
+    const role = responseSection ? (isApplicationStatusTable(headers) ? 'application-status' : 'response') : 'parameters';
     tables.push({ index, heading, role, headers, rawHeaders, rows: rows.slice(1) });
   });
   return tables;

@@ -421,7 +421,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
 | `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
-Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
+Tables under response headings become response fields rather than request parameters. A response-section table with no field name, path, or type column whose first column is a status value (`Status`, `Status code`, `Code`, `Result`, `State`, `Value`), such as `Status | Description`, lists application statuses instead: it contributes no response fields and raises no `UNSUPPORTED_RESPONSE_TABLE_HEADERS` warning. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
 ## Explicit contract files
 
