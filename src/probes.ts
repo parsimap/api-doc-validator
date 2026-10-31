@@ -4,6 +4,7 @@ import { PluginExtensionError } from './plugins/diagnostics.js';
 import { requestSignature, type PluginProbeGenerator } from './plugins/probes.js';
 import type { CredentialNames } from './plugins/requests.js';
 import { hasUnresolvedPlaceholder } from './execution-safety.js';
+import { synthesizedBaselineBlocker } from './documented-requests.js';
 import { isCredentialPlaceholder } from './redact.js';
 import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestInput, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
 
@@ -277,6 +278,8 @@ export function generateVerificationCases(contract: DocumentationContract, confi
 }
 
 function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer, pluginProbes?: PluginProbeGenerator, credentialNames?: CredentialNames): ProbePlan {
+  const synthesisBlocked = synthesizedBaselineBlocker(contract);
+  if (synthesisBlocked) return { baseline: null, cases: [], blockedReason: synthesisBlocked };
   const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
   if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
 

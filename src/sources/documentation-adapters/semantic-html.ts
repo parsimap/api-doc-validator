@@ -13,6 +13,7 @@ import {
 import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
+import { endpointIdentityCandidates, unparsedRequestCodeBlocks } from '../../documented-requests.js';
 import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 import { applyConfiguredSource } from '../configured.js';
@@ -124,28 +125,6 @@ function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSe
   return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
 }
 
-function codeReferences(items: readonly object[] | undefined): Set<string> {
-  return new Set((items ?? [])
-    .map((item) => String((item as { evidence?: { source?: unknown } }).evidence?.source ?? ''))
-    .filter((reference) => reference.startsWith('code:')));
-}
-
-/**
- * Request-like code blocks that did not become executable requests. Blocks a request selector
- * excludes and blocks already parsed as response examples are not request examples.
- */
-function unparsedRequestCodeBlocks(contract: ReturnType<typeof extractPreparedDocumentationPage>): NonNullable<ExtractionSourceSummary['codeBlocks']> {
-  const source = (contract.source ?? {}) as ExtractionSourceSummary;
-  const parsedRequestBlocks = codeReferences(contract.sampleRequests);
-  const parsedResponseBlocks = codeReferences(contract.sampleResponses);
-  return (source.codeBlocks ?? []).filter((block) => {
-    const reference = `code:${block.index}`;
-    if (block.requestCandidate === false || parsedResponseBlocks.has(reference)) return false;
-    const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
-    return looksLikeRequest && !parsedRequestBlocks.has(reference);
-  });
-}
-
 /** Counts request examples found on a page versus those parsed into executable requests. */
 export function requestExampleSummary(contract: ReturnType<typeof extractPreparedDocumentationPage>): { detected: number; parsed: number } {
   const parsed = contract.sampleRequests?.length ?? 0;
@@ -207,18 +186,7 @@ function structuredDiagnostics(
     });
   }
 
-  const alternatives = ((contract.endpoint as { alternatives?: Array<{ method?: string; raw?: string }> } | undefined)?.alternatives ?? []);
-  const requestIdentities = (contract.sampleRequests ?? []).map((request) => {
-    try {
-      return `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
-    } catch {
-      return `${request.method ?? 'GET'} ${request.url.split('?')[0]}`;
-    }
-  });
-  const distinctAlternatives = new Set([
-    ...alternatives.map((candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`),
-    ...requestIdentities,
-  ]);
+  const distinctAlternatives = endpointIdentityCandidates(contract);
   if (distinctAlternatives.size > 1) {
     diagnostics.push({
       code: 'MULTIPLE_ENDPOINT_CANDIDATES',
