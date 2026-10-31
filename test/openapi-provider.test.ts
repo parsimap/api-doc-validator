@@ -106,6 +106,53 @@ test('path prefixes follow servers unless configured otherwise', async () => {
   assert.ok((await extract('catalog-3.0.yaml', { pathPrefix: '/api' })).operationCandidates.some((candidate) => candidate.id === 'operation:get:/api/items'));
 });
 
+test('each operation takes the base path of its effective servers', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openapi-server-scopes-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const location = path.join(directory, 'spec.json');
+  const responses = { 200: { description: 'OK' } };
+  await fs.writeFile(location, JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Scopes', version: '1' },
+    servers: [{ url: 'https://api.example.test/v1' }],
+    paths: {
+      '/root': { get: { responses } },
+      '/widgets': {
+        servers: [{ url: 'https://api.example.test/v2' }],
+        get: { responses },
+        post: { servers: [{ url: 'https://api.example.test/v3' }], responses },
+      },
+      '/split': {
+        servers: [{ url: 'https://api.example.test/a' }, { url: 'https://api.example.test/b' }],
+        get: { responses },
+        put: { responses },
+      },
+    },
+  }));
+  const run = (settings = {}) => extractSpecification({ location, locator: 'spec.json', settings }, createDefaultProviderRegistry(), noNetwork, capturedAt);
+
+  const result = await run();
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/split',
+    'operation:get:/v1/root',
+    'operation:get:/v2/widgets',
+    'operation:post:/v3/widgets',
+    'operation:put:/split',
+  ]);
+  assert.deepEqual(contract(result, 'operation:post:/v3/widgets').servers, ['https://api.example.test/v3']);
+  const ambiguous = result.diagnostics.filter((diagnostic) => diagnostic.code === 'OPENAPI_AMBIGUOUS_SERVER_PATH');
+  assert.deepEqual(ambiguous.map((diagnostic) => diagnostic.details?.pointer), ['/paths/~1split/servers'], 'one diagnostic per server list');
+
+  // An explicit prefix still applies to every operation, whatever its servers.
+  assert.deepEqual((await run({ pathPrefix: '/api' })).operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/api/root',
+    'operation:get:/api/split',
+    'operation:get:/api/widgets',
+    'operation:post:/api/widgets',
+    'operation:put:/api/split',
+  ]);
+});
+
 test('the same specification kind registers distinct snapshots per revision and configured source', async () => {
   const registry = createDefaultProviderRegistry();
   const location = path.join(fixtures, 'catalog-3.0.yaml');

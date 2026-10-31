@@ -29,7 +29,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 
 | Construct | Status | Normalized as |
 |---|---|---|
-| Paths and HTTP methods (`get`…`trace`) | Supported | Operation identity `METHOD path`, with the shared server base path unless `openapi.pathPrefix` says otherwise |
+| Paths and HTTP methods (`get`…`trace`) | Supported | Operation identity `METHOD path`, with the base path of the operation's effective servers (operation, then path item, then root) unless `openapi.pathPrefix` says otherwise |
 | Path-level and operation-level parameters | Supported | Operation parameters override path parameters with the same name and location |
 | `in: path`, `query`, `header`, `cookie` | Supported | Parameter location; path parameters are always required |
 | Parameter `schema` | Supported | Type, format, enum (or `const`), default, minimum, maximum, array item type, nullability |
