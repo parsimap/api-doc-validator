@@ -3,7 +3,7 @@ import { operationId } from '../evidence/identity.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import type { BodyContent, DocumentationContract, DocumentedResponse, JsonValue, ParameterContract, ResponseField, SecurityRequirement } from '../types.js';
 import type { OpenApiVersion } from './document.js';
-import { documentLocator, encodePointer, ReferenceResolver, type DocumentSet } from './references.js';
+import { documentLocator, encodePointer, ReferenceResolver, servedLocation, type DocumentSet } from './references.js';
 import { definedOnly, dereference, diagnose, isObject, nullableBranch, resolveSchema, schemaFields, schemaType, type SchemaContext } from './schema.js';
 
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
@@ -171,9 +171,10 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
     const pathItem = dereference(rawPathItem, baseUri, rootContext, pathPointer);
     if (!pathItem || !isObject(pathItem.value)) continue;
     const item = pathItem.value as JsonObject;
-    // Everything inside a referenced path item resolves relative to the document that holds it, server URLs included.
+    // Everything inside a referenced path item resolves relative to the document that holds it. Server URLs resolve
+    // against where that document was served, since `$ref` lookups stay keyed by the requested location.
     const itemUri = pathItem.uri;
-    const itemLocator = documentLocator(itemUri, set.rootLocation, options.locator);
+    const itemLocator = documentLocator(servedLocation(set, itemUri), set.rootLocation, options.locator);
     const pathServers = serverUrls(item.servers, itemLocator);
     for (const method of HTTP_METHODS) {
       const rawOperation = item[method];

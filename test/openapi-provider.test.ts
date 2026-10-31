@@ -183,6 +183,41 @@ test('relative servers in an externally referenced path item resolve against tha
   assert.deepEqual(contract(result, 'operation:post:/specs/v3/widgets').servers, ['https://docs.example.test/specs/v3']);
 });
 
+test('relative servers in a redirected path item resolve against where it was served', async () => {
+  const responses = { 200: { description: 'OK' } };
+  const served = 'https://docs.example.test/specs/moved/widgets.json';
+  const documents: Record<string, unknown> = {
+    'https://docs.example.test/specs/api.json': {
+      openapi: '3.1.0',
+      info: { title: 'Redirected servers', version: '1' },
+      servers: [{ url: 'https://api.example.test/v1' }],
+      paths: { '/widgets': { $ref: 'paths/widgets.json' } },
+    },
+    [served]: {
+      servers: [{ url: 'v2' }],
+      get: { responses },
+      post: { servers: [{ url: 'v3' }], responses },
+    },
+  };
+  const redirects: Record<string, string> = { 'https://docs.example.test/specs/paths/widgets.json': served };
+  const fetcher: TextFetcher = async (url) => {
+    const finalUrl = redirects[url] ?? url;
+    return finalUrl in documents
+      ? { ok: true, status: 200, finalUrl, text: JSON.stringify(documents[finalUrl]) }
+      : { ok: false, status: 404, finalUrl, error: 'not found' };
+  };
+  const location = 'https://docs.example.test/specs/api.json';
+  const result = await extractSpecification({ location, locator: location }, createDefaultProviderRegistry(), fetcher, capturedAt);
+
+  // Against the requested location these would be /specs/paths/v2 and /specs/paths/v3.
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/specs/moved/v2/widgets',
+    'operation:post:/specs/moved/v3/widgets',
+  ]);
+  assert.deepEqual(contract(result, 'operation:get:/specs/moved/v2/widgets').servers, ['https://docs.example.test/specs/moved/v2']);
+  assert.deepEqual(contract(result, 'operation:post:/specs/moved/v3/widgets').servers, ['https://docs.example.test/specs/moved/v3']);
+});
+
 test('the same specification kind registers distinct snapshots per revision and configured source', async () => {
   const registry = createDefaultProviderRegistry();
   const location = path.join(fixtures, 'catalog-3.0.yaml');
