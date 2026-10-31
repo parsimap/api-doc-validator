@@ -72,7 +72,7 @@ for (const file of ['catalog-3.0.yaml', 'catalog-3.1.json']) {
     const create = contract(result, 'operation:post:/v1/items');
     assert.equal(create.requestBody?.required, true);
     assert.deepEqual(create.requestBody?.content.map((entry) => entry.mediaType), ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']);
-    assert.equal((create.requestBody?.content[0].schema as Record<string, unknown>)['x-source-ref'], '#/components/schemas/NewItem');
+    assert.equal((create.requestBody?.content[0]?.schema as Record<string, unknown> | undefined)?.['x-source-ref'], '#/components/schemas/NewItem');
     assert.deepEqual(create.security?.map((set) => set.map((requirement) => requirement.scheme)), [['bearer'], ['apiKey']]);
     assert.equal(create.security?.[0][0].httpScheme, 'bearer');
     assert.deepEqual(create.documentedResponses?.map((response) => response.status), ['201', '4XX']);

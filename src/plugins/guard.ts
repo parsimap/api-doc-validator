@@ -32,7 +32,7 @@ function confidenceIssue(value: unknown): string | undefined {
  * A plugin's compatibility check runs with failure isolation: a throwing or malformed check counts
  * as "cannot handle" and is recorded, so one plugin never stops handler selection.
  */
-function guardedCanHandle<Input>(
+function guardedCanHandle(
   plugin: PluginIdentity,
   extension: { kind: ExtensionKind; name: string },
   diagnostics: PluginDiagnostics | undefined,

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { writeEndpointReport, writeIndex } from '../src/report.js';
+import { writeEndpointReport } from '../src/report.js';
+import { writeCompatibilityIndex } from '../src/output/run-artifacts.js';
 import type { Decision, DocumentationContract, Execution, ValidatorConfig } from '../src/types.js';
 
 test('writes compact AI input, combined evidence, concise report, and debug source', async (t) => {
@@ -165,7 +166,7 @@ test('writes compact AI input, combined evidence, concise report, and debug sour
   assert.match(markdown, /Evidence retrieval/);
   assert.doesNotMatch(markdown, /changedValuePaths|metadata\.points/);
 
-  const index = await writeIndex(config, [entry], { mode: 'selected-pages', stats: {}, truncated: false, failures: [], pages: [] });
+  const index = await writeCompatibilityIndex(config, [entry], { mode: 'selected-pages', stats: {}, truncated: false, failures: [], pages: [] });
   assert.equal(index.schemaVersion, 6);
   assert.equal(index.endpoints[0].openapiInput, 'endpoints/get-item/openapi-input.json');
   assert.equal(index.endpoints[0].pendingDecisionCount, 1);

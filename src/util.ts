@@ -17,8 +17,13 @@ export function unique<T>(values: T[]): T[] {
   return [...new Set(values.filter((v) => v !== undefined && v !== null && v !== ''))];
 }
 
+/** A copy without the properties whose value is `undefined`, typed as the input. */
+export function definedOnly<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
+}
+
 export function compactObject<T extends object>(obj: T): Partial<T> {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+  return definedOnly(obj);
 }
 
 export function normalizeWhitespace(value: OptionalScalar): string {

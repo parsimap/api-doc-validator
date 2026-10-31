@@ -53,7 +53,7 @@ import { configuredPolicyResolver } from './reconciliation/configured.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import { assertOutputPackageIntegrity } from './output/package-integrity.js';
-import type { DocumentationContract, Execution, MaterializedRequest, PostmanCollectionEvidence, ResolvedValidatorConfig, VerificationCase } from './types.js';
+import type { DocumentationContract, Execution, PostmanCollectionEvidence, ResolvedValidatorConfig, VerificationCase } from './types.js';
 
 function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
   const configured = config.acceptance?.applicationStatus;

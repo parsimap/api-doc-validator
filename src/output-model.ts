@@ -3,7 +3,7 @@ import { normalizeDocumentedValue } from './value-normalization.js';
 import { responseSnapshot } from './response-diff.js';
 import { executionEvidenceArtifact } from './output/evidence-index.js';
 import { ENDPOINT_REPORT_SCHEMA_VERSION, EXECUTION_EVIDENCE_SCHEMA_VERSION } from './output/artifact-schemas.js';
-import type { ApplicationStatusPolicy, BuildOutputModelsInput, Decision, DocumentationContract, EvidenceComparison, Execution, ExecutionResponse, Finding, JsonValue, OptionalJsonValue, OutputModels, ParameterContract, PostmanRequestEvidence, ResponseField, ResponseShape, SemanticAssertion, SemanticValidation, ShapeField, StructuralComparison, UnknownRecord } from './types.js';
+import type { ApplicationStatusPolicy, BuildOutputModelsInput, Decision, DocumentationContract, EvidenceComparison, Execution, ExecutionResponse, Finding, JsonValue, OptionalJsonValue, OutputModels, ParameterContract, PostmanRequestEvidence, ResponseField, ResponseShape, SemanticAssertion, SemanticValidation, ShapeField, StructuralComparison } from './types.js';
 
 interface CompactParameter {
   name: string;
