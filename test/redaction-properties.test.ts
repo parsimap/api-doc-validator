@@ -28,7 +28,8 @@ function forms(secret: string): string[] {
 }
 
 function leakedForm(text: string, secret: string): string | undefined {
-  const remaining = text.replace(MARKERS, '');
+  // A marker becomes `#`, which no secret contains, so removing one cannot join its neighbours into a secret.
+  const remaining = text.replace(MARKERS, '#');
   return forms(secret).find((form) => remaining.includes(form));
 }
 
