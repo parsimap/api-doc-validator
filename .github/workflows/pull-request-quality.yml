@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - quality/code-quality-assessment
   pull_request:
 
 permissions:
@@ -56,7 +57,7 @@ jobs:
 
   test-matrix:
     name: tests (Node ${{ matrix.node-version }})
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -81,7 +82,7 @@ jobs:
 
   serialized:
     name: serialized tests (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -102,7 +103,7 @@ jobs:
 
   coverage:
     name: source-mapped coverage (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -123,7 +124,7 @@ jobs:
 
   windows-smoke:
     name: Windows smoke (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: windows-latest
 
     steps:
@@ -147,7 +148,7 @@ jobs:
 
   resource-leaks:
     name: resource leak repeat (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -168,7 +169,7 @@ jobs:
 
   quality-ratchets:
     name: quality ratchets (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -193,7 +194,7 @@ jobs:
 
   tests:
     name: tests
-    if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
     needs: [test-matrix, serialized, coverage, windows-smoke, resource-leaks, quality-ratchets]
     runs-on: ubuntu-latest
 

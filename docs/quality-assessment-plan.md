@@ -11,7 +11,14 @@ The assessment produces two things:
 
 ## How the work lands
 
-All of this work collects on one integration branch, `quality/code-quality-assessment`, cut from `master`. Each phase is built on its own branch (`quality/phase-<n>-<topic>`, starting from the integration branch) and merged into the integration branch through a pull request, so every phase runs the full quality gate. When every phase is done, the integration branch is merged into `master` once. A tracking issue lists the phases and links each phase's pull request.
+All of this work collects on one integration branch, `quality/code-quality-assessment`, cut from `master`:
+
+1. Each phase starts on its own branch, `quality/phase-<n>-<topic>`, cut from the integration branch.
+2. A draft pull request from the phase branch into the integration branch is opened right away, so its progress and CI are visible while the work is in flight. It is marked ready for review when the phase is done, then merged.
+3. The quality gate and end-to-end workflows also run on every push to the integration branch, so the combined result of the merged phases is tested, not just each phase on its own.
+4. When every phase is done, the integration branch is merged into `master` in one pull request.
+
+Tracking issue #66 lists the phases and links each phase's pull request.
 
 ## Phase 0: Baseline and ratchets
 
