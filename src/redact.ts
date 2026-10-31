@@ -130,7 +130,8 @@ function anyCaseHex(digits: string): string {
 function formPattern(form: string): string {
   return escapeRegExp(form)
     .replace(/%([0-9A-F]{2})/gi, (_escape, hex: string) => `%${anyCaseHex(hex)}`)
-    .replace(/\\\\u([0-9a-f]{4})/gi, (_escape, hex: string) => `\\\\u${anyCaseHex(hex)}`);
+    // Only the hex digits vary in case; the `u` of a JSON escape is always lower case.
+    .replace(/\\\\u([0-9a-fA-F]{4})/g, (_escape, hex: string) => `\\\\u${anyCaseHex(hex)}`);
 }
 
 interface SecretMatcher {

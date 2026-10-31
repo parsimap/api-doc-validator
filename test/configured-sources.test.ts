@@ -190,8 +190,8 @@ test('a malformed Postman collection fails with configuration, before any networ
   }));
   const issues = await issuesOf(loadConfig(file, { envFile: path.join(dir, 'none.env') }));
   assert.deepEqual(issues.map((issue) => issue.path), ['sources.0.location', 'sources.1.location']);
-  assert.match(issues[0].message, /^Postman collection .*broken.json is invalid: item must be an array$/);
-  assert.match(issues[1].message, /^Postman collection .*not-json.json is invalid: not readable JSON/);
+  assert.match(issues[0].message, /^Postman collection .*broken\.json is invalid: item must be an array$/);
+  assert.match(issues[1].message, /^Postman collection .*not-json\.json is invalid: not readable JSON/);
 });
 
 test('valid regular-expression and plain-text crawl filters load unchanged', async (t) => {

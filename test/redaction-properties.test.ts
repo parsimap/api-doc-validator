@@ -125,3 +125,11 @@ test('a short credential leaves validator metadata intact while it is removed fr
     assert.equal(leakedForm(response.bodyText, secret), undefined, `${source} secret ${JSON.stringify(secret)} survived in ${response.bodyText}`);
   }), { numRuns: 300 });
 });
+
+test('JSON-escaped credentials in unparseable text are redacted in either hex case, and a literal \\U is not an escape', () => {
+  const truncated = (escaped: string) => redactDeep({ response: { bodyText: `{"echo":"${escaped}","more":` } }, ['pässwörd-1', '\\Uaaaa']).response.bodyText;
+  // The bodies hold the six-character escape text, as an encoder writes it, not the characters themselves.
+  assert.equal(truncated('p\\u00e4ssw\\u00f6rd-1'), '{"echo":"[REDACTED]","more":');
+  assert.equal(truncated('p\\u00E4ssw\\u00F6rd-1'), '{"echo":"[REDACTED]","more":');
+  assert.equal(truncated('\\\\Uaaaa'), '{"echo":"[REDACTED]","more":');
+});
