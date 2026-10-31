@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - quality/code-quality-assessment
   pull_request:
 
 permissions:
@@ -56,7 +57,7 @@ jobs:
 
   test-matrix:
     name: tests (Node ${{ matrix.node-version }})
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -81,7 +82,7 @@ jobs:
 
   serialized:
     name: serialized tests (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -102,7 +103,7 @@ jobs:
 
   coverage:
     name: source-mapped coverage (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -123,7 +124,7 @@ jobs:
 
   windows-smoke:
     name: Windows smoke (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: windows-latest
 
     steps:
@@ -147,7 +148,7 @@ jobs:
 
   resource-leaks:
     name: resource leak repeat (Node 22)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -166,10 +167,35 @@ jobs:
       - name: Repeat isolated resource-leak check
         run: npm run test:leaks
 
+  quality-ratchets:
+    name: quality ratchets (Node 22)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Fails on any runtime import cycle; size, complexity, and correctness rules only warn.
+      - name: Lint (cycles enforced, size and complexity reported)
+        run: npm run lint
+
+      - name: Strict-mode error count must not rise
+        run: npm run quality:strict
+
   tests:
     name: tests
-    if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
-    needs: [test-matrix, serialized, coverage, windows-smoke, resource-leaks]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    needs: [test-matrix, serialized, coverage, windows-smoke, resource-leaks, quality-ratchets]
     runs-on: ubuntu-latest
 
     steps:
@@ -180,4 +206,5 @@ jobs:
           COVERAGE_RESULT: ${{ needs.coverage.result }}
           WINDOWS_RESULT: ${{ needs.windows-smoke.result }}
           LEAK_RESULT: ${{ needs.resource-leaks.result }}
-        run: test "$MATRIX_RESULT" = "success" && test "$SERIALIZED_RESULT" = "success" && test "$COVERAGE_RESULT" = "success" && test "$WINDOWS_RESULT" = "success" && test "$LEAK_RESULT" = "success"
+          RATCHET_RESULT: ${{ needs.quality-ratchets.result }}
+        run: test "$MATRIX_RESULT" = "success" && test "$SERIALIZED_RESULT" = "success" && test "$COVERAGE_RESULT" = "success" && test "$WINDOWS_RESULT" = "success" && test "$LEAK_RESULT" = "success" && test "$RATCHET_RESULT" = "success"
