@@ -18,14 +18,18 @@ function reportEntry(slug: string, endpointPath: string): ReportEntry {
   };
 }
 
-test('projects findings and decisions with operation context and report links', () => {
+test('projects findings and decisions with operation context, report links, and run-unique IDs', () => {
   const entries = [reportEntry('get-items', '/items'), reportEntry('get-users', '/users')];
   const catalogs = buildRunCatalogs(entries);
 
-  assert.equal(catalogs.findings.schemaVersion, '1.0.0');
-  assert.equal(catalogs.decisions.schemaVersion, '1.0.0');
+  assert.equal(catalogs.findings.schemaVersion, '2.0.0');
+  assert.equal(catalogs.decisions.schemaVersion, '2.0.0');
   assert.deepEqual(catalogs.findings.findings.map((finding) => finding.operationId), ['operation:get:/items', 'operation:get:/users']);
-  assert.deepEqual(catalogs.findings.findings.map((finding) => finding.id), ['response-type', 'response-type']);
+  // The same report-local ID on two operations stays distinct at run level and still joins to its report.
+  assert.deepEqual(catalogs.findings.findings.map((finding) => finding.id), ['get-items/response-type', 'get-users/response-type']);
+  assert.deepEqual(catalogs.findings.findings.map((finding) => finding.reportId), ['response-type', 'response-type']);
+  assert.deepEqual(catalogs.decisions.decisions.map((decision) => decision.id), ['get-items/choose-enum', 'get-users/choose-enum']);
+  assert.equal(entries[0].report.findings[0].id, 'response-type');
   assert.equal(catalogs.findings.findings[0].endpointReport, 'endpoints/get-items/report.json');
   assert.equal(catalogs.decisions.decisions[1].endpointReport, 'endpoints/get-users/report.json');
   assert.equal('operationId' in entries[0].report.findings[0], false);
@@ -33,8 +37,8 @@ test('projects findings and decisions with operation context and report links', 
 
 test('writes structurally valid empty catalogs', () => {
   assert.deepEqual(buildRunCatalogs([]), {
-    findings: { schemaVersion: '1.0.0', findings: [] },
-    decisions: { schemaVersion: '1.0.0', decisions: [] },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
   });
 });
 

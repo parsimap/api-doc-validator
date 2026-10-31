@@ -118,6 +118,13 @@ export async function validateOutputPackageReferences(outputDir: string): Promis
   }
 
   for (const catalog of [findings, decisions]) {
+    const seen = new Set<string>();
+    for (const item of [...(Array.isArray(catalog?.findings) ? catalog.findings : []), ...(Array.isArray(catalog?.decisions) ? catalog.decisions : [])]) {
+      const id = record(item).id;
+      if (typeof id !== 'string') continue;
+      if (seen.has(id)) issues.push({ artifact: catalog === findings ? 'findings.json' : 'decisions.json', reference: id, message: 'Catalog item ID is not unique' });
+      seen.add(id);
+    }
     for (const item of [...(Array.isArray(catalog?.findings) ? catalog.findings : []), ...(Array.isArray(catalog?.decisions) ? catalog.decisions : [])]) {
       for (const reference of strings(record(item).endpointReport)) await check(catalog === findings ? 'findings.json' : 'decisions.json', reference);
       const context = record(item);

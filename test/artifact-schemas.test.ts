@@ -70,8 +70,12 @@ test('publishes endpoint report and execution evidence schemas', () => {
 test('publishes run-level schemas from their independent artifact versions', () => {
   // Manifest 1.1.0 adds the plugin registry.
   assert.equal((manifestSchema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.1.0');
-  for (const schema of [inventorySchema, findingsCatalogSchema, decisionsCatalogSchema, evidenceIndexSchema]) {
+  for (const schema of [inventorySchema, evidenceIndexSchema]) {
     assert.equal((schema.properties as Record<string, { const?: string }>).schemaVersion.const, '1.0.0');
+  }
+  // Catalogs 2.0.0 make `id` unique across the run and keep the endpoint report's ID as `reportId`.
+  for (const schema of [findingsCatalogSchema, decisionsCatalogSchema]) {
+    assert.equal((schema.properties as Record<string, { const?: string }>).schemaVersion.const, '2.0.0');
   }
   // Release readiness 1.1.0 adds configured gates and approved exceptions.
   for (const schema of [releaseReadinessSchema]) {

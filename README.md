@@ -640,8 +640,8 @@ validation-output/
 ├── inventory.json                operation catalog with links to every endpoint artifact
 ├── discovery.json                per-source acquisition, provider/adapter/profile selection, diagnostics
 ├── extraction-coverage.json      concrete extraction coverage per source, input, and operation
-├── findings.json
-├── decisions.json
+├── findings.json                 every finding of the run, with operation context
+├── decisions.json                every review decision of the run, with operation context
 ├── plugins.json                  loaded plugins, their extensions, and recoverable plugin failures (with plugins only)
 ├── release-readiness.json
 ├── run-review.md                 human starting point for the run
@@ -667,6 +667,8 @@ validation-output/
         └── debug/
             └── source.json       unstable parser provenance
 ```
+
+In `findings.json` and `decisions.json` (catalog schema 2.0.0), `id` is unique across the run: `<endpointSlug>/<reportId>`. `reportId` is the item's ID inside its endpoint `report.json`, which is unique only within that operation, so join catalog items to reports on `endpointReport` and `reportId`.
 
 `probe-plan.json` lists the redacted baseline request, each planned case with the parameter it changes, its expectation and supporting evidence, whether the safety policy lets it run (`executable`, or `blocked` for dry-run, unresolved placeholders, or write methods), the cases left out by bounded selection, and disabled probe families. Planning and execution share one safety decision, so the plan states exactly which requests a run sends. Each plan is written before any of its requests is sent.
 

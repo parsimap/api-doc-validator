@@ -35,9 +35,10 @@ test('summarizes review blockers and links each operation to its evidence', () =
       unusedExceptions: [],
     },
     findings: {
-      schemaVersion: '1.0.0',
+      schemaVersion: '2.0.0',
       findings: [{
-        id: 'finding:response',
+        id: 'get-items/finding:response',
+        reportId: 'finding:response',
         operationId: 'operation:get:/items',
         endpointSlug: 'get-items',
         severity: 'high',
@@ -48,9 +49,10 @@ test('summarizes review blockers and links each operation to its evidence', () =
       }],
     },
     decisions: {
-      schemaVersion: '1.0.0',
+      schemaVersion: '2.0.0',
       decisions: [{
-        id: 'decision:shape',
+        id: 'get-items/decision:shape',
+        reportId: 'decision:shape',
         operationId: 'operation:get:/items',
         endpointSlug: 'get-items',
         status: 'pending',
@@ -80,8 +82,8 @@ test('renders explicit empty states', () => {
   const review = buildRunReview({
     inventory: { schemaVersion: '1.0.0', operations: [] },
     readiness: { schemaVersion: '1.1.0', outcome: 'candidate-ready', summary: 'Nothing requires review.', configuration: { gates: [], exceptions: 0 }, operations: [], unusedExceptions: [] },
-    findings: { schemaVersion: '1.0.0', findings: [] },
-    decisions: { schemaVersion: '1.0.0', decisions: [] },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
     crawl: { pages: [], failures: [], truncated: false, mode: 'selected-pages', stats: {} },
   });
 

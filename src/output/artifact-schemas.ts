@@ -16,8 +16,8 @@ export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
 export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
 export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
 export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
-export const FINDINGS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
-export const DECISIONS_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
+export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
+export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.1.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
@@ -499,9 +499,10 @@ export const inventorySchema: JsonSchema = {
 
 const runFindingSchema = {
   type: 'object',
-  required: ['id', 'category', 'evidence', 'operationId', 'endpointSlug', 'endpointReport'],
+  required: ['id', 'reportId', 'category', 'evidence', 'operationId', 'endpointSlug', 'endpointReport'],
   properties: {
     id: nonEmptyString,
+    reportId: nonEmptyString,
     severity: { type: 'string' },
     category: nonEmptyString,
     parameter: { type: 'string' },
@@ -542,9 +543,10 @@ export const decisionsCatalogSchema: JsonSchema = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['id', 'operationId', 'endpointSlug', 'endpointReport'],
+        required: ['id', 'reportId', 'operationId', 'endpointSlug', 'endpointReport'],
         properties: {
           id: nonEmptyString,
+          reportId: nonEmptyString,
           status: { type: 'string' },
           question: { type: 'string' },
           parameter: { type: 'string' },
