@@ -73,7 +73,7 @@ test('writes compact AI input, combined evidence, concise report, and debug sour
     semanticValidation: { result: 'confirmed', assertions: [{ id: 'details-false', operation: 'fieldAbsent', path: 'items[].groups[].details', result: 'confirmed' }] },
   }];
 
-  const config: ValidatorConfig = {
+  const config: ValidatorConfig & { outputDir: string } = {
     outputDir,
     docsRoot: 'https://docs.example.test/',
     apiBaseUrl: 'https://api.example.test/',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchPostman, normalizeOperationPath, operationIdentity } from '../src/postman.js';
+import { matchPostman, normalizeOperationPath, operationIdentity, postmanCollectionIssues } from '../src/postman.js';
 
 test('normalizes Postman and documentation operation identity independent of host/query/trailing slash', () => {
   assert.equal(normalizeOperationPath('https://api.example.test/catalog/item?x=1'), '/catalog/item');
@@ -67,4 +67,23 @@ test('uses explicit Postman Values descriptions as supporting enum evidence', as
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('reports each malformed collection field the parser reads instead of crashing on it', () => {
+  assert.deepEqual(postmanCollectionIssues(null), ['the collection must be a JSON object']);
+  assert.deepEqual(postmanCollectionIssues([]), ['the collection must be a JSON object']);
+  assert.deepEqual(postmanCollectionIssues({ variable: { key: 'v' }, item: {} }), ['variable must be an array', 'item must be an array']);
+  assert.deepEqual(postmanCollectionIssues({
+    item: [
+      'not an item',
+      { name: 'folder', item: [{ request: { url: 7, header: 'h' } }] },
+      { request: { url: { raw: 'https://api.example.test/x', query: {} } } },
+    ],
+  }), [
+    'item[0] must be an object',
+    'item[1].item[0].request.url must be a string or an object',
+    'item[1].item[0].request.header must be an array',
+    'item[2].request.url.query must be an array',
+  ]);
+  assert.deepEqual(postmanCollectionIssues({ info: { name: 'Fixture' }, variable: [], item: [{ request: { method: 'GET', url: 'https://api.example.test/x', header: [] } }] }), []);
 });

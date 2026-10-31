@@ -15,7 +15,7 @@ async function extraction(html: string, url = 'https://docs.example.test/items')
   return createDefaultProviderRegistry().extract(htmlDocumentationSource({ url, contentType: 'text/html', html }), '2026-10-24T10:00:00.000Z');
 }
 
-function config(outputDir: string): ValidatorConfig {
+function config(outputDir: string): ValidatorConfig & { outputDir: string } {
   return {
     outputDir,
     docsRoot: 'https://docs.example.test/',
