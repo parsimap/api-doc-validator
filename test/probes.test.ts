@@ -309,3 +309,16 @@ test('still synthesizes a baseline from documented parameters when nothing contr
   assert.equal(plan.cases[0].id, 'documented-example-1');
   assert.equal(plan.cases[0].request?.url, 'https://api.example.test/items?limit=2');
 });
+
+test('only safe HTTP methods run by default; any other method, standard or not, is a write', () => {
+  const request = (method: string) => ({ method, url: 'https://api.example.test/items', headers: {} });
+  const blocked = { dryRun: false, allowWriteMethods: false };
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'get', 'options']) {
+    assert.equal(executionSafety(request(method), blocked).executable, true, method);
+  }
+  // A manual contract's request example may name any method, so the policy cannot list only the familiar writes.
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'PURGE', 'MKCOL', 'MOVE', 'LINK', 'purge']) {
+    assert.equal(executionSafety(request(method), blocked).code, 'write-method-blocked', method);
+    assert.equal(executionSafety(request(method), { dryRun: false, allowWriteMethods: true }).executable, true, method);
+  }
+});

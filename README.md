@@ -738,7 +738,7 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 ## Safety
 
 - GET/read-oriented requests remain the default execution boundary.
-- Write methods are blocked unless explicitly enabled.
+- Only the safe methods `GET`, `HEAD`, `OPTIONS`, and `TRACE` run by default. Every other method, including ones the validator does not recognize (a manual contract may name any method), is treated as a write and blocked unless `allowWriteMethods` is set.
 - Probes are deterministic and bounded.
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.

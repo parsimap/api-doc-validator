@@ -102,8 +102,11 @@ export function isHttpSuccess(status: number): boolean {
   return status >= 200 && status < 400;
 }
 
+/** RFC 9110 safe methods. Everything else may change state, including methods the validator does not know. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
+
 export function isLikelyWriteMethod(method: string): boolean {
-  return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method).toUpperCase());
+  return !SAFE_METHODS.has(String(method).toUpperCase());
 }
 
 export function withinRoot(url: string, root: string): boolean {
