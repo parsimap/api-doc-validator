@@ -425,6 +425,8 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 
 Tables under response headings become response fields rather than request parameters. A response-section table with no field name, path, or type column whose first column is a status value (`Status`, `Status code`, `Code`, `Result`, `State`, `Value`), such as `Status | Description`, lists application statuses instead: it contributes no response fields and raises no `UNSUPPORTED_RESPONSE_TABLE_HEADERS` warning. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
+A response section documents a binary body (`kind: binary`, `format: binary`, an `image/*` or `application/octet-stream` media type, and no JSON fields) when it shows an inline `Blob` or `binary` marker, or, if the page documents no JSON response fields or examples, when a sentence there names a binary representation (binary, blob, byte array, raw bytes) and says the body is that representation or is not JSON. Such a response contract is complete.
+
 ## Explicit contract files
 
 A `manual/contract` source registers a hand-authored contract fragment as its own evidence source. It is the escape hatch for proprietary or unusual documentation that no adapter reads. See [`examples/manual-contract.example.json`](examples/manual-contract.example.json); the schema is published as `schemas/manual-contract.schema.json`.
@@ -743,6 +745,7 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
+- Documentation pages are read only from the documentation origin: a page that redirects to another origin is recorded as a fetch failure and the target is never contacted. Runtime requests and OpenAPI documents follow the same rule for their own boundaries.
 - Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
 - Probes never remove or alter a configured or documented credential parameter.
 - API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`, and in the escaped forms JSON encoders write inside strings (`\"`, `\\`, `\/`, and `ä`-style escapes), which matters when a body is not parseable JSON, for example after truncation. A credential an authentication plugin returns as `Bearer <token>` is known by its token alone too.

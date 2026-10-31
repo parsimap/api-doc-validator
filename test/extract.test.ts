@@ -86,6 +86,53 @@ test('extracts a documented Blob image response as a complete binary contract', 
   assert.equal(contract.sourceCompleteness.responses.status, 'complete');
 });
 
+test('extracts a binary response stated in response-section prose as a complete binary contract', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/tile',
+    html: `<main><h1>Tile</h1><h2>Request</h2>
+      <pre>curl 'https://api.example.test/tile?z=1' --output tile.png</pre>
+      <h2>Response</h2><p>A successful response body is a binary PNG image. Read it as a blob or byte array; it is not JSON.</p></main>`,
+  });
+  assert.deepEqual(contract.documentedResponse, {
+    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'],
+    evidence: { class: 'documented', source: 'section:response' },
+  });
+  assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
+});
+
+test('a response body stated as application/octet-stream is a binary contract', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/export',
+    html: `<main><h1>Export</h1><pre>curl 'https://api.example.test/export?id=1'</pre>
+      <h2>Response</h2><p>The response body is application/octet-stream.</p></main>`,
+  });
+  assert.deepEqual(contract.documentedResponse, {
+    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['application/octet-stream'],
+    evidence: { class: 'documented', source: 'section:response' },
+  });
+  assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
+});
+
+test('a binary-valued JSON field does not make the response binary', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/avatar',
+    html: `<main><h1>Avatar</h1><pre>GET https://api.example.test/avatar?id=1</pre>
+      <h2>Response</h2><p>The response contains the thumbnail as base64-encoded binary data.</p>
+      <table><tr><th>Field</th><th>Type</th></tr><tr><td>thumbnail</td><td>string</td></tr></table></main>`,
+  });
+  assert.equal(contract.documentedResponse, undefined);
+  assert.equal(contract.documentedResponseFields?.[0]?.name, 'thumbnail');
+});
+
+test('binary wording outside the response section does not describe the response', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/upload',
+    html: `<main><h1>Upload</h1><pre>GET https://api.example.test/upload?id=1</pre>
+      <h2>Overview</h2><p>The request body is binary, not JSON.</p></main>`,
+  });
+  assert.equal(contract.documentedResponse, undefined);
+});
+
 test('drops sentence punctuation from documented defaults', () => {
   const contract = extractDocumentationPage({
     url: 'https://docs.example.test/list',

@@ -56,3 +56,20 @@ test('validates derived input references and namespaced metadata', () => {
   assert.ok(issues.some((issue) => issue.message.includes('Unknown evidence reference')));
   assert.ok(issues.some((issue) => issue.path === 'metadata.unscoped'));
 });
+
+test('malformed descriptors and evidence produce issues instead of throwing', () => {
+  const paths = (issues: Array<{ path: string }>) => issues.map((issue) => issue.path);
+  // Provider output is untrusted; every required string may be missing or of the wrong type.
+  const malformedSource = { revision: {}, provider: {}, lineage: [{}] } as unknown as Parameters<typeof validateSourceDescriptor>[0];
+  assert.deepEqual(paths(validateSourceDescriptor(malformedSource)), [
+    'schemaVersion', 'id', 'kind', 'locator', 'revision.kind', 'revision.value', 'capturedAt', 'provider.name', 'provider.version',
+    'lineage.0.sourceId', 'lineage.0.relation',
+  ]);
+  assert.deepEqual(paths(validateSourceDescriptor({ lineage: 'x' } as unknown as Parameters<typeof validateSourceDescriptor>[0])).at(-1), 'lineage');
+
+  const malformedItem = { id: 7, subject: {}, modality: 'derived', derivation: {}, metadata: [] } as unknown as Parameters<typeof validateEvidenceItem>[0];
+  assert.deepEqual(paths(validateEvidenceItem(malformedItem, new Set())), [
+    'schemaVersion', 'id', 'subject.id', 'subject.kind', 'subject.property', 'state', 'source.sourceId', 'provenance.provider',
+    'provenance.capturedAt', 'derivation.ruleId', 'derivation.inputEvidenceIds',
+  ]);
+});
