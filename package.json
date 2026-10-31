@@ -40,7 +40,9 @@
     "test:repeat": "npm run build && node scripts/repeat-tests.mjs",
     "test:package": "npm run build && node --test dist/test/package-consumer.integration.js",
     "test:leaks": "npm run build && node scripts/repeat-tests.mjs --file test/network-leaks.integration.ts --count 20",
-    "test:mutation": "npm run build && stryker run stryker.config.mjs"
+    "test:mutation": "npm run build && stryker run stryker.config.mjs",
+    "test:mutation:evaluation": "npm run build && stryker run stryker.evaluation.config.mjs",
+    "test:mutation:reconciliation": "npm run build && stryker run stryker.reconciliation.config.mjs"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.0.5",
