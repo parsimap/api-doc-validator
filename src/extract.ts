@@ -400,9 +400,11 @@ function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: Code
   return { method: preferred.method, path, raw: preferred.raw, evidence: { class: 'documented', source: preferred.source }, alternatives: candidates };
 }
 
-const BINARY_WORD = /\b(?:binary|blob|byte\s+array|raw\s+bytes|octet-stream)\b/i;
+// One list for both predicates, so a representation the word test accepts is also one a body can be.
+const BINARY_REPRESENTATIONS = String.raw`binary|blob|byte\s+array|raw\s+bytes|octet-stream`;
+const BINARY_WORD = new RegExp(String.raw`\b(?:${BINARY_REPRESENTATIONS})\b`, 'i');
 const NOT_JSON = /\bnot\s+(?:an?\s+)?json\b/i;
-const BODY_IS_BINARY = /\b(?:response|body|returns?|returned)\b[^.;]*\b(?:binary|blob|byte\s+array|raw\s+bytes)\b/i;
+const BODY_IS_BINARY = new RegExp(String.raw`\b(?:response|body|returns?|returned)\b[^.;]*\b(?:${BINARY_REPRESENTATIONS})\b`, 'i');
 
 /**
  * Response-section sentences that state the body is binary: they name a binary representation and

@@ -100,6 +100,19 @@ test('extracts a binary response stated in response-section prose as a complete 
   assert.equal(contract.sourceCompleteness.responses.status, 'complete');
 });
 
+test('a response body stated as application/octet-stream is a binary contract', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/export',
+    html: `<main><h1>Export</h1><pre>curl 'https://api.example.test/export?id=1'</pre>
+      <h2>Response</h2><p>The response body is application/octet-stream.</p></main>`,
+  });
+  assert.deepEqual(contract.documentedResponse, {
+    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['application/octet-stream'],
+    evidence: { class: 'documented', source: 'section:response' },
+  });
+  assert.equal(contract.sourceCompleteness.responses.status, 'complete');
+});
+
 test('a binary-valued JSON field does not make the response binary', () => {
   const contract = extractDocumentationPage({
     url: 'https://docs.example.test/avatar',
