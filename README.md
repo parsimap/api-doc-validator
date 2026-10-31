@@ -743,6 +743,7 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
+- Documentation pages are read only from the documentation origin: a page that redirects to another origin is recorded as a fetch failure and the target is never contacted. Runtime requests and OpenAPI documents follow the same rule for their own boundaries.
 - Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
 - Probes never remove or alter a configured or documented credential parameter.
 - API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`, and in the escaped forms JSON encoders write inside strings (`\"`, `\\`, `\/`, and `ä`-style escapes), which matters when a body is not parseable JSON, for example after truncation. A credential an authentication plugin returns as `Bearer <token>` is known by its token alone too.

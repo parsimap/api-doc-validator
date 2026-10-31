@@ -21,26 +21,55 @@ function shouldVisit(url: string, config: ResolvedValidatorConfig): boolean {
   return true;
 }
 
+const MAX_REDIRECTS = 5;
+
+/**
+ * Fetches one documentation page with GET. Redirects are followed one hop at a time and only within
+ * the documentation origin, so a page that redirects elsewhere is a recorded failure: the validator
+ * never contacts, stores, or extracts from a location outside the configured documentation.
+ */
 export async function fetchHtml(url: string, config: ResolvedValidatorConfig): Promise<FetchHtmlResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.request.timeoutMs);
+  const documentationOrigin = new URL(config.docsRoot ?? url).origin;
+  let current = url;
   try {
-    const response = await fetch(url, {
-      headers: { 'user-agent': config.request.userAgent, accept: 'text/html,application/xhtml+xml' },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    const contentType = response.headers.get('content-type') ?? '';
-    const body = await response.text();
-    return {
-      ok: response.ok,
-      status: response.status,
-      finalUrl: response.url || url,
-      contentType,
-      html: /html|xhtml/i.test(contentType) || body.trimStart().startsWith('<!') || body.includes('<html') ? body : null,
-    };
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const response = await fetch(current, {
+        headers: { 'user-agent': config.request.userAgent, accept: 'text/html,application/xhtml+xml' },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      const location = response.headers.get('location');
+      if (response.status >= 300 && response.status < 400 && location) {
+        await response.body?.cancel();
+        const next = new URL(location, current).toString();
+        if (new URL(next).origin !== documentationOrigin) {
+          return {
+            ok: false,
+            status: response.status,
+            finalUrl: next,
+            contentType: '',
+            html: null,
+            error: `redirect to ${next} leaves the documentation origin ${documentationOrigin}; configure that location as the documentation source instead`,
+          };
+        }
+        current = next;
+        continue;
+      }
+      const contentType = response.headers.get('content-type') ?? '';
+      const body = await response.text();
+      return {
+        ok: response.ok,
+        status: response.status,
+        finalUrl: current,
+        contentType,
+        html: /html|xhtml/i.test(contentType) || body.trimStart().startsWith('<!') || body.includes('<html') ? body : null,
+      };
+    }
+    return { ok: false, status: 0, finalUrl: current, contentType: '', html: null, error: `more than ${MAX_REDIRECTS} redirects` };
   } catch (error) {
-    return { ok: false, status: 0, finalUrl: url, contentType: '', html: null, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, status: 0, finalUrl: current, contentType: '', html: null, error: error instanceof Error ? error.message : String(error) };
   } finally {
     clearTimeout(timer);
   }
