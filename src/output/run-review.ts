@@ -73,14 +73,14 @@ export function buildRunReview(input: RunReviewInput): string {
 
   lines.push('', '## High-severity findings', '');
   if (highFindings.length) {
-    for (const finding of highFindings) lines.push(`- **${escapeMarkdown(finding.operationId)} — ${escapeMarkdown(finding.id)}:** ${escapeMarkdown(finding.summary ?? finding.category)} ([report](${finding.endpointReport}))`);
+    for (const finding of highFindings) lines.push(`- **${escapeMarkdown(finding.operationId)} — ${escapeMarkdown(finding.reportId)}:** ${escapeMarkdown(finding.summary ?? finding.category)} ([report](${finding.endpointReport}))`);
   } else {
     lines.push('_No high-severity findings._');
   }
 
   lines.push('', '## Pending decisions', '');
   if (pendingDecisions.length) {
-    for (const decision of pendingDecisions) lines.push(`- **${escapeMarkdown(decision.operationId)} — ${escapeMarkdown(decision.id)}:** ${escapeMarkdown(decision.question ?? 'Review required.')} ([report](${decision.endpointReport}))`);
+    for (const decision of pendingDecisions) lines.push(`- **${escapeMarkdown(decision.operationId)} — ${escapeMarkdown(decision.reportId)}:** ${escapeMarkdown(decision.question ?? 'Review required.')} ([report](${decision.endpointReport}))`);
   } else {
     lines.push('_No pending decisions._');
   }

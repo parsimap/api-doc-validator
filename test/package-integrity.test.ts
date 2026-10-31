@@ -59,3 +59,15 @@ test('reports missing and escaping references across endpoint evidence', async (
   assert.ok(issues.some((issue) => issue.reference === 'evidence/baseline.json' && issue.message.includes('does not exist')));
   assert.ok(issues.some((issue) => issue.reference === '../../../outside.json' && issue.message.includes('escapes')));
 });
+
+test('reports catalog items whose run-level ID is not unique', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-package-duplicate-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await packageFixture(root);
+  const item = { id: 'get-items/response-type', reportId: 'response-type', operationId: 'operation:get:/items', endpointSlug: 'get-items', endpointReport: 'endpoints/get-items/report.json' };
+  await write(root, 'findings.json', { findings: [item, { ...item }] });
+  await write(root, 'decisions.json', { decisions: [item] });
+
+  const issues = await validateOutputPackageReferences(root);
+  assert.deepEqual(issues, [{ artifact: 'findings.json', reference: 'get-items/response-type', message: 'Catalog item ID is not unique' }]);
+});

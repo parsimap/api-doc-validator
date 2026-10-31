@@ -12,7 +12,8 @@ jobs:
   mutation:
     name: redaction and redirect mutation gate
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The in-place pilot runs one mutant at a time; about 800 mutants take over an hour.
+    timeout-minutes: 120
 
     steps:
       - name: Check out repository

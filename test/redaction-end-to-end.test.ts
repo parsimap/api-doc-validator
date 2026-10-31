@@ -216,3 +216,55 @@ test('special-character and timestamp-shaped credentials leave no raw or URL-enc
   const execution = await documentedExecution(outputDir);
   assert.equal(execution.response.json.mixedCase, 'credential=[REDACTED]');
 });
+
+test('a credential saved in a Postman collection at the configured auth location leaves no copy in the package', async (t) => {
+  const literal = 'SavedCollectionKey42';
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-postman-credential-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(dir, 'manual.json'), JSON.stringify({
+    schemaVersion: '1.0.0',
+    operations: [{
+      endpoint: { method: 'GET', path: '/widgets' },
+      // An ordinary-looking name: only the configured authentication marks it as a credential.
+      parameters: [{ name: 'appToken', location: 'query', type: 'string', required: true, example: '{{credential}}', enum: ['documented'] }],
+      requestExamples: [{ url: 'http://127.0.0.1:9/widgets?appToken={{credential}}' }],
+      responseFields: [{ path: 'ok', type: 'boolean', required: true }],
+      completeness: { parameters: 'complete', responses: 'complete' },
+    }],
+  }));
+  await fs.writeFile(path.join(dir, 'collection.json'), JSON.stringify({
+    info: { name: 'Saved credential', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+    item: [{
+      name: 'Widgets',
+      request: {
+        method: 'GET',
+        description: `Uses ${literal} for now.`,
+        header: [{ key: 'X-App-Secret', value: literal }],
+        url: { raw: `http://127.0.0.1:9/widgets?appToken=${literal}`, path: ['widgets'], query: [{ key: 'appToken', value: literal }] },
+      },
+    }],
+  }));
+  const outputDir = path.join(dir, 'out');
+  const configPath = path.join(dir, 'config.json');
+  await fs.writeFile(configPath, JSON.stringify({
+    apiBaseUrl: 'http://127.0.0.1:9',
+    outputDir,
+    dryRun: true,
+    sources: [
+      { id: 'manual', kind: 'manual/contract', location: path.join(dir, 'manual.json') },
+      { id: 'postman', kind: 'collection/postman', location: path.join(dir, 'collection.json') },
+    ],
+    auth: { type: 'api-key', in: 'query', name: 'appToken', value: 'ConfiguredRuntimeKey' },
+  }));
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+
+  for (const file of await packageFiles(outputDir)) {
+    const text = await fs.readFile(path.join(outputDir, file), 'utf8');
+    assert.ok(!text.includes(literal), `${file} contains the saved credential`);
+  }
+  // The credential is not public enum evidence, so it raises no enum conflict or decision.
+  const decisions = await readJson(outputDir, 'decisions.json');
+  assert.equal(decisions.decisions.some((decision: { id: string }) => decision.id.includes('postman-enum')), false);
+  const conflicts = await readJson(outputDir, 'source-conflicts.json');
+  assert.equal(JSON.stringify(conflicts).includes('postman-enum'), false);
+});

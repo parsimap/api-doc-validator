@@ -22,7 +22,7 @@ import { PluginDiagnostics } from './plugins/diagnostics.js';
 import { extractPluginSource } from './plugins/sources.js';
 import { createRequestMaterializer } from './plugins/requests.js';
 import { createAuthenticator, type Authenticator } from './plugins/authentication.js';
-import { EMPTY_EXTENSION_REGISTRY } from './plugins/registry.js';
+import { EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from './plugins/registry.js';
 import { createAcceptanceClassifier } from './plugins/classifiers.js';
 import { createPluginProbeGenerator } from './plugins/probes.js';
 import { buildPluginsArtifact, pluginFailureDecisions } from './output/plugins-artifact.js';
@@ -43,6 +43,7 @@ import { EvidenceLedger } from './evidence/ledger.js';
 import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
 import { associateManualContracts, mergeDuplicateCandidates } from './evidence/manual-contracts.js';
 import { sha256 } from './evidence/identity.js';
+import { configuredCredentialLocations, type CredentialLocations } from './evidence/credentials.js';
 import type { ExtractionResult } from './evidence/model.js';
 import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
 import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
@@ -160,6 +161,12 @@ function enrichExecutionEvidence(contract: DocumentationContract, executions: Ex
   });
 }
 
+/** Where this run's authentication puts credentials, including a plugin provider's declared names. */
+function runCredentialLocations(config: ResolvedValidatorConfig, extensions: ExtensionRegistry): CredentialLocations {
+  const provider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
+  return configuredCredentialLocations(config.auth, provider?.definition.credentialNames);
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -266,8 +273,11 @@ async function main(): Promise<void> {
   const operationCandidates = merged.candidates;
   const postmanCollections: PostmanCollectionEvidence[] = [];
   const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
+  const credentialLocations = runCredentialLocations(config, extensions);
   for (const source of config.sources.filter((candidate) => candidate.kind === 'collection/postman')) {
-    const collection = await loadPostmanCollection(source.location);
+    const collection = await loadPostmanCollection(source.location, credentialLocations);
+    // A credential saved in the collection is redacted from every artifact, like a configured one.
+    for (const literal of collection.credentialLiterals ?? []) config.runtimeSecrets.add(literal);
     console.log(`[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`);
     postmanCollections.push(collection);
     const result = await providerRegistry.extract({

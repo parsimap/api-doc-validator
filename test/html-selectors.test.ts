@@ -180,3 +180,15 @@ test('example selectors that match the <code> inside a <pre> keep the example', 
   assert.deepEqual(contract.sampleRequests.map((request) => request.url), ['http://127.0.0.1:43182/widgets?selector=proof']);
   assert.deepEqual(contract.sampleResponses.map((response) => response.value), [{ ok: true }]);
 });
+
+test('an application-status table in the response section is not an unsupported response-field table', async () => {
+  const html = `<main><h1>Thing</h1><pre>GET https://api.example.test/thing?a=1</pre>
+    <h2>Response schema</h2><ul><li><code>status</code> (string) Application status.</li></ul>
+    <table><tr><th>Status</th><th>Description</th></tr><tr><td>OK</td><td>Succeeded.</td></tr><tr><td>NOT_FOUND</td><td>No thing.</td></tr></table>
+    <table><tr><th>Mystery</th><th>Type</th></tr><tr><td>x</td><td>string</td></tr></table></main>`;
+  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/thing', html }, context({}));
+  const unsupported = result.diagnostics.find((diagnostic) => diagnostic.code === 'UNSUPPORTED_RESPONSE_TABLE_HEADERS');
+
+  // Only the field-shaped table with an unrecognized name column is still reported.
+  assert.deepEqual(unsupported?.details, { count: 1, tableIndexes: [1] });
+});

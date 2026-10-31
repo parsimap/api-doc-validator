@@ -267,3 +267,58 @@ test('provider-owned header names are protected against plugin probes', () => {
   assert.ok(!plan.cases.some((c) => c.id === 'set-session'));
   assert.match(plan.omissionReasons['set-session'], /header x-session \(it is a configured credential\)/);
 });
+
+test('does not synthesize a baseline when the page shows a request example that could not be parsed', () => {
+  const contract = {
+    endpoint: { method: 'GET', path: '/jobs/status' },
+    sampleRequests: [] as never[],
+    sampleResponses: [] as never[],
+    parameters: [{ name: 'id', location: 'query', required: true, example: '7', evidence: { class: 'documented' } }],
+    source: { codeBlocks: [{ index: 0, heading: 'Request example', text: 'job=$(submit)\nwhile poll "$job"; do sleep 1; done', requestCandidate: true }] },
+  };
+  const plan = generateVerificationCases(contract, config);
+
+  assert.equal(plan.baseline, null);
+  assert.deepEqual(plan.cases, []);
+  assert.match(plan.blockedReason ?? '', /1 request example\(s\) that could not be parsed/);
+});
+
+test('does not synthesize a baseline for a page that names several operations without a parsed example', () => {
+  const contract = {
+    endpoint: { method: 'POST', path: '/jobs', alternatives: [{ method: 'POST', raw: '/jobs' }, { method: 'GET', raw: '/jobs/{id}' }] },
+    sampleRequests: [] as never[],
+    parameters: [] as never[],
+  };
+  const plan = generateVerificationCases(contract, config);
+
+  assert.deepEqual(plan.cases, []);
+  assert.match(plan.blockedReason ?? '', /2 candidate operations/);
+});
+
+test('still synthesizes a baseline from documented parameters when nothing contradicts it', () => {
+  // An OpenAPI operation has no request example; its parameters define the request.
+  const contract = {
+    endpoint: { method: 'GET', path: '/items' },
+    sampleRequests: [] as never[],
+    parameters: [{ name: 'limit', location: 'query', required: true, example: 2, evidence: { class: 'openapi' } }],
+    source: { codeBlocks: [{ index: 0, heading: 'Response', text: '{"ok":true}', requestCandidate: false }] },
+  };
+  const plan = generateVerificationCases(contract, config);
+
+  assert.equal(plan.blockedReason, null);
+  assert.equal(plan.cases[0].id, 'documented-example-1');
+  assert.equal(plan.cases[0].request?.url, 'https://api.example.test/items?limit=2');
+});
+
+test('only safe HTTP methods run by default; any other method, standard or not, is a write', () => {
+  const request = (method: string) => ({ method, url: 'https://api.example.test/items', headers: {} });
+  const blocked = { dryRun: false, allowWriteMethods: false };
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'get', 'options']) {
+    assert.equal(executionSafety(request(method), blocked).executable, true, method);
+  }
+  // A manual contract's request example may name any method, so the policy cannot list only the familiar writes.
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'PURGE', 'MKCOL', 'MOVE', 'LINK', 'purge']) {
+    assert.equal(executionSafety(request(method), blocked).code, 'write-method-blocked', method);
+    assert.equal(executionSafety(request(method), { dryRun: false, allowWriteMethods: true }).executable, true, method);
+  }
+});

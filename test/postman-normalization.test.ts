@@ -53,7 +53,9 @@ test('Postman normalization retains nested request context and substitutes struc
     { name: 'tag', example: 'first' },
     { name: 'future', example: '{{missing}}' },
   ]);
-  assert.deepEqual(request?.headers, [{ name: 'Authorization', value: 'Bearer abc123', description: 'Runtime credential.' }]);
+  // A saved credential is never request evidence; loading reports it for redaction instead.
+  assert.deepEqual(request?.headers, [{ name: 'Authorization', value: '{{credential}}', description: 'Runtime credential.' }]);
+  assert.deepEqual(collection?.credentialLiterals, ['Bearer abc123', 'abc123']);
   assert.deepEqual(request?.body, { mode: 'raw', raw: '{"name":"sample"}' });
 });
 
