@@ -3,7 +3,7 @@ import { operationId } from '../evidence/identity.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import type { BodyContent, DocumentationContract, DocumentedResponse, JsonValue, ParameterContract, ResponseField, SecurityRequirement } from '../types.js';
 import type { OpenApiVersion } from './document.js';
-import { encodePointer, ReferenceResolver, type DocumentSet } from './references.js';
+import { documentLocator, encodePointer, ReferenceResolver, type DocumentSet } from './references.js';
 import { definedOnly, dereference, diagnose, isObject, nullableBranch, resolveSchema, schemaFields, schemaType, type SchemaContext } from './schema.js';
 
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
@@ -171,15 +171,16 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
     const pathItem = dereference(rawPathItem, baseUri, rootContext, pathPointer);
     if (!pathItem || !isObject(pathItem.value)) continue;
     const item = pathItem.value as JsonObject;
-    // Everything inside a referenced path item resolves relative to the document that holds it.
+    // Everything inside a referenced path item resolves relative to the document that holds it, server URLs included.
     const itemUri = pathItem.uri;
-    const pathServers = serverUrls(item.servers, options.locator);
+    const itemLocator = documentLocator(itemUri, set.rootLocation, options.locator);
+    const pathServers = serverUrls(item.servers, itemLocator);
     for (const method of HTTP_METHODS) {
       const rawOperation = item[method];
       if (!isObject(rawOperation)) continue;
       const operationPointer = `${pathPointer}/${method}`;
       const operation = rawOperation as JsonObject;
-      const servers = serverUrls(operation.servers, options.locator);
+      const servers = serverUrls(operation.servers, itemLocator);
       const effectiveServers = servers.length ? servers : pathServers.length ? pathServers : rootServers;
       const serversPointer = servers.length ? `${operationPointer}/servers` : pathServers.length ? `${pathPointer}/servers` : '/servers';
       const endpointPath = joinPaths(prefixFor(effectiveServers, serversPointer), specPath);

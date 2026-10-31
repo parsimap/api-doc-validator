@@ -153,6 +153,36 @@ test('each operation takes the base path of its effective servers', async (t) =>
   ]);
 });
 
+test('relative servers in an externally referenced path item resolve against that document', async () => {
+  const responses = { 200: { description: 'OK' } };
+  const documents: Record<string, unknown> = {
+    'https://docs.example.test/specs/api.json': {
+      openapi: '3.1.0',
+      info: { title: 'External servers', version: '1' },
+      servers: [{ url: 'https://api.example.test/v1' }],
+      paths: { '/widgets': { $ref: 'paths/widgets.json' } },
+    },
+    'https://docs.example.test/specs/paths/widgets.json': {
+      servers: [{ url: 'v2' }],
+      get: { responses },
+      post: { servers: [{ url: '../v3' }], responses },
+    },
+  };
+  const fetcher: TextFetcher = async (url) => url in documents
+    ? { ok: true, status: 200, finalUrl: url, text: JSON.stringify(documents[url]) }
+    : { ok: false, status: 404, finalUrl: url, error: 'not found' };
+  const location = 'https://docs.example.test/specs/api.json';
+  const result = await extractSpecification({ location, locator: location }, createDefaultProviderRegistry(), fetcher, capturedAt);
+
+  // Against the root document these would be /specs/v2 and /v3.
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/specs/paths/v2/widgets',
+    'operation:post:/specs/v3/widgets',
+  ]);
+  assert.deepEqual(contract(result, 'operation:get:/specs/paths/v2/widgets').servers, ['https://docs.example.test/specs/paths/v2']);
+  assert.deepEqual(contract(result, 'operation:post:/specs/v3/widgets').servers, ['https://docs.example.test/specs/v3']);
+});
+
 test('the same specification kind registers distinct snapshots per revision and configured source', async () => {
   const registry = createDefaultProviderRegistry();
   const location = path.join(fixtures, 'catalog-3.0.yaml');
