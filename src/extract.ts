@@ -400,13 +400,36 @@ function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: Code
   return { method: preferred.method, path, raw: preferred.raw, evidence: { class: 'documented', source: preferred.source }, alternatives: candidates };
 }
 
-function documentedBinaryResponse(inlineCode: CodeText[], codeBlocks: CodeText[]): DocumentationContract['documentedResponse'] | undefined {
+const BINARY_WORD = /\b(?:binary|blob|byte\s+array|raw\s+bytes|octet-stream)\b/i;
+const NOT_JSON = /\bnot\s+(?:an?\s+)?json\b/i;
+const BODY_IS_BINARY = /\b(?:response|body|returns?|returned)\b[^.;]*\b(?:binary|blob|byte\s+array|raw\s+bytes)\b/i;
+
+/**
+ * Response-section sentences that state the body is binary: they name a binary representation and
+ * either say the body is not JSON or say the response or body is that representation.
+ */
+function binaryResponseStatements($: CheerioAPI, settings: HtmlExtractionSettings): string[] {
+  const statements: string[] = [];
+  $('p,li').each((_, element) => {
+    const text = normalizeWhitespace($(element).text());
+    if (!BINARY_WORD.test(text) || !(NOT_JSON.test(text) || BODY_IS_BINARY.test(text))) return;
+    if (isResponseTableHeading(nearestHeading($, element), settings)) statements.push(text);
+  });
+  return statements;
+}
+
+/**
+ * A binary success body, from an inline `blob`/`binary` marker or, when the page documents no JSON
+ * response fields or examples, from an explicit binary statement in the response section.
+ */
+function documentedBinaryResponse(inlineCode: CodeText[], codeBlocks: CodeText[], statements: string[], jsonDocumented: boolean): DocumentationContract['documentedResponse'] | undefined {
   const blob = inlineCode.find((item) => /^(?:blob|binary|binary\s+image)$/i.test(normalizeWhitespace(item.text))
     && /response/i.test(item.heading));
-  if (!blob) return undefined;
+  if (!blob && (jsonDocumented || !statements.length)) return undefined;
   const imageEvidence = /image|\.png\b|\.jpe?g\b|\.webp\b/i.test([
     ...inlineCode.map((item) => `${item.heading} ${item.text}`),
     ...codeBlocks.map((item) => `${item.heading} ${item.text}`),
+    ...statements,
   ].join(' '));
   return {
     kind: 'binary',
@@ -655,7 +678,8 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
   for (const field of responseTableFields) {
     if (!responseFields.some((existing) => (existing.path ?? existing.name) === (field.path ?? field.name))) responseFields.push(field);
   }
-  const documentedResponse = documentedBinaryResponse(inlineCode, codeBlocks);
+  const jsonDocumented = responseFields.length > 0 || examples.responses.length > 0;
+  const documentedResponse = documentedBinaryResponse(inlineCode, codeBlocks, binaryResponseStatements($, settings), jsonDocumented);
   const statusLiterals = contextualStatusLiterals($, responseFields);
   const authText = $('p,li,td').map((_, el) => normalizeWhitespace($(el).clone().children('ul,ol').remove().end().text())).get()
     .filter((t) => /(api.?key|authorization|bearer|token|referer)/i.test(t))

@@ -423,6 +423,8 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 
 Tables under response headings become response fields rather than request parameters. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
 
+A response section documents a binary body (`kind: binary`, `format: binary`, an `image/*` or `application/octet-stream` media type, and no JSON fields) when it shows an inline `Blob` or `binary` marker, or, if the page documents no JSON response fields or examples, when a sentence there names a binary representation (binary, blob, byte array, raw bytes) and says the body is that representation or is not JSON. Such a response contract is complete.
+
 ## Explicit contract files
 
 A `manual/contract` source registers a hand-authored contract fragment as its own evidence source. It is the escape hatch for proprietary or unusual documentation that no adapter reads. See [`examples/manual-contract.example.json`](examples/manual-contract.example.json); the schema is published as `schemas/manual-contract.schema.json`.
