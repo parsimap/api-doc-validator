@@ -76,6 +76,8 @@ test('inspect explains common extraction failures read-only, with a stable human
   // Read-only: documentation pages only, no runtime API calls, and no validation package.
   assert.ok(server.requests.every((url) => url.startsWith('/docs/')), server.requests.join(', '));
   await assert.rejects(fs.access(path.join(dir, 'out')));
+  // The printed report passes the same redaction boundary as the files a run writes.
+  assert.equal(stdout.includes(secret), false);
 
   const normalized = stdout.replaceAll(server.origin, 'ORIGIN');
   // Checkouts may convert the snapshot to CRLF; compare line content only.

@@ -54,9 +54,9 @@ test('sanitizes JSON and text at the shared disk serialization boundary', async 
   const textFile = path.join(dir, 'review.md');
   const value = { nested: { rawUrl: 'https://api.example.test/x?api_key=disk-secret' } };
 
-  await writeJson(jsonFile, value);
-  await writeCompactJson(compactJsonFile, value);
-  await writeText(textFile, JSON.stringify(value));
+  await writeJson(jsonFile, value, []);
+  await writeCompactJson(compactJsonFile, value, []);
+  await writeText(textFile, JSON.stringify(value), []);
 
   for (const file of [jsonFile, compactJsonFile, textFile]) {
     const contents = await fs.readFile(file, 'utf8');

@@ -41,17 +41,18 @@ export async function ensureDir(dir: string): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
 }
 
-export async function writeJson<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+/** Every writer redacts; `secrets` is required so a call cannot skip known-secret redaction by omission. */
+export async function writeJson<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(file, JSON.stringify(redactDeep(value, secrets), null, 2) + '\n', 'utf8');
 }
 
-export async function writeCompactJson<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+export async function writeCompactJson<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(file, JSON.stringify(redactDeep(value, secrets)) + '\n', 'utf8');
 }
 
-export async function writeText<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+export async function writeText<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   // Text files are validator-written reports; relative links to package artifacts keep resolving.
   await fs.writeFile(file, redactString(String(value), secrets, 'report'), 'utf8');
