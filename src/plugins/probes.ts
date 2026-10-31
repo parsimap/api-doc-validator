@@ -96,9 +96,9 @@ export function requestSignature(request: MaterializedRequest): string {
 }
 
 function probeCase(entry: Registered<ProbeProviderDefinition>, probe: ProbeDefinition, baseline: MaterializedRequest): VerificationCase {
-  const pluginName = entry.plugin?.name ?? 'unknown';
+  const pluginName = entry.plugin.name;
   const provider = entry.definition.name;
-  const origin = { plugin: pluginName, pluginVersion: entry.plugin?.version ?? '', provider, probeId: probe.id };
+  const origin = { plugin: pluginName, pluginVersion: entry.plugin.version, provider, probeId: probe.id };
   const basis = { parameters: [...(probe.basis.parameters ?? [])], examples: [...(probe.basis.examples ?? [])] };
   return {
     id: `plugin-${slugify(pluginName)}-${slugify(provider)}-${probe.id}`,

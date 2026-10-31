@@ -6,7 +6,6 @@
     "src/extension": 2,
     "src/openapi": 6,
     "src/output": 27,
-    "src/plugins": 22,
     "src/reconciliation": 5,
     "src/sources/documentation-adapters": 2,
     "test": 234
