@@ -45,9 +45,12 @@ planning throw instead of producing a blocked plan. OpenAPI-only dry runs hit th
   through. Circular references stay as references and produce a diagnostic; nothing is flattened by invention.
 - **Unsupported constructs are diagnosed.** `oneOf`, `anyOf`, `not`, conflicting `allOf` members, and other
   constructs the mapper cannot normalize produce structured diagnostics and reduce completeness.
-- **Operation identity includes the server base path.** When every declared server shares one base path (for
-  example `/v1`), operation paths include it, so identities match documentation that shows full request paths. The
-  `openapi.pathPrefix` source setting overrides this.
+- **Operation identity includes the server base path.** Each operation uses its effective servers: its own, else its
+  path item's, else the root list. When those servers share one base path (for example `/v1`), the operation path
+  includes it, so identities and probe URLs match documentation that shows full request paths. Servers at different
+  scopes can therefore give operations different prefixes. A server list whose entries declare different base paths
+  leaves its operations unprefixed and reports `OPENAPI_AMBIGUOUS_SERVER_PATH`. The `openapi.pathPrefix` source
+  setting overrides this for every operation.
 - **Discovered specifications are related, distinct sources.** A Swagger UI or Redoc page is recorded as an HTML
   snapshot with `generated-from` lineage to the discovered specification, which carries `discovered-from` lineage back
   to the page. HTML extraction is skipped for such pages unless `openapiDiscovery.extractHtml` is set.

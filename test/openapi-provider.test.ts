@@ -106,6 +106,118 @@ test('path prefixes follow servers unless configured otherwise', async () => {
   assert.ok((await extract('catalog-3.0.yaml', { pathPrefix: '/api' })).operationCandidates.some((candidate) => candidate.id === 'operation:get:/api/items'));
 });
 
+test('each operation takes the base path of its effective servers', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openapi-server-scopes-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const location = path.join(directory, 'spec.json');
+  const responses = { 200: { description: 'OK' } };
+  await fs.writeFile(location, JSON.stringify({
+    openapi: '3.0.3',
+    info: { title: 'Scopes', version: '1' },
+    servers: [{ url: 'https://api.example.test/v1' }],
+    paths: {
+      '/root': { get: { responses } },
+      '/widgets': {
+        servers: [{ url: 'https://api.example.test/v2' }],
+        get: { responses },
+        post: { servers: [{ url: 'https://api.example.test/v3' }], responses },
+      },
+      '/split': {
+        servers: [{ url: 'https://api.example.test/a' }, { url: 'https://api.example.test/b' }],
+        get: { responses },
+        put: { responses },
+      },
+    },
+  }));
+  const run = (settings = {}) => extractSpecification({ location, locator: 'spec.json', settings }, createDefaultProviderRegistry(), noNetwork, capturedAt);
+
+  const result = await run();
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/split',
+    'operation:get:/v1/root',
+    'operation:get:/v2/widgets',
+    'operation:post:/v3/widgets',
+    'operation:put:/split',
+  ]);
+  assert.deepEqual(contract(result, 'operation:post:/v3/widgets').servers, ['https://api.example.test/v3']);
+  const ambiguous = result.diagnostics.filter((diagnostic) => diagnostic.code === 'OPENAPI_AMBIGUOUS_SERVER_PATH');
+  assert.deepEqual(ambiguous.map((diagnostic) => diagnostic.details?.pointer), ['/paths/~1split/servers'], 'one diagnostic per server list');
+
+  // An explicit prefix still applies to every operation, whatever its servers.
+  assert.deepEqual((await run({ pathPrefix: '/api' })).operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/api/root',
+    'operation:get:/api/split',
+    'operation:get:/api/widgets',
+    'operation:post:/api/widgets',
+    'operation:put:/api/split',
+  ]);
+});
+
+test('relative servers in an externally referenced path item resolve against that document', async () => {
+  const responses = { 200: { description: 'OK' } };
+  const documents: Record<string, unknown> = {
+    'https://docs.example.test/specs/api.json': {
+      openapi: '3.1.0',
+      info: { title: 'External servers', version: '1' },
+      servers: [{ url: 'https://api.example.test/v1' }],
+      paths: { '/widgets': { $ref: 'paths/widgets.json' } },
+    },
+    'https://docs.example.test/specs/paths/widgets.json': {
+      servers: [{ url: 'v2' }],
+      get: { responses },
+      post: { servers: [{ url: '../v3' }], responses },
+    },
+  };
+  const fetcher: TextFetcher = async (url) => url in documents
+    ? { ok: true, status: 200, finalUrl: url, text: JSON.stringify(documents[url]) }
+    : { ok: false, status: 404, finalUrl: url, error: 'not found' };
+  const location = 'https://docs.example.test/specs/api.json';
+  const result = await extractSpecification({ location, locator: location }, createDefaultProviderRegistry(), fetcher, capturedAt);
+
+  // Against the root document these would be /specs/v2 and /v3.
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/specs/paths/v2/widgets',
+    'operation:post:/specs/v3/widgets',
+  ]);
+  assert.deepEqual(contract(result, 'operation:get:/specs/paths/v2/widgets').servers, ['https://docs.example.test/specs/paths/v2']);
+  assert.deepEqual(contract(result, 'operation:post:/specs/v3/widgets').servers, ['https://docs.example.test/specs/v3']);
+});
+
+test('relative servers in a redirected path item resolve against where it was served', async () => {
+  const responses = { 200: { description: 'OK' } };
+  const served = 'https://docs.example.test/specs/moved/widgets.json';
+  const documents: Record<string, unknown> = {
+    'https://docs.example.test/specs/api.json': {
+      openapi: '3.1.0',
+      info: { title: 'Redirected servers', version: '1' },
+      servers: [{ url: 'https://api.example.test/v1' }],
+      paths: { '/widgets': { $ref: 'paths/widgets.json' } },
+    },
+    [served]: {
+      servers: [{ url: 'v2' }],
+      get: { responses },
+      post: { servers: [{ url: 'v3' }], responses },
+    },
+  };
+  const redirects: Record<string, string> = { 'https://docs.example.test/specs/paths/widgets.json': served };
+  const fetcher: TextFetcher = async (url) => {
+    const finalUrl = redirects[url] ?? url;
+    return finalUrl in documents
+      ? { ok: true, status: 200, finalUrl, text: JSON.stringify(documents[finalUrl]) }
+      : { ok: false, status: 404, finalUrl, error: 'not found' };
+  };
+  const location = 'https://docs.example.test/specs/api.json';
+  const result = await extractSpecification({ location, locator: location }, createDefaultProviderRegistry(), fetcher, capturedAt);
+
+  // Against the requested location these would be /specs/paths/v2 and /specs/paths/v3.
+  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), [
+    'operation:get:/specs/moved/v2/widgets',
+    'operation:post:/specs/moved/v3/widgets',
+  ]);
+  assert.deepEqual(contract(result, 'operation:get:/specs/moved/v2/widgets').servers, ['https://docs.example.test/specs/moved/v2']);
+  assert.deepEqual(contract(result, 'operation:post:/specs/moved/v3/widgets').servers, ['https://docs.example.test/specs/moved/v3']);
+});
+
 test('the same specification kind registers distinct snapshots per revision and configured source', async () => {
   const registry = createDefaultProviderRegistry();
   const location = path.join(fixtures, 'catalog-3.0.yaml');

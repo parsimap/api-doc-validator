@@ -3,7 +3,7 @@ import { operationId } from '../evidence/identity.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import type { BodyContent, DocumentationContract, DocumentedResponse, JsonValue, ParameterContract, ResponseField, SecurityRequirement } from '../types.js';
 import type { OpenApiVersion } from './document.js';
-import { encodePointer, ReferenceResolver, type DocumentSet } from './references.js';
+import { documentLocator, encodePointer, ReferenceResolver, servedLocation, type DocumentSet } from './references.js';
 import { definedOnly, dereference, diagnose, isObject, nullableBranch, resolveSchema, schemaFields, schemaType, type SchemaContext } from './schema.js';
 
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
@@ -20,7 +20,7 @@ export interface OpenApiMappingOptions {
   locator: string;
   sourceId?: string;
   version: OpenApiVersion;
-  /** `servers` (default) prefixes operation paths with a shared server base path; `none` keeps spec paths; a string is used as is. */
+  /** `servers` (default) prefixes each operation path with the base path its effective servers share; `none` keeps spec paths; a string is used as is. */
   pathPrefix?: string;
 }
 
@@ -39,6 +39,7 @@ export interface OpenApiMapping {
   operations: MappedOperation[];
   diagnostics: ExtractionDiagnostic[];
   servers: string[];
+  /** The prefix for operations that use the root servers; path-level and operation-level servers can select another. */
   pathPrefix: string;
 }
 
@@ -114,14 +115,23 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
   const baseUri = set.rootLocation;
   const rootServers = serverUrls(root.servers, options.locator);
 
-  const declaredPrefixes = new Set(rootServers.map(serverPath));
-  let pathPrefix = '';
-  if (options.pathPrefix === undefined || options.pathPrefix === 'servers') {
-    if (declaredPrefixes.size === 1) pathPrefix = [...declaredPrefixes][0];
-    else if (declaredPrefixes.size > 1) diagnose(rootContext, 'OPENAPI_AMBIGUOUS_SERVER_PATH', 'warning', `Servers declare different base paths (${[...declaredPrefixes].join(', ')}); operation paths were not prefixed.`, '/servers', 'Set openapi.pathPrefix on the source to the base path documentation uses.');
-  } else if (options.pathPrefix !== 'none') {
-    pathPrefix = options.pathPrefix.replace(/\/+$/, '');
-  }
+  // In `servers` mode each operation takes the base path of its effective servers (operation, then path item, then
+  // root), as OpenAPI defines them. Each server list is diagnosed once, however many operations share it.
+  const followServers = options.pathPrefix === undefined || options.pathPrefix === 'servers';
+  const configuredPrefix = followServers || options.pathPrefix === 'none' ? '' : options.pathPrefix!.replace(/\/+$/, '');
+  const serverPrefixes = new Map<string, string>();
+  const prefixFor = (servers: string[], pointer: string): string => {
+    if (!followServers) return configuredPrefix;
+    const known = serverPrefixes.get(pointer);
+    if (known !== undefined) return known;
+    const declaredPrefixes = new Set(servers.map(serverPath));
+    let prefix = '';
+    if (declaredPrefixes.size === 1) prefix = [...declaredPrefixes][0];
+    else if (declaredPrefixes.size > 1) diagnose(rootContext, 'OPENAPI_AMBIGUOUS_SERVER_PATH', 'warning', `Servers declare different base paths (${[...declaredPrefixes].join(', ')}); operation paths were not prefixed.`, pointer, 'Set openapi.pathPrefix on the source to the base path documentation uses.');
+    serverPrefixes.set(pointer, prefix);
+    return prefix;
+  };
+  const pathPrefix = prefixFor(rootServers, '/servers');
   if (isObject(root.webhooks) && Object.keys(root.webhooks).length) {
     diagnose(rootContext, 'OPENAPI_UNSUPPORTED_FEATURE', 'info', 'Webhooks describe requests the API sends; they are not validated.', '/webhooks');
   }
@@ -161,17 +171,22 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
     const pathItem = dereference(rawPathItem, baseUri, rootContext, pathPointer);
     if (!pathItem || !isObject(pathItem.value)) continue;
     const item = pathItem.value as JsonObject;
-    // Everything inside a referenced path item resolves relative to the document that holds it.
+    // Everything inside a referenced path item resolves relative to the document that holds it. Server URLs resolve
+    // against where that document was served, since `$ref` lookups stay keyed by the requested location.
     const itemUri = pathItem.uri;
-    const pathServers = serverUrls(item.servers, options.locator);
+    const itemLocator = documentLocator(servedLocation(set, itemUri), set.rootLocation, options.locator);
+    const pathServers = serverUrls(item.servers, itemLocator);
     for (const method of HTTP_METHODS) {
       const rawOperation = item[method];
       if (!isObject(rawOperation)) continue;
       const operationPointer = `${pathPointer}/${method}`;
-      const endpointPath = joinPaths(pathPrefix, specPath);
+      const operation = rawOperation as JsonObject;
+      const servers = serverUrls(operation.servers, itemLocator);
+      const effectiveServers = servers.length ? servers : pathServers.length ? pathServers : rootServers;
+      const serversPointer = servers.length ? `${operationPointer}/servers` : pathServers.length ? `${pathPointer}/servers` : '/servers';
+      const endpointPath = joinPaths(prefixFor(effectiveServers, serversPointer), specPath);
       const id = operationId(method.toUpperCase(), endpointPath);
       const ctx = context(id);
-      const operation = rawOperation as JsonObject;
       for (const feature of IGNORED_OPERATION_FEATURES) {
         if (operation[feature] !== undefined) diagnose(ctx, 'OPENAPI_UNSUPPORTED_FEATURE', 'info', `Operation ${feature} are not validated.`, `${operationPointer}/${feature}`);
       }
@@ -308,8 +323,6 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
       }
 
       const security = operation.security !== undefined ? securityRequirements(operation.security, `${operationPointer}/security`, ctx) : rootSecurity;
-      const servers = serverUrls(operation.servers, options.locator);
-      const effectiveServers = servers.length ? servers : pathServers.length ? pathServers : rootServers;
       const summary = text(operation.summary);
       const contract = normalizeDocumentedContractValues({
         service: summary ?? text(operation.operationId),
@@ -352,7 +365,7 @@ export function mapOpenApiDocument(set: DocumentSet, options: OpenApiMappingOpti
         pointers: {
           operation: operationPointer,
           security: operation.security !== undefined ? `${operationPointer}/security` : '/security',
-          servers: servers.length ? `${operationPointer}/servers` : pathServers.length ? `${pathPointer}/servers` : '/servers',
+          servers: serversPointer,
         },
         parameterRefs,
         complete: complete && responsesStatus === 'complete',

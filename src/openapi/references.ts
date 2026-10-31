@@ -56,7 +56,14 @@ export interface DocumentSet {
   refs: $Refs;
   /** Sanitized locators of every loaded document, root first. */
   documents: string[];
+  /** Requested location → final location, for reference documents that were redirected. */
+  servedFrom: ReadonlyMap<string, string>;
   diagnostics: ExtractionDiagnostic[];
+}
+
+/** Where a loaded reference document was actually served, which is what its relative URLs resolve against. */
+export function servedLocation(set: DocumentSet, location: string): string {
+  return set.servedFrom.get(withoutHash(location)) ?? location;
 }
 
 function isUrl(location: string): boolean {
@@ -230,7 +237,7 @@ export async function loadDocumentSet(
     }
   }
   const documents = refParser.$refs.paths().filter((location) => !failed.has(withoutHash(location))).map(locator);
-  return { rootLocation, refs: refParser.$refs, documents: [rootLocator, ...documents.filter((entry) => entry !== rootLocator)], diagnostics };
+  return { rootLocation, refs: refParser.$refs, documents: [rootLocator, ...documents.filter((entry) => entry !== rootLocator)], servedFrom, diagnostics };
 }
 
 /** Rewrites relative non-fragment `$ref` values to absolute URLs against `base`; fragments stay document-local. */

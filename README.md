@@ -454,7 +454,7 @@ A machine-readable source is not an authority. Its claims join the same claim gr
 
 | `openapi` setting | Purpose |
 |---|---|
-| `pathPrefix` | `servers` (default) prefixes operation paths with the base path all servers share (`/v1`), so identities match documentation that shows full request paths; `none` keeps specification paths; a literal such as `/api` is used as is |
+| `pathPrefix` | `servers` (default) prefixes each operation path with the base path its effective servers share (`/v1`), so identities and probe URLs match documentation that shows full request paths. Operation servers take precedence over path-item servers, which take precedence over root servers; when one server list declares different base paths, its operations are not prefixed and `OPENAPI_AMBIGUOUS_SERVER_PATH` is reported; `none` keeps specification paths; a literal such as `/api` is used as is |
 | `references.external` | `same-location` (default) loads external `$ref` targets only under the specification's directory (files) or URL directory (same origin); `none` loads none; `allow-list` also admits `references.allow` prefixes |
 | `references.allow` | URL prefixes or absolute directories for `allow-list` |
 | `references.maxDocuments`, `references.maxBytes` | Bounds on how many documents, and how many bytes per document, are read (defaults 20 and 5 MB) |
