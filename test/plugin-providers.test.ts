@@ -110,6 +110,15 @@ test('a failing plugin adapter is recorded and the page falls back to built-in e
       return { ...result, evidence: result.evidence.map((item) => ({ ...item, value: new CheerioNode() as never })) };
     } }), 'PLUGIN_OUTPUT_INVALID'],
     ['omits configured-source lineage', acmeAdapter({ extract: async (page, context) => acmeAdapter().extract(page, { ...context, configuredSource: undefined }) }), 'PLUGIN_OUTPUT_INVALID'],
+    // Missing required strings are invalid output, not a TypeError that stops the run.
+    ['drops the source ID', acmeAdapter({ extract: async (page, context) => {
+      const result = await acmeAdapter().extract(page, context);
+      return { ...result, source: { ...result.source, id: undefined as never } };
+    } }), 'PLUGIN_OUTPUT_INVALID'],
+    ['returns an empty evidence item', acmeAdapter({ extract: async (page, context) => {
+      const result = await acmeAdapter().extract(page, context);
+      return { ...result, evidence: [{} as never] };
+    } }), 'PLUGIN_OUTPUT_INVALID'],
   ] as const) {
     const { registry, diagnostics } = registryWith({ documentationAdapters: [adapter] });
     const result = await registry.extract({ kind: 'documentation/html', documentationPage: acmePage, selectedAdapter: 'acme-docs', configuredSource: { id: 'docs' } }, capturedAt);
