@@ -1,5 +1,7 @@
 # Code-quality assessment plan
 
+**Status:** all six phases are complete. The findings register and remediation roadmap are in [quality-assessment-summary.md](quality-assessment-summary.md).
+
 This plan assesses the first prototype iteration and turns the findings into a remediation roadmap for the next one. The numbers it starts from are recorded in [quality-baseline.md](quality-baseline.md).
 
 Phases are ordered so that cheap guard rails land first (quality stops slipping), then structural decisions, and only then mechanical work such as strict typing and refactors, which should follow those decisions rather than precede them.
