@@ -281,7 +281,7 @@ API_KEY=...
 API_REFERER=...
 ```
 
-Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence.
+Configured authentication values replace documented placeholders such as `YOUR_API_KEY` and are redacted from generated evidence. Every source records the example of a credential parameter (a sensitive name such as `key` or `token`, or a placeholder value such as `YOUR_API_KEY` or `{{apiKey}}`) as the same unresolved placeholder, `{{credential}}`. Placeholders from different sources therefore agree instead of conflicting, and no credential value is recorded as evidence. A parameter or header at a location the run's authentication writes (an `auth.query` or `auth.headers` name, an `api-key` name, `Authorization` for `bearer` and `basic`, or a plugin provider's `credentialNames`) is a credential parameter whatever it is called. A Postman collection that saves a literal credential there contributes only `{{credential}}`, takes no part in enum comparison, and the literal is redacted from every artifact like a configured credential.
 
 ## Analyze selected pages
 

@@ -68,3 +68,40 @@ test('uses explicit Postman Values descriptions as supporting enum evidence', as
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('replaces credentials saved at configured or credential-named locations and reports them', async () => {
+  const { loadPostmanCollection, summarizePostmanParameterValues } = await import('../src/postman.js');
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'postman-credentials-'));
+  try {
+    const file = join(dir, 'collection.json');
+    await writeFile(file, JSON.stringify({ item: [{ name: 'Items', request: {
+      method: 'GET',
+      header: [{ key: 'Authorization', value: 'Bearer header-token' }, { key: 'Accept', value: 'application/json' }],
+      url: { raw: 'https://api.test/items?appId=saved-app&api_key=saved-key&limit=5&secret={{secret}}', path: ['items'], query: [
+        { key: 'appId', value: 'saved-app' },
+        { key: 'api_key', value: 'saved-key' },
+        { key: 'limit', value: '5', description: 'Values: 5, 10' },
+        { key: 'secret', value: '{{secret}}' },
+      ] },
+    } }] }));
+
+    const collection = await loadPostmanCollection(file, { query: ['appid'], headers: [] });
+    const [request] = collection.requests;
+    assert.deepEqual(request.parameters.map((parameter) => [parameter.name, parameter.example]), [
+      ['appId', '{{credential}}'], ['api_key', '{{credential}}'], ['limit', '5'], ['secret', '{{credential}}'],
+    ]);
+    assert.equal(request.rawUrl, 'https://api.test/items?appId={{credential}}&api_key={{credential}}&limit=5&secret={{credential}}');
+    assert.deepEqual(request.headers.map((header) => header.value), ['{{credential}}', 'application/json']);
+    // Placeholders are not secrets; the bearer token is recorded with and without its scheme.
+    assert.deepEqual([...collection.credentialLiterals].sort(), ['Bearer header-token', 'header-token', 'saved-app', 'saved-key']);
+    assert.deepEqual(summarizePostmanParameterValues([request]), { appId: [], api_key: [], limit: ['5', '10'], secret: [] });
+
+    const unconfigured = await loadPostmanCollection(file);
+    assert.equal(unconfigured.requests[0].parameters[0].example, 'saved-app');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
