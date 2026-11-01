@@ -20,7 +20,7 @@ import {
   invokePluginAsync,
   type PluginDiagnostics,
 } from './diagnostics.js';
-import type { PluginIdentity } from './load.js';
+import { DEFAULT_PLUGIN_TIMEOUT_MS, type PluginIdentity } from './load.js';
 import type { ExtensionKind, Registered } from './registry.js';
 
 function frozenCopy<T>(value: T): T {
@@ -33,6 +33,27 @@ function frozenCopy<T>(value: T): T {
   };
   freeze(copy);
   return copy;
+}
+
+async function withTimeout<T>(
+  timeoutMs: number,
+  operation: () => T | Promise<T>,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const pending = Promise.resolve().then(operation);
+  // The timed-out hook keeps running in-process. Handle a later rejection after the race has settled.
+  void pending.catch((): void => {});
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`extract timed out after ${timeoutMs}ms`)),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([pending, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function confidenceIssue(value: unknown): string | undefined {
@@ -115,6 +136,7 @@ export function guardedDocumentationAdapter(
   diagnostics?: PluginDiagnostics,
 ): DocumentationAdapter {
   const { definition, plugin } = entry;
+  const timeoutMs = entry.timeoutMs ?? DEFAULT_PLUGIN_TIMEOUT_MS;
   const extension = {
     kind: 'documentation-adapter' as const,
     name: definition.name,
@@ -133,7 +155,9 @@ export function guardedDocumentationAdapter(
     },
     async extract(page, context) {
       const result = await invokePluginAsync(plugin, extension, 'extract', () =>
-        definition.extract(frozenCopy(page), frozenCopy(context)),
+        withTimeout(timeoutMs, () =>
+          definition.extract(frozenCopy(page), frozenCopy(context)),
+        ),
       );
       const issues = validateProviderResult(result, {
         provider: context.provider,
@@ -158,6 +182,7 @@ export function guardedEvidenceProvider(
   diagnostics?: PluginDiagnostics,
 ): EvidenceProvider {
   const { definition, plugin } = entry;
+  const timeoutMs = entry.timeoutMs ?? DEFAULT_PLUGIN_TIMEOUT_MS;
   const extension = {
     kind: 'evidence-provider' as const,
     name: definition.name,
@@ -181,7 +206,9 @@ export function guardedEvidenceProvider(
     },
     async extract(input, context) {
       const result = await invokePluginAsync(plugin, extension, 'extract', () =>
-        definition.extract(frozenCopy(input), frozenCopy(context)),
+        withTimeout(timeoutMs, () =>
+          definition.extract(frozenCopy(input), frozenCopy(context)),
+        ),
       );
       const issues = validateProviderResult(result, {
         provider: { name: definition.name, version: definition.version },

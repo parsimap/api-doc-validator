@@ -13,6 +13,8 @@ import type { LoadedPlugin, PluginIdentity } from './load.js';
 export interface Registered<T> {
   definition: T;
   plugin: PluginIdentity;
+  /** Present on entries built from configuration; omitted by direct programmatic fixtures. */
+  timeoutMs?: number;
 }
 
 export type ExtensionKind =
@@ -159,7 +161,11 @@ export function createExtensionRegistry(plugins: readonly LoadedPlugin[]): {
           });
           continue;
         }
-        registered.push({ definition, plugin: identity(plugin) });
+        registered.push({
+          definition,
+          plugin: identity(plugin),
+          timeoutMs: plugin.timeoutMs,
+        });
       }
     }
     return registered;
@@ -168,9 +174,7 @@ export function createExtensionRegistry(plugins: readonly LoadedPlugin[]): {
     'evidence-provider',
     (plugin) => plugin.contributions.evidenceProviders,
   );
-  const claimed = new Map<string, string>(
-    Object.entries(BUILT_IN_SOURCE_KIND_PROVIDERS),
-  );
+  const claimed = new Map(Object.entries(BUILT_IN_SOURCE_KIND_PROVIDERS));
   for (const { definition, plugin } of evidenceProviders) {
     for (const kind of definition.sourceKinds) {
       const owner = claimed.get(kind);

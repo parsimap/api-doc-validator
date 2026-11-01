@@ -135,6 +135,7 @@ const pluginSchema = {
     options: { type: 'object' },
     allowNetwork: { type: 'boolean' },
     secrets: { type: 'object', additionalProperties: { type: 'string' } },
+    timeoutMs: { type: 'integer', minimum: 1 },
   },
   additionalProperties: false,
 } as const;

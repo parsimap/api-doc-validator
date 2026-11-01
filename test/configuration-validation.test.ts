@@ -72,10 +72,12 @@ test('type errors identify the offending configuration path', () => {
     maxPages: 0,
     probe: { testEnums: 'yes' },
     auth: { query: { key: 5 } },
+    plugins: [{ module: './plugin.mjs', timeoutMs: 0 }],
   });
   assert.deepEqual(issues.map((issue) => issue.path).sort(), [
     'auth.query.key',
     'maxPages',
+    'plugins.0.timeoutMs',
     'probe.testEnums',
   ]);
 });
