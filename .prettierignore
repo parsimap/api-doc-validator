@@ -3,6 +3,8 @@ coverage/
 reports/
 .stryker-tmp/
 .worktrees/
+# Claude Code session worktrees: full repository copies, including deliberately malformed acceptance-test inputs.
+.claude/
 .agents/
 *.md
 validation-output*/
