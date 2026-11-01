@@ -94,7 +94,7 @@ test('materialization takes the method from the example, then the endpoint, then
   );
 });
 
-test('materialization moves documentation-origin examples onto the API base URL only', () => {
+test('materialization moves every absolute example onto the configured API origin', () => {
   const config = materializeConfig();
   assert.equal(
     materializeRequest(
@@ -110,7 +110,15 @@ test('materialization moves documentation-origin examples onto the API base URL 
       null,
       config,
     ).url,
-    'https://other.example.test/widgets?limit=2',
+    'https://api.example.test/widgets?limit=2',
+  );
+  assert.equal(
+    materializeRequest(
+      { url: 'https://api.example.test/v1/users/123' },
+      null,
+      materializeConfig({ apiBaseUrl: 'http://localhost:8080/v1/' }),
+    ).url,
+    'http://localhost:8080/v1/users/123',
   );
   assert.equal(
     materializeRequest(
@@ -126,8 +134,23 @@ test('materialization moves documentation-origin examples onto the API base URL 
       null,
       materializeConfig({ docsRoot: null }),
     ).url,
-    'https://docs.example.test/widgets',
+    'https://api.example.test/widgets',
   );
+});
+
+test('the runtime refuses an initial request outside the configured API origin', async () => {
+  const { fetch, calls } = recordingFetch(() => new Response('unexpected'));
+  const execution = await createHttpExecutor(await executorConfig(), {
+    fetch,
+  }).execute({
+    method: 'GET',
+    url: 'https://production.example.test/v1/users/123',
+    headers: {},
+  });
+
+  assert.equal(calls.length, 0);
+  assert.equal(execution.response?.networkError, false);
+  assert.match(execution.response?.error ?? '', /configured API origin/);
 });
 
 test('materialization resolves relative examples, endpoint paths, and the root against the API base URL', () => {

@@ -66,7 +66,9 @@ test('same-host requests start at the configured virtual-time interval', async (
 test('different hosts do not share a throttle queue', async () => {
   const time = virtualTime();
   const starts: Array<{ host: string; at: number }> = [];
-  const executor = createHttpExecutor(await limiterConfig(), {
+  const config = await limiterConfig();
+  config.apiBaseUrl = null;
+  const executor = createHttpExecutor(config, {
     nowMs: time.now,
     sleep: time.sleep,
     fetch: async (input) => {

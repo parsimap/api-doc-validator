@@ -37,11 +37,12 @@ function partitionRequests(
   requests: RequestInput[],
   endpoint: Endpoint,
   servers: readonly string[] | undefined,
+  apiBaseUrl?: string | null,
 ): { matching: RequestInput[]; mismatched: RequestInput[] } {
   const matching: RequestInput[] = [];
   const mismatched: RequestInput[] = [];
   for (const request of requests)
-    (requestMatchesEndpoint(request, endpoint, servers)
+    (requestMatchesEndpoint(request, endpoint, servers, apiBaseUrl)
       ? matching
       : mismatched
     ).push(request);
@@ -494,14 +495,11 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     for (const contract of contracts) {
       const contractDiagnostics = structuredDiagnostics(contract, source.id);
       if (contract.endpoint && contract.sampleRequests?.length) {
-        const knownServers = [
-          ...(contract.servers ?? []),
-          ...(context.apiBaseUrl ? [context.apiBaseUrl] : []),
-        ];
         const { matching, mismatched } = partitionRequests(
           contract.sampleRequests,
           contract.endpoint,
-          knownServers,
+          contract.servers,
+          context.apiBaseUrl,
         );
         if (mismatched.length) {
           contract.sampleRequests = matching;

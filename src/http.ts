@@ -80,6 +80,13 @@ async function fetchWithRedirectPolicy(
     },
 ): Promise<{ response: Response; finalUrl: string }> {
   const admittedOrigin = new URL(config.apiBaseUrl ?? request.url).origin;
+  if (new URL(request.url).origin !== admittedOrigin) {
+    throw new RuntimeRedirectError(
+      0,
+      request.url,
+      'Request boundary refused an initial target outside the configured API origin.',
+    );
+  }
   // Stryker disable next-line StringLiteral: execute always passes an upper-cased method, so this default is unreachable.
   let current = {
     ...request,
@@ -399,10 +406,7 @@ export function materializeRequest(
   let url;
   try {
     url = new URL(input.url);
-    const docsOrigin = config.docsRoot
-      ? new URL(config.docsRoot).origin
-      : undefined;
-    if (config.apiBaseUrl && url.origin === docsOrigin) {
+    if (config.apiBaseUrl) {
       url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
     }
   } catch {

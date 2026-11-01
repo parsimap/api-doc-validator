@@ -63,6 +63,7 @@ function matchesKnownServerBase(
   requestUrl: string,
   endpointPath: string,
   servers: readonly string[],
+  requireSameOrigin: boolean,
 ): boolean {
   const request = absoluteUrl(requestUrl);
   if (!request) return false;
@@ -70,7 +71,8 @@ function matchesKnownServerBase(
   const endpointSegments = pathSegments(endpointPath);
   return servers.some((serverValue) => {
     const server = absoluteUrl(serverValue);
-    if (!server || server.origin !== request.origin) return false;
+    if (!server || (requireSameOrigin && server.origin !== request.origin))
+      return false;
     const baseSegments = pathSegments(server.pathname);
     if (
       baseSegments.some(templateSegment) ||
@@ -99,6 +101,7 @@ export function requestMatchesEndpoint(
   request: RequestInput,
   endpoint: Endpoint,
   servers: readonly string[] = [],
+  apiBaseUrl?: string | null,
 ): boolean {
   if (
     String(request.method ?? 'GET').toUpperCase() !==
@@ -108,7 +111,10 @@ export function requestMatchesEndpoint(
   const requestUrl = request.url ?? '';
   return (
     operationPathsMatch(requestUrl, endpoint.path) ||
-    matchesKnownServerBase(requestUrl, endpoint.path, servers)
+    matchesKnownServerBase(requestUrl, endpoint.path, servers, true) ||
+    (apiBaseUrl
+      ? matchesKnownServerBase(requestUrl, endpoint.path, [apiBaseUrl], false)
+      : false)
   );
 }
 
