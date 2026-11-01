@@ -22,6 +22,8 @@ export interface AdapterContext {
   provider: { name: string; version: string };
   htmlSettings?: HtmlExtractionSettings;
   configuredSource?: ConfiguredSourceReference;
+  /** Configured runtime base URL, used only as an explicit path-prefix hint during extraction. */
+  apiBaseUrl?: string | null;
 }
 
 export interface DocumentationAdapter {
@@ -54,6 +56,8 @@ export interface SourceInput {
   selectedAdapter?: string;
   htmlSettings?: HtmlExtractionSettings;
   configuredSource?: ConfiguredSourceReference;
+  /** Configured runtime base URL, when extraction needs a known API origin or path prefix. */
+  apiBaseUrl?: string | null;
   manualContract?: {
     locator: string;
     revision: string;

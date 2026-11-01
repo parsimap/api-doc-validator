@@ -389,7 +389,7 @@ async function main(): Promise<void> {
       extractDocumentationPage(
         source,
         page,
-        documentationSourceInput(source, page),
+        documentationSourceInput(source, page, config.apiBaseUrl),
         providerRegistry,
         fetchText,
         extractionCapturedAt,

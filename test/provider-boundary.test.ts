@@ -204,14 +204,17 @@ test('excludes parsed examples that belong to another operation', async () => {
 
 test('excludes an absolute request whose extra path prefix is not declared', async () => {
   const result = await createDefaultProviderRegistry().extract(
-    htmlDocumentationSource({
-      url: 'https://docs.example.test/users',
-      contentType: 'text/html',
-      html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
-      <h2>Request examples</h2>
-      <pre><code>GET https://api.example.test/v1/orgs/acme/users/123</code></pre>
-      <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
-    }),
+    {
+      ...htmlDocumentationSource({
+        url: 'https://docs.example.test/users',
+        contentType: 'text/html',
+        html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+        <h2>Request examples</h2>
+        <pre><code>GET https://api.example.test/v1/orgs/acme/users/123</code></pre>
+        <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+      }),
+      apiBaseUrl: 'https://api.example.test/v1/',
+    },
     '2026-10-24T10:00:00.000Z',
   );
 
@@ -221,6 +224,36 @@ test('excludes an absolute request whose extra path prefix is not declared', asy
       (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
     ),
     true,
+  );
+});
+
+test('keeps an HTML request example through the configured API base path', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    {
+      ...htmlDocumentationSource({
+        url: 'https://docs.example.test/users',
+        contentType: 'text/html',
+        html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+        <h2>Request examples</h2>
+        <pre><code>GET https://api.example.test/v1/users/123</code></pre>
+        <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+      }),
+      apiBaseUrl: 'https://api.example.test/v1/',
+    },
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  assert.deepEqual(
+    result.operationCandidates[0]?.contract.sampleRequests?.map(
+      (request) => request.url,
+    ),
+    ['https://api.example.test/v1/users/123'],
+  );
+  assert.equal(
+    result.diagnostics.some(
+      (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+    ),
+    false,
   );
 });
 

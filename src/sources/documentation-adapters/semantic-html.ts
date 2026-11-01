@@ -494,10 +494,14 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     for (const contract of contracts) {
       const contractDiagnostics = structuredDiagnostics(contract, source.id);
       if (contract.endpoint && contract.sampleRequests?.length) {
+        const knownServers = [
+          ...(contract.servers ?? []),
+          ...(context.apiBaseUrl ? [context.apiBaseUrl] : []),
+        ];
         const { matching, mismatched } = partitionRequests(
           contract.sampleRequests,
           contract.endpoint,
-          contract.servers,
+          knownServers,
         );
         if (mismatched.length) {
           contract.sampleRequests = matching;

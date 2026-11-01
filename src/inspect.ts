@@ -420,7 +420,7 @@ export async function runInspection(
       const extraction = await extractDocumentationPage(
         source,
         page,
-        documentationSourceInput(source, page),
+        documentationSourceInput(source, page, config.apiBaseUrl),
         registry,
         fetchText,
         capturedAt,
