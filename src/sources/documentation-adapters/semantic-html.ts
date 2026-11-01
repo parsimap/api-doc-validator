@@ -36,13 +36,15 @@ import { applyConfiguredSource } from '../configured.js';
 function partitionRequests(
   requests: RequestInput[],
   endpoint: Endpoint,
+  servers: readonly string[] | undefined,
 ): { matching: RequestInput[]; mismatched: RequestInput[] } {
   const matching: RequestInput[] = [];
   const mismatched: RequestInput[] = [];
   for (const request of requests)
-    (requestMatchesEndpoint(request, endpoint) ? matching : mismatched).push(
-      request,
-    );
+    (requestMatchesEndpoint(request, endpoint, servers)
+      ? matching
+      : mismatched
+    ).push(request);
   return { matching, mismatched };
 }
 
@@ -495,6 +497,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         const { matching, mismatched } = partitionRequests(
           contract.sampleRequests,
           contract.endpoint,
+          contract.servers,
         );
         if (mismatched.length) {
           contract.sampleRequests = matching;

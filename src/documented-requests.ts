@@ -47,36 +47,68 @@ function segmentsMatch(left: string[], right: string[]): boolean {
   );
 }
 
-function absoluteUrl(value: string): boolean {
+function absoluteUrl(value: string): URL | undefined {
   try {
-    new URL(value);
-    return true;
+    return new URL(value);
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function pathSegments(value: string): string[] {
+  return normalizedPath(value).split('/').filter(Boolean);
+}
+
+function matchesKnownServerBase(
+  requestUrl: string,
+  endpointPath: string,
+  servers: readonly string[],
+): boolean {
+  const request = absoluteUrl(requestUrl);
+  if (!request) return false;
+  const requestSegments = pathSegments(requestUrl);
+  const endpointSegments = pathSegments(endpointPath);
+  return servers.some((serverValue) => {
+    const server = absoluteUrl(serverValue);
+    if (!server || server.origin !== request.origin) return false;
+    const baseSegments = pathSegments(server.pathname);
+    if (
+      baseSegments.some(templateSegment) ||
+      requestSegments.length !== baseSegments.length + endpointSegments.length
+    )
+      return false;
+    return (
+      baseSegments.every(
+        (segment, index) => requestSegments[index] === segment,
+      ) &&
+      segmentsMatch(
+        requestSegments.slice(baseSegments.length),
+        endpointSegments,
+      )
+    );
+  });
 }
 
 /** Matches concrete documented examples to route templates without conflating unrelated paths. */
 export function operationPathsMatch(left: string, right: string): boolean {
-  const a = normalizedPath(left).split('/').filter(Boolean);
-  const b = normalizedPath(right).split('/').filter(Boolean);
-  if (segmentsMatch(a, b)) return true;
-  if (absoluteUrl(left) && a.length > b.length)
-    return segmentsMatch(a.slice(-b.length), b);
-  if (absoluteUrl(right) && b.length > a.length)
-    return segmentsMatch(a, b.slice(-a.length));
-  return false;
+  return segmentsMatch(pathSegments(left), pathSegments(right));
 }
 
 /** Whether a parsed request example belongs to the selected operation. */
 export function requestMatchesEndpoint(
   request: RequestInput,
   endpoint: Endpoint,
+  servers: readonly string[] = [],
 ): boolean {
+  if (
+    String(request.method ?? 'GET').toUpperCase() !==
+    endpoint.method.toUpperCase()
+  )
+    return false;
+  const requestUrl = request.url ?? '';
   return (
-    String(request.method ?? 'GET').toUpperCase() ===
-      endpoint.method.toUpperCase() &&
-    operationPathsMatch(request.url ?? '', endpoint.path)
+    operationPathsMatch(requestUrl, endpoint.path) ||
+    matchesKnownServerBase(requestUrl, endpoint.path, servers)
   );
 }
 

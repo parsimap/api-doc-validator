@@ -5,6 +5,7 @@ import {
   htmlDocumentationSource,
   postmanCollectionSource,
 } from '../src/sources/default-registry.js';
+import { requestMatchesEndpoint } from '../src/documented-requests.js';
 import { DeterministicHandlerRegistry } from '../src/sources/registry.js';
 
 interface TestHandler {
@@ -201,28 +202,44 @@ test('excludes parsed examples that belong to another operation', async () => {
   assert.equal(diagnostic?.details?.count, 2);
 });
 
-test('keeps an absolute request example whose URL includes an API base path', async () => {
+test('excludes an absolute request whose extra path prefix is not declared', async () => {
   const result = await createDefaultProviderRegistry().extract(
     htmlDocumentationSource({
       url: 'https://docs.example.test/users',
       contentType: 'text/html',
-      html: `<main><h1>Users</h1><p><code>GET /users/{id}</code></p>
+      html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
       <h2>Request examples</h2>
-      <pre><code>GET https://api.example.test/v1/users/123</code></pre>
+      <pre><code>GET https://api.example.test/v1/orgs/acme/users/123</code></pre>
       <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
     }),
     '2026-10-24T10:00:00.000Z',
   );
 
-  assert.deepEqual(
-    result.operationCandidates[0]?.contract.sampleRequests?.map(
-      (request) => request.url,
-    ),
-    ['https://api.example.test/v1/users/123'],
-  );
+  assert.deepEqual(result.operationCandidates[0]?.contract.sampleRequests, []);
   assert.equal(
     result.diagnostics.some(
       (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+    ),
+    true,
+  );
+});
+
+test('matches an absolute request through a declared same-origin server base path', () => {
+  const endpoint = { method: 'GET', path: '/users/{id}' };
+
+  assert.equal(
+    requestMatchesEndpoint(
+      { method: 'GET', url: 'https://api.example.test/v1/users/123' },
+      endpoint,
+      ['https://api.example.test/v1'],
+    ),
+    true,
+  );
+  assert.equal(
+    requestMatchesEndpoint(
+      { method: 'GET', url: 'https://other.example.test/v1/users/123' },
+      endpoint,
+      ['https://api.example.test/v1'],
     ),
     false,
   );
