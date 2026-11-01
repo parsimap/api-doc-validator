@@ -1,0 +1,13 @@
+dist/
+coverage/
+reports/
+.stryker-tmp/
+.worktrees/
+.agents/
+*.md
+validation-output*/
+inspection-fixtures-*/
+inspection-*.json
+validator.config.json
+e2e/
+PMI Web APIs-me.postman_collectionNew.json

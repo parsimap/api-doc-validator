@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrayContainerPath, arrayItemPath, pathSegments, serializePathSegments } from '../src/path-model.js';
+import {
+  arrayContainerPath,
+  arrayItemPath,
+  pathSegments,
+  serializePathSegments,
+} from '../src/path-model.js';
 
 test('canonical array representation separates container and item paths', () => {
   assert.equal(arrayContainerPath('items[]'), 'items');

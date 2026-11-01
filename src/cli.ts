@@ -5,13 +5,24 @@ import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { ConfigurationError } from './configuration/model.js';
 import { runInspection } from './inspect.js';
-import { acquireDocumentation, combineCrawls, documentationSourceInput, registerConfiguredSources } from './acquisition.js';
-import { createDefaultProviderRegistry, postmanCollectionSource } from './sources/default-registry.js';
+import {
+  acquireDocumentation,
+  combineCrawls,
+  documentationSourceInput,
+  registerConfiguredSources,
+} from './acquisition.js';
+import {
+  createDefaultProviderRegistry,
+  postmanCollectionSource,
+} from './sources/default-registry.js';
 import { configuredSourceReference } from './sources/configured.js';
 import { loadPostmanCollection, matchPostman } from './postman.js';
 import { generateVerificationCases } from './probes.js';
 import { createHttpExecutor } from './http.js';
-import { aggregateDocumentedResponseShape, aggregateObservedShape } from './observe.js';
+import {
+  aggregateDocumentedResponseShape,
+  aggregateObservedShape,
+} from './observe.js';
 import { compareEvidence } from './compare.js';
 import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
@@ -21,61 +32,122 @@ import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
 import { PluginDiagnostics } from './plugins/diagnostics.js';
 import { extractPluginSource } from './plugins/sources.js';
 import { createRequestMaterializer } from './plugins/requests.js';
-import { createAuthenticator, type Authenticator } from './plugins/authentication.js';
-import { EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from './plugins/registry.js';
+import {
+  createAuthenticator,
+  type Authenticator,
+} from './plugins/authentication.js';
+import {
+  EMPTY_EXTENSION_REGISTRY,
+  type ExtensionRegistry,
+} from './plugins/registry.js';
 import { createAcceptanceClassifier } from './plugins/classifiers.js';
 import { createPluginProbeGenerator } from './plugins/probes.js';
-import { buildPluginsArtifact, pluginFailureDecisions } from './output/plugins-artifact.js';
+import {
+  buildPluginsArtifact,
+  pluginFailureDecisions,
+} from './output/plugins-artifact.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
 import { createTextFetcher } from './openapi/fetch.js';
 import { buildProbePlanArtifact, writeProbePlan } from './output/probe-plan.js';
 import { endpointArtifactSlug } from './output/paths.js';
-import { buildResponseCatalog, writeResponseCatalog, type ResponseCatalogArtifact } from './output/response-catalog.js';
-import { buildOpenApiCandidate, writeOpenApiCandidate } from './output/openapi-candidate.js';
-import { buildExtractionCoverage, type CoverageOperation } from './output/extraction-coverage.js';
+import {
+  buildResponseCatalog,
+  writeResponseCatalog,
+  type ResponseCatalogArtifact,
+} from './output/response-catalog.js';
+import {
+  buildOpenApiCandidate,
+  writeOpenApiCandidate,
+} from './output/openapi-candidate.js';
+import {
+  buildExtractionCoverage,
+  type CoverageOperation,
+} from './output/extraction-coverage.js';
 import { operationId } from './evidence/identity.js';
 import { evaluateExecution } from './contract-result.js';
 import { compareResponseJson, responseSnapshot } from './response-diff.js';
 import { evaluateApplicableAssertions } from './assertions.js';
 import { normalizeDocumentedContractValues } from './value-normalization.js';
 import { EvidenceLedger } from './evidence/ledger.js';
-import { applyManualOverrideEvidence, rescueOperationWithManualOverride } from './evidence/manual-overrides.js';
-import { associateManualContracts, mergeDuplicateCandidates } from './evidence/manual-contracts.js';
+import {
+  applyManualOverrideEvidence,
+  rescueOperationWithManualOverride,
+} from './evidence/manual-overrides.js';
+import {
+  associateManualContracts,
+  mergeDuplicateCandidates,
+} from './evidence/manual-contracts.js';
 import { sha256 } from './evidence/identity.js';
-import { configuredCredentialLocations, type CredentialLocations } from './evidence/credentials.js';
+import {
+  configuredCredentialLocations,
+  type CredentialLocations,
+} from './evidence/credentials.js';
 import type { ExtractionResult } from './evidence/model.js';
-import { normalizeDecisionEvidence, normalizeRuntimeEvidence, type OperationRunEvidence } from './evidence/run-evidence.js';
-import { buildClaimGroups, findSourceConflicts } from './evidence/claim-groups.js';
-import { configuredOverridePolicy, executionContract, projectPlanningContract } from './reconciliation/planning.js';
+import {
+  normalizeDecisionEvidence,
+  normalizeRuntimeEvidence,
+  type OperationRunEvidence,
+} from './evidence/run-evidence.js';
+import {
+  buildClaimGroups,
+  findSourceConflicts,
+} from './evidence/claim-groups.js';
+import {
+  configuredOverridePolicy,
+  executionContract,
+  projectPlanningContract,
+} from './reconciliation/planning.js';
 import { projectResolvedContract } from './reconciliation/resolved.js';
 import { configuredPolicyResolver } from './reconciliation/configured.js';
 import { writeCoreArtifacts } from './output/core-artifacts.js';
 import { writeRunArtifacts } from './output/run-artifacts.js';
 import { assertOutputPackageIntegrity } from './output/package-integrity.js';
-import type { DocumentationContract, Execution, PostmanCollectionEvidence, ResolvedValidatorConfig, VerificationCase } from './types.js';
+import type {
+  DocumentationContract,
+  Execution,
+  PostmanCollectionEvidence,
+  ResolvedValidatorConfig,
+  VerificationCase,
+} from './types.js';
 
-function applyAcceptancePolicy(contract: DocumentationContract, config: ResolvedValidatorConfig): DocumentationContract {
+function applyAcceptancePolicy(
+  contract: DocumentationContract,
+  config: ResolvedValidatorConfig,
+): DocumentationContract {
   const configured = config.acceptance?.applicationStatus;
   if (!configured) return contract;
 
-  const fieldNames = (configured.fieldNames ?? ['status']).map((x) => String(x).toLowerCase());
-  const documentedField = (contract.documentedResponseFields ?? []).find((field) =>
-    fieldNames.includes(String(field.name ?? '').toLowerCase()));
+  const fieldNames = (configured.fieldNames ?? ['status']).map((x) =>
+    String(x).toLowerCase(),
+  );
+  const documentedField = (contract.documentedResponseFields ?? []).find(
+    (field) => fieldNames.includes(String(field.name ?? '').toLowerCase()),
+  );
   const existing = contract.successCriteria?.applicationStatus;
 
   // Do not attach a platform status policy to an endpoint unless the docs already
   // expose an application-status criterion or a matching documented response field.
   if (!existing && !documentedField) return contract;
 
-  const documentedSuccessValues = existing?.successValues ?? existing?.acceptedValues ?? [];
-  const successValues = [...new Set((documentedSuccessValues.length
-    ? documentedSuccessValues
-    : (configured.successValues ?? [])).map(String))];
-  const failureValues = [...new Set([
-    ...(existing?.failureValues ?? []),
-    ...(configured.failureValues ?? []),
-  ].map(String))];
+  const documentedSuccessValues =
+    existing?.successValues ?? existing?.acceptedValues ?? [];
+  const successValues = [
+    ...new Set(
+      (documentedSuccessValues.length
+        ? documentedSuccessValues
+        : (configured.successValues ?? [])
+      ).map(String),
+    ),
+  ];
+  const failureValues = [
+    ...new Set(
+      [
+        ...(existing?.failureValues ?? []),
+        ...(configured.failureValues ?? []),
+      ].map(String),
+    ),
+  ];
 
   return {
     ...contract,
@@ -84,17 +156,32 @@ function applyAcceptancePolicy(contract: DocumentationContract, config: Resolved
       applicationStatus: {
         ...(existing ?? {}),
         path: existing?.path ?? documentedField?.path ?? null,
-        name: existing?.name ?? documentedField?.name ?? configured.fieldNames?.[0] ?? 'status',
-        pathConfidence: existing?.pathConfidence ?? documentedField?.pathConfidence ?? 'unresolved',
+        name:
+          existing?.name ??
+          documentedField?.name ??
+          configured.fieldNames?.[0] ??
+          'status',
+        pathConfidence:
+          existing?.pathConfidence ??
+          documentedField?.pathConfidence ??
+          'unresolved',
         successValues,
         failureValues,
-        evidence: existing?.evidence ?? documentedField?.evidence ?? { class: 'configured', source: 'acceptance.applicationStatus' },
+        evidence: existing?.evidence ??
+          documentedField?.evidence ?? {
+            class: 'configured',
+            source: 'acceptance.applicationStatus',
+          },
       },
     },
   };
 }
 
-async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]> {
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
   async function run(): Promise<void> {
@@ -104,11 +191,20 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T, index
       results[index] = await worker(items[index], index);
     }
   }
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length || 1)) }, run));
+  await Promise.all(
+    Array.from(
+      { length: Math.max(1, Math.min(limit, items.length || 1)) },
+      run,
+    ),
+  );
   return results;
 }
 
-function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorConfig, reason: string): Execution {
+function skippedExecution(
+  testCase: VerificationCase,
+  config: ResolvedValidatorConfig,
+  reason: string,
+): Execution {
   const secrets = collectSecrets(config);
   return {
     id: testCase.id,
@@ -124,7 +220,13 @@ function skippedExecution(testCase: VerificationCase, config: ResolvedValidatorC
       body: testCase.request.body ? '[REDACTED_OR_NOT_EXECUTED]' : undefined,
     },
     attempts: [] as Execution['attempts'],
-    response: { skipped: true, reason, status: 0, ok: false, completedAt: nowIso() },
+    response: {
+      skipped: true,
+      reason,
+      status: 0,
+      ok: false,
+      completedAt: nowIso(),
+    },
   };
 }
 
@@ -137,34 +239,84 @@ async function executeCases(
 ): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
     const safety = executionSafety(testCase.request, config);
-    if (!safety.executable) return skippedExecution(testCase, config, safety.reason ?? 'blocked');
+    if (!safety.executable)
+      return skippedExecution(testCase, config, safety.reason ?? 'blocked');
     // Plugin credentials are acquired only for requests that passed the shared safety decision.
     if (!authenticator) return executor.execute(testCase.request, testCase);
-    const authenticated = await authenticator.authenticate(testCase.request, operation);
-    if (authenticated.ok === false) return skippedExecution(testCase, config, authenticated.reason);
+    const authenticated = await authenticator.authenticate(
+      testCase.request,
+      operation,
+    );
+    if (authenticated.ok === false)
+      return skippedExecution(testCase, config, authenticated.reason);
     return executor.execute(authenticated.request, testCase);
   });
 }
 
-
-function enrichExecutionEvidence(contract: DocumentationContract, executions: Execution[]): Execution[] {
-  const baseline = executions.find((e) => e.rule === 'documented-example' && e.validation?.acceptance?.result === 'accepted' && e.response?.json !== undefined);
+function enrichExecutionEvidence(
+  contract: DocumentationContract,
+  executions: Execution[],
+): Execution[] {
+  const baseline = executions.find(
+    (e) =>
+      e.rule === 'documented-example' &&
+      e.validation?.acceptance?.result === 'accepted' &&
+      e.response?.json !== undefined,
+  );
   return executions.map((execution) => {
-    const acceptedJson = execution.validation?.acceptance?.result === 'accepted' && execution.response?.json !== undefined;
-    const structuralComparison = baseline && execution.id !== baseline.id && acceptedJson
-      ? { baseline: baseline.id, ...compareResponseJson(baseline.response.json, execution.response.json) }
-      : { completed: false, reason: execution.id === baseline?.id ? 'baseline' : 'No accepted JSON baseline/probe pair was available.' };
-    const snapshot = acceptedJson ? responseSnapshot(execution.response.json) : null;
-    const responseObservations = snapshot ? { arrayLengths: snapshot.arrayLengths } : {};
-    const semanticValidation = evaluateApplicableAssertions(contract.semanticAssertions ?? [], execution);
-    return { ...execution, responseObservations, structuralComparison, semanticValidation };
+    const acceptedJson =
+      execution.validation?.acceptance?.result === 'accepted' &&
+      execution.response?.json !== undefined;
+    const structuralComparison =
+      baseline && execution.id !== baseline.id && acceptedJson
+        ? {
+            baseline: baseline.id,
+            ...compareResponseJson(
+              baseline.response.json,
+              execution.response.json,
+            ),
+          }
+        : {
+            completed: false,
+            reason:
+              execution.id === baseline?.id
+                ? 'baseline'
+                : 'No accepted JSON baseline/probe pair was available.',
+          };
+    const snapshot = acceptedJson
+      ? responseSnapshot(execution.response.json)
+      : null;
+    const responseObservations = snapshot
+      ? { arrayLengths: snapshot.arrayLengths }
+      : {};
+    const semanticValidation = evaluateApplicableAssertions(
+      contract.semanticAssertions ?? [],
+      execution,
+    );
+    return {
+      ...execution,
+      responseObservations,
+      structuralComparison,
+      semanticValidation,
+    };
   });
 }
 
 /** Where this run's authentication puts credentials, including a plugin provider's declared names. */
-function runCredentialLocations(config: ResolvedValidatorConfig, extensions: ExtensionRegistry): CredentialLocations {
-  const provider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
-  return configuredCredentialLocations(config.auth, provider?.definition.credentialNames);
+function runCredentialLocations(
+  config: ResolvedValidatorConfig,
+  extensions: ExtensionRegistry,
+): CredentialLocations {
+  const provider =
+    config.auth.type === 'plugin'
+      ? extensions.authenticationProviders.find(
+          ({ definition }) => definition.name === config.auth.provider,
+        )
+      : undefined;
+  return configuredCredentialLocations(
+    config.auth,
+    provider?.definition.credentialNames,
+  );
 }
 
 async function main(): Promise<void> {
@@ -177,7 +329,10 @@ async function main(): Promise<void> {
   if (args.command === 'inspect') {
     // Inspection is read-only: it reads documentation and local source files and never calls the API.
     const config = await loadConfig(args.configPath, { ...args, dryRun: true });
-    const { text } = await runInspection(config, { reportPath: args.reportPath, fixturesDir: args.fixturesDir });
+    const { text } = await runInspection(config, {
+      reportPath: args.reportPath,
+      fixturesDir: args.fixturesDir,
+    });
     process.stdout.write(text);
     return;
   }
@@ -185,53 +340,124 @@ async function main(): Promise<void> {
   const config = await loadConfig(args.configPath, args);
   config.runtimeSecrets = new Set();
   for (const credential of config.unresolvedCredentials ?? []) {
-    console.warn(`[warn] ${credential}; no API request will be sent. Set the variable, or set it to an empty value to send no credential deliberately.`);
+    console.warn(
+      `[warn] ${credential}; no API request will be sent. Set the variable, or set it to an empty value to send no credential deliberately.`,
+    );
   }
   const extensions = config.extensions ?? EMPTY_EXTENSION_REGISTRY;
   await ensureDir(config.outputDir);
   const run = { id: randomUUID(), startedAt: nowIso() };
 
-  const acquisitions = await acquireDocumentation(config, (source, { visited, url }) => {
-    if (visited === 1) console.log(`[discover] source=${source.id} mode=${source.pages?.length ? 'selected-pages' : 'site-crawl'} root=${source.location}`);
-    if (visited === 1 || visited % 20 === 0) console.log(`[crawl] source=${source.id} visited=${visited} ${url}`);
-  });
+  const acquisitions = await acquireDocumentation(
+    config,
+    (source, { visited, url }) => {
+      if (visited === 1)
+        console.log(
+          `[discover] source=${source.id} mode=${source.pages?.length ? 'selected-pages' : 'site-crawl'} root=${source.location}`,
+        );
+      if (visited === 1 || visited % 20 === 0)
+        console.log(`[crawl] source=${source.id} visited=${visited} ${url}`);
+    },
+  );
   const crawl = combineCrawls(acquisitions);
-  const documentationRootByPage = new Map(acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => [page.url, source.location] as const)));
+  const documentationRootByPage = new Map(
+    acquisitions.flatMap(({ source, crawl: sourceCrawl }) =>
+      sourceCrawl.pages.map((page) => [page.url, source.location] as const),
+    ),
+  );
 
   console.log(`[extract] parsing ${crawl.pages.length} fetched HTML pages`);
   const pluginDiagnostics = new PluginDiagnostics();
-  const providerRegistry = createDefaultProviderRegistry(config.extensions, pluginDiagnostics);
+  const providerRegistry = createDefaultProviderRegistry(
+    config.extensions,
+    pluginDiagnostics,
+  );
   const extractionCapturedAt = nowIso();
-  const extractionInputs = acquisitions.flatMap(({ source, crawl: sourceCrawl }) => sourceCrawl.pages.map((page) => ({ source, page })));
-  const fetchText = createTextFetcher({ timeoutMs: config.request.timeoutMs, userAgent: config.request.userAgent });
-  const pageExtractions = await Promise.all(extractionInputs.map(({ source, page }) => extractDocumentationPage(source, page, documentationSourceInput(source, page), providerRegistry, fetchText, extractionCapturedAt)));
-  const extractionResults = pageExtractions.map((extraction) => extraction.page);
-  const openApiResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = pageExtractions.flatMap((extraction, index) => extraction.specifications.map((result) => ({ configuredSourceId: extractionInputs[index].source.id, result })));
-  for (const { result } of openApiResults) console.log(`[openapi] discovered ${result.source.locator} with ${result.operationCandidates.length} operations`);
+  const extractionInputs = acquisitions.flatMap(
+    ({ source, crawl: sourceCrawl }) =>
+      sourceCrawl.pages.map((page) => ({ source, page })),
+  );
+  const fetchText = createTextFetcher({
+    timeoutMs: config.request.timeoutMs,
+    userAgent: config.request.userAgent,
+  });
+  const pageExtractions = await Promise.all(
+    extractionInputs.map(({ source, page }) =>
+      extractDocumentationPage(
+        source,
+        page,
+        documentationSourceInput(source, page),
+        providerRegistry,
+        fetchText,
+        extractionCapturedAt,
+      ),
+    ),
+  );
+  const extractionResults = pageExtractions.map(
+    (extraction) => extraction.page,
+  );
+  const openApiResults: Array<{
+    configuredSourceId: string;
+    result: ExtractionResult;
+  }> = pageExtractions.flatMap((extraction, index) =>
+    extraction.specifications.map((result) => ({
+      configuredSourceId: extractionInputs[index].source.id,
+      result,
+    })),
+  );
+  for (const { result } of openApiResults)
+    console.log(
+      `[openapi] discovered ${result.source.locator} with ${result.operationCandidates.length} operations`,
+    );
   const evidenceLedger = new EvidenceLedger();
-  for (const result of extractionResults) evidenceLedger.addProviderResult(result);
-  const providerResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = extractionResults.map((result, index) => ({ configuredSourceId: extractionInputs[index].source.id, result }));
+  for (const result of extractionResults)
+    evidenceLedger.addProviderResult(result);
+  const providerResults: Array<{
+    configuredSourceId: string;
+    result: ExtractionResult;
+  }> = extractionResults.map((result, index) => ({
+    configuredSourceId: extractionInputs[index].source.id,
+    result,
+  }));
   const manualContractResults: ExtractionResult[] = [];
-  for (const source of config.sources.filter((candidate) => candidate.kind === 'manual/contract')) {
+  for (const source of config.sources.filter(
+    (candidate) => candidate.kind === 'manual/contract',
+  )) {
     const text = await fs.readFile(source.location, 'utf8');
-    const result = await providerRegistry.extract({
-      kind: 'manual/contract',
-      manualContract: { locator: source.configuredLocation, revision: sha256(text), document: JSON.parse(text) },
-      configuredSource: configuredSourceReference(source),
-    }, extractionCapturedAt);
-    console.log(`[contract] source=${source.id} loaded ${result.operationCandidates.length} explicit operations`);
+    const result = await providerRegistry.extract(
+      {
+        kind: 'manual/contract',
+        manualContract: {
+          locator: source.configuredLocation,
+          revision: sha256(text),
+          document: JSON.parse(text),
+        },
+        configuredSource: configuredSourceReference(source),
+      },
+      extractionCapturedAt,
+    );
+    console.log(
+      `[contract] source=${source.id} loaded ${result.operationCandidates.length} explicit operations`,
+    );
     evidenceLedger.addProviderResult(result);
     manualContractResults.push(result);
     providerResults.push({ configuredSourceId: source.id, result });
   }
   for (const source of config.sources.filter(isOpenApiSource)) {
-    const result = await extractSpecification({
-      location: source.location,
-      locator: source.configuredLocation,
-      settings: source.openapi,
-      configuredSource: configuredSourceReference(source),
-    }, providerRegistry, fetchText, extractionCapturedAt);
-    console.log(`[openapi] source=${source.id} loaded ${result.operationCandidates.length} operations`);
+    const result = await extractSpecification(
+      {
+        location: source.location,
+        locator: source.configuredLocation,
+        settings: source.openapi,
+        configuredSource: configuredSourceReference(source),
+      },
+      providerRegistry,
+      fetchText,
+      extractionCapturedAt,
+    );
+    console.log(
+      `[openapi] source=${source.id} loaded ${result.operationCandidates.length} operations`,
+    );
     openApiResults.push({ configuredSourceId: source.id, result });
   }
   for (const entry of openApiResults) {
@@ -240,160 +466,313 @@ async function main(): Promise<void> {
   }
   // Plugin source kinds are read by the core and mapped by their plugin provider; a failing
   // provider leaves its source unavailable without stopping the run.
-  const pluginSourceResults: Array<{ configuredSourceId: string; result: ExtractionResult }> = [];
+  const pluginSourceResults: Array<{
+    configuredSourceId: string;
+    result: ExtractionResult;
+  }> = [];
   for (const source of config.sources.filter(isPluginSource)) {
-    const { result, failure } = await extractPluginSource(source, providerRegistry, fetchText, extractionCapturedAt, pluginDiagnostics);
-    console.log(failure
-      ? `[plugin] source=${source.id} provider=${source.provider} failed; continuing without it`
-      : `[plugin] source=${source.id} provider=${source.provider} loaded ${result.operationCandidates.length} operations`);
+    const { result, failure } = await extractPluginSource(
+      source,
+      providerRegistry,
+      fetchText,
+      extractionCapturedAt,
+      pluginDiagnostics,
+    );
+    console.log(
+      failure
+        ? `[plugin] source=${source.id} provider=${source.provider} failed; continuing without it`
+        : `[plugin] source=${source.id} provider=${source.provider} loaded ${result.operationCandidates.length} operations`,
+    );
     evidenceLedger.addProviderResult(result);
     pluginSourceResults.push({ configuredSourceId: source.id, result });
     providerResults.push({ configuredSourceId: source.id, result });
   }
-  const manualContracts = associateManualContracts(extractionResults.flatMap((result) => result.operationCandidates), extractionResults, manualContractResults);
+  const manualContracts = associateManualContracts(
+    extractionResults.flatMap((result) => result.operationCandidates),
+    extractionResults,
+    manualContractResults,
+  );
   // Specification operations are ordinary candidates; same-operation candidates merge below without precedence.
   const extractedCandidates = [
     ...manualContracts.candidates,
     ...openApiResults.flatMap(({ result }) => result.operationCandidates),
     ...pluginSourceResults.flatMap(({ result }) => result.operationCandidates),
   ];
-  const candidateOverrideApplications = extractedCandidates.map((candidate) => applyManualOverrideEvidence(candidate, config.manualOverrides, extractionCapturedAt));
-  const rescuedOverrideApplications = extractionResults.filter((result) => !manualContracts.rescuedLocators.has(result.source.locator)).flatMap((result) => {
-    const rescued = rescueOperationWithManualOverride(result, config.manualOverrides, extractionCapturedAt);
-    return rescued ? [rescued] : [];
-  });
-  const overrideApplications = [...candidateOverrideApplications, ...rescuedOverrideApplications];
+  const candidateOverrideApplications = extractedCandidates.map((candidate) =>
+    applyManualOverrideEvidence(
+      candidate,
+      config.manualOverrides,
+      extractionCapturedAt,
+    ),
+  );
+  const rescuedOverrideApplications = extractionResults
+    .filter(
+      (result) => !manualContracts.rescuedLocators.has(result.source.locator),
+    )
+    .flatMap((result) => {
+      const rescued = rescueOperationWithManualOverride(
+        result,
+        config.manualOverrides,
+        extractionCapturedAt,
+      );
+      return rescued ? [rescued] : [];
+    });
+  const overrideApplications = [
+    ...candidateOverrideApplications,
+    ...rescuedOverrideApplications,
+  ];
   for (const application of overrideApplications) {
-    if (application.result) evidenceLedger.addProviderResult(application.result);
+    if (application.result)
+      evidenceLedger.addProviderResult(application.result);
   }
-  const merged = mergeDuplicateCandidates(overrideApplications.map((application) => ({
-    ...application.candidate,
-    contract: normalizeDocumentedContractValues(application.candidate.contract),
-  })));
+  const merged = mergeDuplicateCandidates(
+    overrideApplications.map((application) => ({
+      ...application.candidate,
+      contract: normalizeDocumentedContractValues(
+        application.candidate.contract,
+      ),
+    })),
+  );
   const operationCandidates = merged.candidates;
   const postmanCollections: PostmanCollectionEvidence[] = [];
-  const operationTargets = operationCandidates.flatMap((candidate) => candidate.contract.endpoint ? [candidate.contract.endpoint] : []);
+  const operationTargets = operationCandidates.flatMap((candidate) =>
+    candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
+  );
   const credentialLocations = runCredentialLocations(config, extensions);
-  for (const source of config.sources.filter((candidate) => candidate.kind === 'collection/postman')) {
-    const collection = await loadPostmanCollection(source.location, credentialLocations);
+  for (const source of config.sources.filter(
+    (candidate) => candidate.kind === 'collection/postman',
+  )) {
+    const collection = await loadPostmanCollection(
+      source.location,
+      credentialLocations,
+    );
     // A credential saved in the collection is redacted from every artifact, like a configured one.
-    for (const literal of collection.credentialLiterals ?? []) config.runtimeSecrets.add(literal);
-    console.log(`[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`);
+    for (const literal of collection.credentialLiterals ?? [])
+      config.runtimeSecrets.add(literal);
+    console.log(
+      `[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`,
+    );
     postmanCollections.push(collection);
-    const result = await providerRegistry.extract({
-      ...postmanCollectionSource(collection, operationTargets),
-      configuredSource: configuredSourceReference(source),
-    }, extractionCapturedAt);
+    const result = await providerRegistry.extract(
+      {
+        ...postmanCollectionSource(collection, operationTargets),
+        configuredSource: configuredSourceReference(source),
+      },
+      extractionCapturedAt,
+    );
     evidenceLedger.addProviderResult(result);
     providerResults.push({ configuredSourceId: source.id, result });
   }
-  registerConfiguredSources(evidenceLedger, [...config.sources, ...(config.referencedSources ?? [])], providerRegistry, extractionCapturedAt);
+  registerConfiguredSources(
+    evidenceLedger,
+    [...config.sources, ...(config.referencedSources ?? [])],
+    providerRegistry,
+    extractionCapturedAt,
+  );
   let ledgerSnapshot = evidenceLedger.snapshot();
   let claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   let sourceConflicts = findSourceConflicts(claimGroups);
-  const planningPolicy = configuredOverridePolicy(ledgerSnapshot.evidence, configuredPolicyResolver(config.reconciliation, 'planning', ledgerSnapshot.evidence, ledgerSnapshot.sources));
-  const planningContracts = operationCandidates.map((candidate) => projectPlanningContract(candidate, claimGroups, [planningPolicy], ledgerSnapshot.evidence));
-  let coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts });
+  const planningPolicy = configuredOverridePolicy(
+    ledgerSnapshot.evidence,
+    configuredPolicyResolver(
+      config.reconciliation,
+      'planning',
+      ledgerSnapshot.evidence,
+      ledgerSnapshot.sources,
+    ),
+  );
+  const planningContracts = operationCandidates.map((candidate) =>
+    projectPlanningContract(
+      candidate,
+      claimGroups,
+      [planningPolicy],
+      ledgerSnapshot.evidence,
+    ),
+  );
+  let coreArtifacts = await writeCoreArtifacts({
+    config,
+    ledger: ledgerSnapshot,
+    claimGroups,
+    sourceConflicts,
+    planningContracts,
+  });
   // One canonical candidate per operation; probes and comparisons use its reconciled planning values.
-  const contracts = operationCandidates.map((candidate, index) => applyAcceptancePolicy(executionContract(candidate.contract, planningContracts[index]), config));
-  const rescuedDocumentationUrls = new Set(rescuedOverrideApplications.map((application) => application.matchedKey));
+  const contracts = operationCandidates.map((candidate, index) =>
+    applyAcceptancePolicy(
+      executionContract(candidate.contract, planningContracts[index]),
+      config,
+    ),
+  );
+  const rescuedDocumentationUrls = new Set(
+    rescuedOverrideApplications.map((application) => application.matchedKey),
+  );
 
-  await writeJson(path.join(config.outputDir, 'discovery.json'), {
-    generatedAt: nowIso(),
-    docsRoot: config.docsRoot,
-    mode: crawl.mode,
-    selectedPages: config.pages ?? [],
-    stats: crawl.stats,
-    truncated: crawl.truncated,
-    failures: crawl.failures,
-    sources: config.sources.map((source) => {
-      const acquisition = acquisitions.find((candidate) => candidate.source.id === source.id);
-      const results = extractionResults.filter((_, index) => extractionInputs[index].source.id === source.id);
-      return {
-        id: source.id,
-        kind: source.kind,
-        provider: source.provider,
-        adapter: source.adapter,
-        profiles: source.profileChain ?? [],
-        location: source.configuredLocation,
-        acquisition: acquisition ? {
-          mode: acquisition.crawl.mode,
-          selectedPages: source.pages ?? [],
-          stats: acquisition.crawl.stats,
-          truncated: acquisition.crawl.truncated,
-          failures: acquisition.crawl.failures,
-        } : undefined,
-        pagesWithOperations: results.filter((result) => result.operationCandidates.length > 0).length,
-        operationCandidates: results.reduce((total, result) => total + result.operationCandidates.length, 0),
-      };
-    }),
-    extraction: extractionResults.map((result, index) => ({
-      configuredSourceId: extractionInputs[index].source.id,
-      sourceId: result.source.id,
-      sourceKind: result.source.kind,
-      provider: result.source.provider,
-      completeness: result.completeness,
-      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
-      diagnostics: result.diagnostics,
-    })),
-    manualContracts: manualContractResults.map((result) => ({
-      sourceId: result.source.id,
-      locator: result.source.locator,
-      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
-      diagnostics: [...result.diagnostics, ...manualContracts.diagnostics.filter((diagnostic) => diagnostic.sourceId === result.source.id)],
-    })),
-    specifications: openApiResults.map(({ configuredSourceId, result }) => ({
-      configuredSourceId,
-      sourceId: result.source.id,
-      locator: result.source.locator,
-      lineage: result.source.lineage ?? [],
-      completeness: result.completeness,
-      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
-      diagnostics: result.diagnostics,
-    })),
-    pluginSources: pluginSourceResults.map(({ configuredSourceId, result }) => ({
-      configuredSourceId,
-      sourceId: result.source.id,
-      locator: result.source.locator,
-      provider: result.source.provider,
-      plugin: result.source.plugin,
-      completeness: result.completeness,
-      operationCandidates: result.operationCandidates.map((candidate) => candidate.id),
-      diagnostics: result.diagnostics,
-    })),
-    configuredOverrides: overrideApplications.flatMap((application) => application.result ? [{
-      matchedKey: application.matchedKey,
-      sourceId: application.result.source.id,
-      operationId: application.candidate.id,
-      evidenceItems: application.result.evidence.length,
-      diagnostics: application.result.diagnostics,
-    }] : []),
-    reconciliation: {
-      ledgerSchemaVersion: ledgerSnapshot.schemaVersion,
-      sources: ledgerSnapshot.sources.length,
-      evidenceItems: ledgerSnapshot.evidence.length,
-      claimGroups: claimGroups.length,
-      conflicts: sourceConflicts.length,
-      artifacts: coreArtifacts,
-      planningContracts: planningContracts.map((projection) => ({
-        schemaVersion: projection.schemaVersion,
-        operationId: projection.operationId,
-        executable: projection.executable,
-        selectedClaims: projection.reconciliationBasis.filter((resolution) => resolution.status === 'selected').length,
-        unresolvedClaimGroupIds: projection.unresolvedClaimGroupIds,
+  await writeJson(
+    path.join(config.outputDir, 'discovery.json'),
+    {
+      generatedAt: nowIso(),
+      docsRoot: config.docsRoot,
+      mode: crawl.mode,
+      selectedPages: config.pages ?? [],
+      stats: crawl.stats,
+      truncated: crawl.truncated,
+      failures: crawl.failures,
+      sources: config.sources.map((source) => {
+        const acquisition = acquisitions.find(
+          (candidate) => candidate.source.id === source.id,
+        );
+        const results = extractionResults.filter(
+          (_, index) => extractionInputs[index].source.id === source.id,
+        );
+        return {
+          id: source.id,
+          kind: source.kind,
+          provider: source.provider,
+          adapter: source.adapter,
+          profiles: source.profileChain ?? [],
+          location: source.configuredLocation,
+          acquisition: acquisition
+            ? {
+                mode: acquisition.crawl.mode,
+                selectedPages: source.pages ?? [],
+                stats: acquisition.crawl.stats,
+                truncated: acquisition.crawl.truncated,
+                failures: acquisition.crawl.failures,
+              }
+            : undefined,
+          pagesWithOperations: results.filter(
+            (result) => result.operationCandidates.length > 0,
+          ).length,
+          operationCandidates: results.reduce(
+            (total, result) => total + result.operationCandidates.length,
+            0,
+          ),
+        };
+      }),
+      extraction: extractionResults.map((result, index) => ({
+        configuredSourceId: extractionInputs[index].source.id,
+        sourceId: result.source.id,
+        sourceKind: result.source.kind,
+        provider: result.source.provider,
+        completeness: result.completeness,
+        operationCandidates: result.operationCandidates.map(
+          (candidate) => candidate.id,
+        ),
+        diagnostics: result.diagnostics,
       })),
+      manualContracts: manualContractResults.map((result) => ({
+        sourceId: result.source.id,
+        locator: result.source.locator,
+        operationCandidates: result.operationCandidates.map(
+          (candidate) => candidate.id,
+        ),
+        diagnostics: [
+          ...result.diagnostics,
+          ...manualContracts.diagnostics.filter(
+            (diagnostic) => diagnostic.sourceId === result.source.id,
+          ),
+        ],
+      })),
+      specifications: openApiResults.map(({ configuredSourceId, result }) => ({
+        configuredSourceId,
+        sourceId: result.source.id,
+        locator: result.source.locator,
+        lineage: result.source.lineage ?? [],
+        completeness: result.completeness,
+        operationCandidates: result.operationCandidates.map(
+          (candidate) => candidate.id,
+        ),
+        diagnostics: result.diagnostics,
+      })),
+      pluginSources: pluginSourceResults.map(
+        ({ configuredSourceId, result }) => ({
+          configuredSourceId,
+          sourceId: result.source.id,
+          locator: result.source.locator,
+          provider: result.source.provider,
+          plugin: result.source.plugin,
+          completeness: result.completeness,
+          operationCandidates: result.operationCandidates.map(
+            (candidate) => candidate.id,
+          ),
+          diagnostics: result.diagnostics,
+        }),
+      ),
+      configuredOverrides: overrideApplications.flatMap((application) =>
+        application.result
+          ? [
+              {
+                matchedKey: application.matchedKey,
+                sourceId: application.result.source.id,
+                operationId: application.candidate.id,
+                evidenceItems: application.result.evidence.length,
+                diagnostics: application.result.diagnostics,
+              },
+            ]
+          : [],
+      ),
+      reconciliation: {
+        ledgerSchemaVersion: ledgerSnapshot.schemaVersion,
+        sources: ledgerSnapshot.sources.length,
+        evidenceItems: ledgerSnapshot.evidence.length,
+        claimGroups: claimGroups.length,
+        conflicts: sourceConflicts.length,
+        artifacts: coreArtifacts,
+        planningContracts: planningContracts.map((projection) => ({
+          schemaVersion: projection.schemaVersion,
+          operationId: projection.operationId,
+          executable: projection.executable,
+          selectedClaims: projection.reconciliationBasis.filter(
+            (resolution) => resolution.status === 'selected',
+          ).length,
+          unresolvedClaimGroupIds: projection.unresolvedClaimGroupIds,
+        })),
+      },
+      endpointPages: contracts.map((c) => ({
+        service: c.service,
+        documentationUrl: c.documentationUrl,
+        endpoint: c.endpoint,
+      })),
+      duplicateEndpointPages: merged.duplicates,
+      mergedFactConflicts: merged.conflicts,
+      nonEndpointPages: extractionResults.filter(
+        (result) =>
+          result.operationCandidates.length === 0 &&
+          !rescuedDocumentationUrls.has(result.source.locator) &&
+          !manualContracts.rescuedLocators.has(result.source.locator),
+      ).length,
     },
-    endpointPages: contracts.map((c) => ({ service: c.service, documentationUrl: c.documentationUrl, endpoint: c.endpoint })),
-    duplicateEndpointPages: merged.duplicates,
-    mergedFactConflicts: merged.conflicts,
-    nonEndpointPages: extractionResults.filter((result) => result.operationCandidates.length === 0 && !rescuedDocumentationUrls.has(result.source.locator) && !manualContracts.rescuedLocators.has(result.source.locator)).length,
-  }, collectSecrets(config));
+    collectSecrets(config),
+  );
 
   const executor = createHttpExecutor(config);
-  const authenticationProvider = config.auth.type === 'plugin' ? extensions.authenticationProviders.find(({ definition }) => definition.name === config.auth.provider) : undefined;
-  const authenticator = authenticationProvider ? createAuthenticator(authenticationProvider, config.runtimeSecrets, pluginDiagnostics, undefined, config.request.timeoutMs) : undefined;
-  const classify = createAcceptanceClassifier(config.acceptance, extensions, pluginDiagnostics);
-  const pluginProbes = extensions.probeProviders.length ? createPluginProbeGenerator(extensions.probeProviders, config.probe.maxProbesPerProvider, pluginDiagnostics) : undefined;
+  const authenticationProvider =
+    config.auth.type === 'plugin'
+      ? extensions.authenticationProviders.find(
+          ({ definition }) => definition.name === config.auth.provider,
+        )
+      : undefined;
+  const authenticator = authenticationProvider
+    ? createAuthenticator(
+        authenticationProvider,
+        config.runtimeSecrets,
+        pluginDiagnostics,
+        undefined,
+        config.request.timeoutMs,
+      )
+    : undefined;
+  const classify = createAcceptanceClassifier(
+    config.acceptance,
+    extensions,
+    pluginDiagnostics,
+  );
+  const pluginProbes = extensions.probeProviders.length
+    ? createPluginProbeGenerator(
+        extensions.probeProviders,
+        config.probe.maxProbesPerProvider,
+        pluginDiagnostics,
+      )
+    : undefined;
   const entries = [];
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
@@ -401,23 +780,60 @@ async function main(): Promise<void> {
 
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i];
-    console.log(`[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`);
-    const postmanMatches = postmanCollections.flatMap((collection) => matchPostman(contract.endpoint, collection));
-    const probeConfig = { ...config, docsRoot: documentationRootByPage.get(contract.documentationUrl ?? '') ?? config.docsRoot };
+    console.log(
+      `[endpoint ${i + 1}/${contracts.length}] ${contract.endpoint.method} ${contract.endpoint.path}`,
+    );
+    const postmanMatches = postmanCollections.flatMap((collection) =>
+      matchPostman(contract.endpoint, collection),
+    );
+    const probeConfig = {
+      ...config,
+      docsRoot:
+        documentationRootByPage.get(contract.documentationUrl ?? '') ??
+        config.docsRoot,
+    };
     const probePlan = generateVerificationCases(contract, probeConfig, {
-      materialize: createRequestMaterializer(probeConfig, extensions, authenticator?.credentialNames, pluginDiagnostics),
+      materialize: createRequestMaterializer(
+        probeConfig,
+        extensions,
+        authenticator?.credentialNames,
+        pluginDiagnostics,
+      ),
       pluginProbes,
       credentialNames: authenticator?.credentialNames,
     });
     // The plan is validated and persisted before any request is sent, so proposed network activity
     // is reviewable even if the run is interrupted.
-    const probePlanArtifact = buildProbePlanArtifact(operationId(contract.endpoint.method, contract.endpoint.path), probePlan, config);
-    const probePlanReference = await writeProbePlan(config, endpointArtifactSlug(contract), probePlanArtifact);
-    let executions = probePlan.cases.length ? await executeCases(probePlan.cases, config, executor, probePlanArtifact.operationId, authenticator) : [];
-    executions = executions.map((execution) => ({ ...execution, validation: evaluateExecution(contract, execution, classify) }));
+    const probePlanArtifact = buildProbePlanArtifact(
+      operationId(contract.endpoint.method, contract.endpoint.path),
+      probePlan,
+      config,
+    );
+    const probePlanReference = await writeProbePlan(
+      config,
+      endpointArtifactSlug(contract),
+      probePlanArtifact,
+    );
+    let executions = probePlan.cases.length
+      ? await executeCases(
+          probePlan.cases,
+          config,
+          executor,
+          probePlanArtifact.operationId,
+          authenticator,
+        )
+      : [];
+    executions = executions.map((execution) => ({
+      ...execution,
+      validation: evaluateExecution(contract, execution, classify),
+    }));
     executions = enrichExecutionEvidence(contract, executions);
     const observedShape = aggregateObservedShape(executions, contract);
-    const documentedShape = aggregateDocumentedResponseShape(contract.sampleResponses, contract.documentedResponseFields, contract.sourceCompleteness);
+    const documentedShape = aggregateDocumentedResponseShape(
+      contract.sampleResponses,
+      contract.documentedResponseFields,
+      contract.sourceCompleteness,
+    );
     const comparison = compareEvidence({
       contract,
       postmanMatches,
@@ -427,9 +843,16 @@ async function main(): Promise<void> {
       documentedShape,
     });
 
-    if (probePlan.blockedReason) comparison.unknowns.unshift(probePlan.blockedReason);
+    if (probePlan.blockedReason)
+      comparison.unknowns.unshift(probePlan.blockedReason);
     // A recoverable plugin failure that touched this operation becomes a pending review decision.
-    comparison.unknowns.push(...pluginFailureDecisions(probePlanArtifact.operationId, contract.documentationUrl, pluginDiagnostics.list()));
+    comparison.unknowns.push(
+      ...pluginFailureDecisions(
+        probePlanArtifact.operationId,
+        contract.documentationUrl,
+        pluginDiagnostics.list(),
+      ),
+    );
 
     const entry = await writeEndpointReport({
       config,
@@ -445,14 +868,32 @@ async function main(): Promise<void> {
         generatedTotal: probePlan.generatedTotal ?? 0,
         generatedSelected: probePlan.generatedSelected ?? 0,
         blockedReason: probePlan.blockedReason,
-        plannedCases: probePlan.cases.map((c) => ({ id: c.id, rule: c.rule, expectation: c.expectation })),
+        plannedCases: probePlan.cases.map((c) => ({
+          id: c.id,
+          rule: c.rule,
+          expectation: c.expectation,
+        })),
       },
     });
     entry.probePlan = probePlanReference;
-    const responseCatalog = buildResponseCatalog(probePlanArtifact.operationId, planningContracts[i].contract, executions);
+    const responseCatalog = buildResponseCatalog(
+      probePlanArtifact.operationId,
+      planningContracts[i].contract,
+      executions,
+    );
     responseCatalogs.set(responseCatalog.operationId, responseCatalog);
-    entry.responseCatalog = await writeResponseCatalog(config, entry.slug, responseCatalog);
-    coverageOperations.push({ operationId: probePlanArtifact.operationId, slug: entry.slug, contract, probePlan: probePlanArtifact, executions });
+    entry.responseCatalog = await writeResponseCatalog(
+      config,
+      entry.slug,
+      responseCatalog,
+    );
+    coverageOperations.push({
+      operationId: probePlanArtifact.operationId,
+      slug: entry.slug,
+      contract,
+      probePlan: probePlanArtifact,
+      executions,
+    });
     entries.push(entry);
     operationRunEvidence.push({
       contract,
@@ -463,7 +904,11 @@ async function main(): Promise<void> {
   }
 
   const evidenceCapturedAt = nowIso();
-  const evidenceContext = { runId: run.id, capturedAt: evidenceCapturedAt, environment: config.apiBaseUrl };
+  const evidenceContext = {
+    runId: run.id,
+    capturedAt: evidenceCapturedAt,
+    environment: config.apiBaseUrl,
+  };
   for (const result of [
     normalizeRuntimeEvidence(evidenceContext, operationRunEvidence),
     normalizeDecisionEvidence(evidenceContext, operationRunEvidence),
@@ -473,22 +918,47 @@ async function main(): Promise<void> {
   ledgerSnapshot = evidenceLedger.snapshot();
   claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   sourceConflicts = findSourceConflicts(claimGroups);
-  const resolvedPolicy = configuredPolicyResolver(config.reconciliation, 'resolved', ledgerSnapshot.evidence, ledgerSnapshot.sources);
-  const resolvedContracts = operationCandidates.map((candidate) => projectResolvedContract(candidate, claimGroups, ledgerSnapshot.evidence, resolvedPolicy));
-  coreArtifacts = await writeCoreArtifacts({ config, ledger: ledgerSnapshot, claimGroups, sourceConflicts, planningContracts, resolvedContracts });
-  const openapiCandidate = config.openapiOutput?.enabled
-    ? await writeOpenApiCandidate(config, buildOpenApiCandidate({
-      contracts: resolvedContracts,
-      catalogs: responseCatalogs,
+  const resolvedPolicy = configuredPolicyResolver(
+    config.reconciliation,
+    'resolved',
+    ledgerSnapshot.evidence,
+    ledgerSnapshot.sources,
+  );
+  const resolvedContracts = operationCandidates.map((candidate) =>
+    projectResolvedContract(
+      candidate,
       claimGroups,
-      title: config.openapiOutput.title,
-      version: config.openapiOutput.version,
-      runId: run.id,
-    }))
+      ledgerSnapshot.evidence,
+      resolvedPolicy,
+    ),
+  );
+  coreArtifacts = await writeCoreArtifacts({
+    config,
+    ledger: ledgerSnapshot,
+    claimGroups,
+    sourceConflicts,
+    planningContracts,
+    resolvedContracts,
+  });
+  const openapiCandidate = config.openapiOutput?.enabled
+    ? await writeOpenApiCandidate(
+        config,
+        buildOpenApiCandidate({
+          contracts: resolvedContracts,
+          catalogs: responseCatalogs,
+          claimGroups,
+          title: config.openapiOutput.title,
+          version: config.openapiOutput.version,
+          runId: run.id,
+        }),
+      )
     : undefined;
 
   const pluginFailures = pluginDiagnostics.list();
-  if (pluginFailures.length) console.log(`[plugin] ${pluginFailures.length} recoverable plugin failure(s); see plugins.json`);
+  if (pluginFailures.length)
+    console.log(
+      `[plugin] ${pluginFailures.length} recoverable plugin failure(s); see plugins.json`,
+    );
   const runArtifacts = await writeRunArtifacts({
     config,
     entries,
@@ -500,18 +970,41 @@ async function main(): Promise<void> {
     coreArtifacts,
     run: { ...run, completedAt: nowIso() },
     openapiCandidate,
-    plugins: buildPluginsArtifact(extensions, pluginFailures, new Map(entries.map((entry) => [operationId(entry.report.operation?.method ?? '', entry.report.operation?.path ?? ''), `endpoints/${entry.slug}/report.json`]))),
+    plugins: buildPluginsArtifact(
+      extensions,
+      pluginFailures,
+      new Map(
+        entries.map((entry) => [
+          operationId(
+            entry.report.operation?.method ?? '',
+            entry.report.operation?.path ?? '',
+          ),
+          `endpoints/${entry.slug}/report.json`,
+        ]),
+      ),
+    ),
     extractionCoverage: buildExtractionCoverage({
-      sources: config.sources.map((source) => ({ id: source.id, kind: source.kind, provider: source.provider, profiles: source.profileChain })),
+      sources: config.sources.map((source) => ({
+        id: source.id,
+        kind: source.kind,
+        provider: source.provider,
+        profiles: source.profileChain,
+      })),
       results: providerResults,
       operations: coverageOperations,
     }),
   });
   await assertOutputPackageIntegrity(config.outputDir);
-  console.log(`[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`);
+  console.log(
+    `[done] endpoints=${runArtifacts.index.endpoints.length} output=${config.outputDir}`,
+  );
 }
 
 main().catch((error) => {
-  console.error(error instanceof ConfigurationError ? error.message : (error.stack || error.message || String(error)));
+  console.error(
+    error instanceof ConfigurationError
+      ? error.message
+      : error.stack || error.message || String(error),
+  );
   process.exitCode = 1;
 });

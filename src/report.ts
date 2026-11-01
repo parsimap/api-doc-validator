@@ -1,12 +1,34 @@
 import path from 'node:path';
-import { ensureDir, escapeMarkdown, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
+import {
+  ensureDir,
+  escapeMarkdown,
+  writeCompactJson,
+  writeJson,
+  writeText,
+  nowIso,
+} from './util.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
-import { buildEvidenceIndex, executionEvidenceArtifact } from './output/evidence-index.js';
-import { ENDPOINT_REPORT_SCHEMA_PATH, EVIDENCE_INDEX_SCHEMA_PATH, EXECUTION_EVIDENCE_SCHEMA_PATH } from './output/artifact-schemas.js';
+import {
+  buildEvidenceIndex,
+  executionEvidenceArtifact,
+} from './output/evidence-index.js';
+import {
+  ENDPOINT_REPORT_SCHEMA_PATH,
+  EVIDENCE_INDEX_SCHEMA_PATH,
+  EXECUTION_EVIDENCE_SCHEMA_PATH,
+} from './output/artifact-schemas.js';
 import { assertValidArtifact } from './output/artifact-validation.js';
-import type { Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, UnknownRecord, WriteEndpointReportInput } from './types.js';
+import type {
+  Decision,
+  DocumentationContract,
+  JsonValue,
+  OptionalScalar,
+  ReportEntry,
+  UnknownRecord,
+  WriteEndpointReportInput,
+} from './types.js';
 
 interface ResponseVariant extends UnknownRecord {
   httpStatus?: number;
@@ -19,26 +41,88 @@ interface ResponseVariant extends UnknownRecord {
   evidence?: string[];
 }
 
-interface ReviewParameter { name?: string; in?: string; required?: boolean; type?: string; default?: JsonValue; enum?: JsonValue[]; description?: string }
-interface ReviewResponseField { path?: string | null; name?: string; type?: string; itemsType?: string; presence?: string; conditionRef?: string; pathConfidence?: string; description?: string }
+interface ReviewParameter {
+  name?: string;
+  in?: string;
+  required?: boolean;
+  type?: string;
+  default?: JsonValue;
+  enum?: JsonValue[];
+  description?: string;
+}
+interface ReviewResponseField {
+  path?: string | null;
+  name?: string;
+  type?: string;
+  itemsType?: string;
+  presence?: string;
+  conditionRef?: string;
+  pathConfidence?: string;
+  description?: string;
+}
 interface ReviewOpenApiInput {
   operation?: { service?: string; method?: string; path?: string };
   decisions?: Decision[];
   parameters?: ReviewParameter[];
-  responseSchema?: { body?: { mediaTypes?: string[]; type?: string; format?: string; kind?: string }; fields?: ReviewResponseField[] };
+  responseSchema?: {
+    body?: {
+      mediaTypes?: string[];
+      type?: string;
+      format?: string;
+      kind?: string;
+    };
+    fields?: ReviewResponseField[];
+  };
   responseVariants?: Record<string, ResponseVariant>;
-  responseObservations?: { typeConflicts?: object[]; undocumentedFields?: object[]; unobservedDocumentedFields?: object[]; conditionalFields?: object[] };
-  conditionalBehavior?: Array<{ verification?: string; when?: object; effect?: Record<string, JsonValue>; evidence?: string[] }>;
-  verifiedBehavior?: Array<{ result?: string; claim?: string; evidence: string[] }>;
-  findings?: Array<{ severity?: string; category?: string; summary?: string; evidence?: string[] }>;
-  sourceConflicts?: Array<{ parameter?: string; id?: string; summary?: string; documentation?: JsonValue; postman?: JsonValue }>;
+  responseObservations?: {
+    typeConflicts?: object[];
+    undocumentedFields?: object[];
+    unobservedDocumentedFields?: object[];
+    conditionalFields?: object[];
+  };
+  conditionalBehavior?: Array<{
+    verification?: string;
+    when?: object;
+    effect?: Record<string, JsonValue>;
+    evidence?: string[];
+  }>;
+  verifiedBehavior?: Array<{
+    result?: string;
+    claim?: string;
+    evidence: string[];
+  }>;
+  findings?: Array<{
+    severity?: string;
+    category?: string;
+    summary?: string;
+    evidence?: string[];
+  }>;
+  sourceConflicts?: Array<{
+    parameter?: string;
+    id?: string;
+    summary?: string;
+    documentation?: JsonValue;
+    postman?: JsonValue;
+  }>;
 }
 interface ReviewExecution {
   id?: string;
   rule?: string;
-  result?: { httpStatus?: number; acceptance?: string; applicationStatus?: JsonValue; expectation?: string; overall?: string };
+  result?: {
+    httpStatus?: number;
+    acceptance?: string;
+    applicationStatus?: JsonValue;
+    expectation?: string;
+    overall?: string;
+  };
   evidenceRef?: string;
-  structuralChanges?: { sameStructure?: boolean; removedSubtrees?: string[]; addedSubtrees?: string[]; arrayLengthChanges?: object[]; changedValues?: object[] };
+  structuralChanges?: {
+    sameStructure?: boolean;
+    removedSubtrees?: string[];
+    addedSubtrees?: string[];
+    arrayLengthChanges?: object[];
+    changedValues?: object[];
+  };
 }
 interface ReviewReport {
   documentationUrl?: string;
@@ -56,10 +140,17 @@ function displayValue(value: JsonValue | undefined): OptionalScalar {
 function mdTable(headers: string[], rows: OptionalScalar[][]): string {
   const header = `| ${headers.join(' | ')} |`;
   const separator = `| ${headers.map(() => '---').join(' | ')} |`;
-  return [header, separator, ...rows.map((row) => `| ${row.map(escapeMarkdown).join(' | ')} |`)].join('\n');
+  return [
+    header,
+    separator,
+    ...rows.map((row) => `| ${row.map(escapeMarkdown).join(' | ')} |`),
+  ].join('\n');
 }
 
-function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport): string {
+function reviewMarkdown(
+  openapiInput: ReviewOpenApiInput,
+  report: ReviewReport,
+): string {
   const lines = [
     `# ${openapiInput.operation?.service ?? ''}`,
     '',
@@ -73,18 +164,28 @@ function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport):
   ];
 
   if (openapiInput.parameters?.length) {
-    lines.push(mdTable(
-      ['Parameter', 'In', 'Required', 'Type', 'Default', 'Allowed', 'Description'],
-      openapiInput.parameters.map((parameter) => [
-        parameter.name,
-        parameter.in ?? '',
-        parameter.required === undefined ? '?' : String(parameter.required),
-        parameter.type ?? '',
-        displayValue(parameter.default) ?? '',
-        parameter.enum?.join(', ') ?? '',
-        parameter.description ?? '',
-      ]),
-    ));
+    lines.push(
+      mdTable(
+        [
+          'Parameter',
+          'In',
+          'Required',
+          'Type',
+          'Default',
+          'Allowed',
+          'Description',
+        ],
+        openapiInput.parameters.map((parameter) => [
+          parameter.name,
+          parameter.in ?? '',
+          parameter.required === undefined ? '?' : String(parameter.required),
+          parameter.type ?? '',
+          displayValue(parameter.default) ?? '',
+          parameter.enum?.join(', ') ?? '',
+          parameter.description ?? '',
+        ]),
+      ),
+    );
   } else {
     lines.push('_No parameters were parsed._');
   }
@@ -92,37 +193,57 @@ function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport):
   lines.push('', '## Documented response fields', '');
   if (openapiInput.responseSchema?.body) {
     const body = openapiInput.responseSchema.body;
-    lines.push(`Binary response: \`${body.mediaTypes?.join(', ') ?? body.type ?? 'binary'}\` (${body.format ?? body.kind ?? 'binary'}).`);
+    lines.push(
+      `Binary response: \`${body.mediaTypes?.join(', ') ?? body.type ?? 'binary'}\` (${body.format ?? body.kind ?? 'binary'}).`,
+    );
   } else if (openapiInput.responseSchema?.fields?.length) {
-    lines.push(mdTable(
-      ['Canonical path', 'Type', 'Items', 'Presence', 'Condition', 'Path confidence', 'Description'],
-      openapiInput.responseSchema.fields.map((field) => [
-        field.path ?? field.name,
-        field.type ?? '',
-        field.itemsType ?? '',
-        field.presence ?? '',
-        field.conditionRef ?? '',
-        field.pathConfidence ?? '',
-        field.description ?? '',
-      ]),
-    ));
+    lines.push(
+      mdTable(
+        [
+          'Canonical path',
+          'Type',
+          'Items',
+          'Presence',
+          'Condition',
+          'Path confidence',
+          'Description',
+        ],
+        openapiInput.responseSchema.fields.map((field) => [
+          field.path ?? field.name,
+          field.type ?? '',
+          field.itemsType ?? '',
+          field.presence ?? '',
+          field.conditionRef ?? '',
+          field.pathConfidence ?? '',
+          field.description ?? '',
+        ]),
+      ),
+    );
   } else {
     lines.push('_No documented response field structure was parsed._');
   }
 
   lines.push('', '## Response variants', '');
   if (openapiInput.responseVariants) {
-    const variants = Object.entries(openapiInput.responseVariants) as [string, ResponseVariant][];
-    lines.push(mdTable(
-      ['Variant', 'HTTP status', 'Application status', 'Fields', 'Evidence'],
-      variants.map(([name, variant]) => [
-        name,
-        variant.httpStatus ?? variant.httpStatuses?.join(', ') ?? '',
-        variant.observedStatuses?.map(String).join(', ') ?? variant.applicationStatus?.map(String).join(', ') ?? '',
-        variant.schemaRef ?? `${variant.observedSchema?.fields?.length ?? variant.fields?.length ?? 0} summarized field(s)`,
-        variant.evidence?.join(', ') ?? '',
-      ]),
-    ));
+    const variants = Object.entries(openapiInput.responseVariants) as [
+      string,
+      ResponseVariant,
+    ][];
+    lines.push(
+      mdTable(
+        ['Variant', 'HTTP status', 'Application status', 'Fields', 'Evidence'],
+        variants.map(([name, variant]) => [
+          name,
+          variant.httpStatus ?? variant.httpStatuses?.join(', ') ?? '',
+          variant.observedStatuses?.map(String).join(', ') ??
+            variant.applicationStatus?.map(String).join(', ') ??
+            '',
+          variant.schemaRef ??
+            `${variant.observedSchema?.fields?.length ?? variant.fields?.length ?? 0} summarized field(s)`,
+          variant.evidence?.join(', ') ?? '',
+        ]),
+      ),
+    );
   } else {
     lines.push('_No runtime response variants were observed._');
   }
@@ -131,50 +252,82 @@ function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport):
   if (openapiInput.responseObservations) {
     const observations = openapiInput.responseObservations;
     const summaries = [
-      observations.typeConflicts?.length ? `${observations.typeConflicts.length} type conflict(s)` : null,
-      observations.undocumentedFields?.length ? `${observations.undocumentedFields.length} stable undocumented field(s)` : null,
-      observations.unobservedDocumentedFields?.length ? `${observations.unobservedDocumentedFields.length} unobserved documented field(s)` : null,
-      observations.conditionalFields?.length ? `${observations.conditionalFields.length} conditional field root(s)` : null,
+      observations.typeConflicts?.length
+        ? `${observations.typeConflicts.length} type conflict(s)`
+        : null,
+      observations.undocumentedFields?.length
+        ? `${observations.undocumentedFields.length} stable undocumented field(s)`
+        : null,
+      observations.unobservedDocumentedFields?.length
+        ? `${observations.unobservedDocumentedFields.length} unobserved documented field(s)`
+        : null,
+      observations.conditionalFields?.length
+        ? `${observations.conditionalFields.length} conditional field root(s)`
+        : null,
     ].filter(Boolean);
-    lines.push(summaries.length ? `- ${summaries.join('; ')}.` : '_No response-schema deviations were observed._');
+    lines.push(
+      summaries.length
+        ? `- ${summaries.join('; ')}.`
+        : '_No response-schema deviations were observed._',
+    );
   } else {
     lines.push('_No response-schema deviations were observed._');
   }
 
   lines.push('', '## Execution summary', '');
   if (report.executions?.length) {
-    lines.push(mdTable(
-      ['ID', 'Rule', 'HTTP', 'Acceptance', 'Status', 'Expectation', 'Overall', 'Evidence'],
-      report.executions.map((execution) => [
-        execution.id,
-        execution.rule,
-        execution.result.httpStatus ?? 0,
-        execution.result.acceptance ?? '',
-        displayValue(execution.result?.applicationStatus) ?? '',
-        execution.result.expectation ?? '',
-        execution.result.overall ?? '',
-        execution.evidenceRef,
-      ]),
-    ));
+    lines.push(
+      mdTable(
+        [
+          'ID',
+          'Rule',
+          'HTTP',
+          'Acceptance',
+          'Status',
+          'Expectation',
+          'Overall',
+          'Evidence',
+        ],
+        report.executions.map((execution) => [
+          execution.id,
+          execution.rule,
+          execution.result.httpStatus ?? 0,
+          execution.result.acceptance ?? '',
+          displayValue(execution.result?.applicationStatus) ?? '',
+          execution.result.expectation ?? '',
+          execution.result.overall ?? '',
+          execution.evidenceRef,
+        ]),
+      ),
+    );
   } else {
     lines.push('_No runtime requests executed._');
   }
 
   lines.push('', '## Important verified semantics', '');
-  if (openapiInput.conditionalBehavior?.length || openapiInput.verifiedBehavior?.length) {
+  if (
+    openapiInput.conditionalBehavior?.length ||
+    openapiInput.verifiedBehavior?.length
+  ) {
     for (const behavior of openapiInput.conditionalBehavior ?? []) {
       const effect = Object.entries(behavior.effect ?? {})[0];
-      lines.push(`- **${behavior.verification}**: when \`${JSON.stringify(behavior.when)}\`, \`${effect?.[0] ?? 'assertion'} ${JSON.stringify(effect?.[1])}\` (${(behavior.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'not tested'})`);
+      lines.push(
+        `- **${behavior.verification}**: when \`${JSON.stringify(behavior.when)}\`, \`${effect?.[0] ?? 'assertion'} ${JSON.stringify(effect?.[1])}\` (${(behavior.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'not tested'})`,
+      );
     }
     for (const behavior of openapiInput.verifiedBehavior ?? []) {
-      lines.push(`- **${behavior.result}**: ${behavior.claim} (${behavior.evidence.map((id) => `\`${id}\``).join(', ')})`);
+      lines.push(
+        `- **${behavior.result}**: ${behavior.claim} (${behavior.evidence.map((id) => `\`${id}\``).join(', ')})`,
+      );
     }
   } else {
     lines.push('_No documented behavior was verified._');
   }
 
   lines.push('', '## Structural observations', '');
-  const structural = (report.executions ?? []).filter((execution) => execution.structuralChanges);
+  const structural = (report.executions ?? []).filter(
+    (execution) => execution.structuralChanges,
+  );
   if (!structural.length) {
     lines.push('_No accepted baseline/probe pair was available._');
   } else {
@@ -182,30 +335,48 @@ function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport):
       const changes = execution.structuralChanges;
       const summaries = [
         changes.sameStructure ? 'structure unchanged' : 'structure changed',
-        changes.removedSubtrees?.length ? `removed: ${changes.removedSubtrees.join(', ')}` : null,
-        changes.addedSubtrees?.length ? `added: ${changes.addedSubtrees.join(', ')}` : null,
-        changes.arrayLengthChanges?.length ? `${changes.arrayLengthChanges.length} array-cardinality change(s)` : null,
-        changes.changedValues?.length ? `${changes.changedValues.length} scalar path change(s)` : null,
+        changes.removedSubtrees?.length
+          ? `removed: ${changes.removedSubtrees.join(', ')}`
+          : null,
+        changes.addedSubtrees?.length
+          ? `added: ${changes.addedSubtrees.join(', ')}`
+          : null,
+        changes.arrayLengthChanges?.length
+          ? `${changes.arrayLengthChanges.length} array-cardinality change(s)`
+          : null,
+        changes.changedValues?.length
+          ? `${changes.changedValues.length} scalar path change(s)`
+          : null,
       ].filter(Boolean);
-      lines.push(`- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``);
+      lines.push(
+        `- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``,
+      );
     }
   }
 
   lines.push('', '## Findings', '');
   if (openapiInput.findings?.length) {
     for (const finding of openapiInput.findings) {
-      lines.push(`- **[${finding.severity.toUpperCase()}] ${finding.category}:** ${finding.summary} Evidence: ${(finding.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'none'}`);
+      lines.push(
+        `- **[${finding.severity.toUpperCase()}] ${finding.category}:** ${finding.summary} Evidence: ${(finding.evidence ?? []).map((id) => `\`${id}\``).join(', ') || 'none'}`,
+      );
     }
   } else {
-    lines.push('_No evidence-backed contradictions detected by the implemented checks._');
+    lines.push(
+      '_No evidence-backed contradictions detected by the implemented checks._',
+    );
   }
 
   lines.push('', '## Source conflicts', '');
   if (openapiInput.sourceConflicts?.length) {
     for (const conflict of openapiInput.sourceConflicts) {
-      lines.push(`- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`);
+      lines.push(
+        `- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`,
+      );
       if (conflict.documentation || conflict.postman) {
-        lines.push(`  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`);
+        lines.push(
+          `  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`,
+        );
         lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
       }
     }
@@ -216,14 +387,24 @@ function reviewMarkdown(openapiInput: ReviewOpenApiInput, report: ReviewReport):
   lines.push('', '## Human decisions', '');
   if (openapiInput.decisions?.length) {
     for (const decision of openapiInput.decisions) {
-      lines.push(`- **${decision.status} — ${decision.id}:** ${decision.question}`);
-      if (decision.resolution) lines.push(`  - Resolution: \`${JSON.stringify(decision.resolution)}\``);
+      lines.push(
+        `- **${decision.status} — ${decision.id}:** ${decision.question}`,
+      );
+      if (decision.resolution)
+        lines.push(
+          `  - Resolution: \`${JSON.stringify(decision.resolution)}\``,
+        );
     }
   } else {
     lines.push('_No human decisions required._');
   }
 
-  lines.push('', '## Evidence retrieval', '', 'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.');
+  lines.push(
+    '',
+    '## Evidence retrieval',
+    '',
+    'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+  );
   return `${lines.join('\n')}\n`;
 }
 
@@ -248,7 +429,18 @@ function debugSource(contract: DocumentationContract) {
   };
 }
 
-export async function writeEndpointReport({ config, contract, postmanMatches, postmanAvailable, executions, observedShape, documentedShape: _documentedShape, findings, unknowns, probeSummary }: WriteEndpointReportInput): Promise<ReportEntry> {
+export async function writeEndpointReport({
+  config,
+  contract,
+  postmanMatches,
+  postmanAvailable,
+  executions,
+  observedShape,
+  documentedShape: _documentedShape,
+  findings,
+  unknowns,
+  probeSummary,
+}: WriteEndpointReportInput): Promise<ReportEntry> {
   const secrets = collectSecrets(config);
   const slug = endpointArtifactSlug(contract);
   const dir = path.join(config.outputDir, 'endpoints', slug);
@@ -273,15 +465,47 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
     path: executionEvidenceArtifact(String(execution.id ?? 'execution')),
     value: buildEvidenceArtifact(execution),
   }));
-  assertValidArtifact(ENDPOINT_REPORT_SCHEMA_PATH, report, `endpoints/${slug}/report.json`);
-  assertValidArtifact(EVIDENCE_INDEX_SCHEMA_PATH, evidenceIndex, `endpoints/${slug}/evidence/index.json`);
-  for (const artifact of executionArtifacts) assertValidArtifact(EXECUTION_EVIDENCE_SCHEMA_PATH, artifact.value, `endpoints/${slug}/${artifact.path}`);
+  assertValidArtifact(
+    ENDPOINT_REPORT_SCHEMA_PATH,
+    report,
+    `endpoints/${slug}/report.json`,
+  );
+  assertValidArtifact(
+    EVIDENCE_INDEX_SCHEMA_PATH,
+    evidenceIndex,
+    `endpoints/${slug}/evidence/index.json`,
+  );
+  for (const artifact of executionArtifacts)
+    assertValidArtifact(
+      EXECUTION_EVIDENCE_SCHEMA_PATH,
+      artifact.value,
+      `endpoints/${slug}/${artifact.path}`,
+    );
 
-  await writeCompactJson(path.join(dir, 'openapi-input.json'), models.openapiInput, secrets);
+  await writeCompactJson(
+    path.join(dir, 'openapi-input.json'),
+    models.openapiInput,
+    secrets,
+  );
   await writeJson(path.join(dir, 'report.json'), report, secrets);
-  await writeJson(path.join(dir, 'evidence', 'index.json'), evidenceIndex, secrets);
-  await writeJson(path.join(dir, 'debug', 'source.json'), debugSource(safeContract), secrets);
-  await writeText(path.join(dir, 'review.md'), reviewMarkdown(models.openapiInput as ReviewOpenApiInput, report as ReviewReport), secrets);
+  await writeJson(
+    path.join(dir, 'evidence', 'index.json'),
+    evidenceIndex,
+    secrets,
+  );
+  await writeJson(
+    path.join(dir, 'debug', 'source.json'),
+    debugSource(safeContract),
+    secrets,
+  );
+  await writeText(
+    path.join(dir, 'review.md'),
+    reviewMarkdown(
+      models.openapiInput as ReviewOpenApiInput,
+      report as ReviewReport,
+    ),
+    secrets,
+  );
 
   for (const artifact of executionArtifacts) {
     await writeJson(

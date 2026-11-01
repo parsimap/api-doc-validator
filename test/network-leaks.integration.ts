@@ -14,9 +14,14 @@ test('network integration cleanup retains no servers, sockets, timers, or tempor
   await assertNoResourceLeaks(async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'validator-leaks-'));
     const server = http.createServer((request, response) => {
-      if (request.url === '/redirect') response.writeHead(302, { location: '/ok' }).end();
-      else if (request.url === '/timeout') { /* leave open until the executor aborts it */ }
-      else response.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+      if (request.url === '/redirect')
+        response.writeHead(302, { location: '/ok' }).end();
+      else if (request.url === '/timeout') {
+        /* leave open until the executor aborts it */
+      } else
+        response
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end('{"ok":true}');
     });
     let closed = false;
     const close = async () => {
@@ -28,16 +33,39 @@ test('network integration cleanup retains no servers, sockets, timers, or tempor
     };
     t.after(close);
     try {
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
       const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, apiBaseUrl: `${origin}/`, dryRun: false });
+      const base = await loadConfig(undefined, {
+        docsRoot: `${origin}/docs/`,
+        apiBaseUrl: `${origin}/`,
+        dryRun: false,
+      });
       const executor = createHttpExecutor({
         ...base,
-        request: { ...base.request, retries: 0, timeoutMs: 20, minIntervalMsPerHost: 0 },
+        request: {
+          ...base.request,
+          retries: 0,
+          timeoutMs: 20,
+          minIntervalMsPerHost: 0,
+        },
       });
-      await executor.execute({ method: 'GET', url: `${origin}/ok`, headers: {} });
-      await executor.execute({ method: 'GET', url: `${origin}/redirect`, headers: {} });
-      await executor.execute({ method: 'GET', url: `${origin}/timeout`, headers: {} });
+      await executor.execute({
+        method: 'GET',
+        url: `${origin}/ok`,
+        headers: {},
+      });
+      await executor.execute({
+        method: 'GET',
+        url: `${origin}/redirect`,
+        headers: {},
+      });
+      await executor.execute({
+        method: 'GET',
+        url: `${origin}/timeout`,
+        headers: {},
+      });
     } finally {
       await close();
     }

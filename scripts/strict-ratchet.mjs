@@ -11,10 +11,14 @@ import { checkRatchet } from './ratchet.mjs';
 
 const tsc = resolve('node_modules', 'typescript', 'lib', 'tsc.js');
 
-const result = spawnSync(process.execPath, [tsc, '--noEmit', '--strict', '--pretty', 'false'], {
-  encoding: 'utf8',
-  maxBuffer: 64 * 1024 * 1024,
-});
+const result = spawnSync(
+  process.execPath,
+  [tsc, '--noEmit', '--strict', '--pretty', 'false'],
+  {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  },
+);
 if (result.error) throw result.error;
 
 const current = {};
@@ -22,13 +26,17 @@ for (const line of `${result.stdout}${result.stderr}`.split(/\r?\n/)) {
   const match = /^(.+?)\(\d+,\d+\): error TS\d+:/.exec(line);
   if (!match) continue;
   const file = match[1].replaceAll('\\', '/');
-  const directory = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
+  const directory = file.includes('/')
+    ? file.slice(0, file.lastIndexOf('/'))
+    : '.';
   current[directory] = (current[directory] ?? 0) + 1;
 }
 
 // A non-zero exit without any parsed diagnostic means tsc failed for another reason.
 if (result.status !== 0 && Object.keys(current).length === 0) {
-  console.error(`tsc --strict exited with ${result.status} without reporting diagnostics:\n${result.stdout}${result.stderr}`);
+  console.error(
+    `tsc --strict exited with ${result.status} without reporting diagnostics:\n${result.stdout}${result.stderr}`,
+  );
   process.exit(1);
 }
 

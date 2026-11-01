@@ -1,10 +1,33 @@
-export const HEADING_ROLES = ['request', 'requiredParameters', 'optionalParameters', 'responseSchema'] as const;
-export const PARAMETER_COLUMN_ROLES = ['name', 'type', 'required', 'description', 'example', 'default', 'allowed', 'location', 'min', 'max'] as const;
-export const RESPONSE_COLUMN_ROLES = ['name', 'path', 'type', 'required', 'description', 'example'] as const;
+export const HEADING_ROLES = [
+  'request',
+  'requiredParameters',
+  'optionalParameters',
+  'responseSchema',
+] as const;
+export const PARAMETER_COLUMN_ROLES = [
+  'name',
+  'type',
+  'required',
+  'description',
+  'example',
+  'default',
+  'allowed',
+  'location',
+  'min',
+  'max',
+] as const;
+export const RESPONSE_COLUMN_ROLES = [
+  'name',
+  'path',
+  'type',
+  'required',
+  'description',
+  'example',
+] as const;
 
-export type HeadingRole = typeof HEADING_ROLES[number];
-export type ParameterColumnRole = typeof PARAMETER_COLUMN_ROLES[number];
-export type ResponseColumnRole = typeof RESPONSE_COLUMN_ROLES[number];
+export type HeadingRole = (typeof HEADING_ROLES)[number];
+export type ParameterColumnRole = (typeof PARAMETER_COLUMN_ROLES)[number];
+export type ResponseColumnRole = (typeof RESPONSE_COLUMN_ROLES)[number];
 
 /**
  * Declarative HTML structure hints. Aliases extend the built-in vocabulary; selectors narrow
@@ -102,8 +125,13 @@ export interface ConfigurationIssue {
 }
 
 export class ConfigurationError extends Error {
-  constructor(readonly issues: ConfigurationIssue[], readonly origin = 'configuration') {
-    super(`Invalid ${origin}:\n${issues.map((issue) => `- ${issue.path || '/'}: ${issue.message}${issue.suggestion ? ` (${issue.suggestion})` : ''}`).join('\n')}`);
+  constructor(
+    readonly issues: ConfigurationIssue[],
+    readonly origin = 'configuration',
+  ) {
+    super(
+      `Invalid ${origin}:\n${issues.map((issue) => `- ${issue.path || '/'}: ${issue.message}${issue.suggestion ? ` (${issue.suggestion})` : ''}`).join('\n')}`,
+    );
     this.name = 'ConfigurationError';
   }
 }

@@ -39,14 +39,21 @@ export const exactAgreementPolicy: ReconciliationPolicy = {
   id: 'core:exact-agreement',
   appliesTo: () => true,
   resolve(group) {
-    const selected = group.status === 'agreement' && group.values.length === 1 && group.values[0].value !== undefined;
+    const selected =
+      group.status === 'agreement' &&
+      group.values.length === 1 &&
+      group.values[0].value !== undefined;
     return {
       ruleId: this.id,
       claimGroupId: group.id,
       status: selected ? 'selected' : 'unresolved',
-      selectedValue: selected ? structuredClone(group.values[0].value) : undefined,
+      selectedValue: selected
+        ? structuredClone(group.values[0].value)
+        : undefined,
       evidenceIds: [...group.evidenceIds],
-      reason: selected ? 'All evidence for this subject has the same value.' : 'Evidence is conflicting or incomplete; no value was selected.',
+      reason: selected
+        ? 'All evidence for this subject has the same value.'
+        : 'Evidence is conflicting or incomplete; no value was selected.',
     };
   },
 };
@@ -57,9 +64,16 @@ export function resolveConfiguredOverride(
 ): ReconciliationResolution | undefined {
   const configured = group.evidenceIds
     .map((id) => evidenceById.get(id))
-    .filter((item): item is EvidenceItem => Boolean(item) && item.provenance.provider === 'configured-override' && item.value !== undefined);
+    .filter(
+      (item): item is EvidenceItem =>
+        Boolean(item) &&
+        item.provenance.provider === 'configured-override' &&
+        item.value !== undefined,
+    );
   if (!configured.length) return undefined;
-  const distinct = new Map(configured.map((item) => [canonicalJson(item.value), item]));
+  const distinct = new Map(
+    configured.map((item) => [canonicalJson(item.value), item]),
+  );
   if (distinct.size === 1) {
     const selected = [...distinct.values()][0];
     return {
@@ -68,7 +82,8 @@ export function resolveConfiguredOverride(
       status: 'selected',
       selectedValue: structuredClone(selected.value),
       evidenceIds: [...group.evidenceIds],
-      reason: 'An explicit configured override selected the value for this subject.',
+      reason:
+        'An explicit configured override selected the value for this subject.',
     };
   }
   return {
@@ -76,7 +91,8 @@ export function resolveConfiguredOverride(
     claimGroupId: group.id,
     status: 'unresolved',
     evidenceIds: [...group.evidenceIds],
-    reason: 'Configured overrides selected incompatible values for this subject.',
+    reason:
+      'Configured overrides selected incompatible values for this subject.',
   };
 }
 
@@ -86,14 +102,20 @@ export function resolveConfiguredOverride(
  */
 export function configuredOverridePolicy(
   evidence: readonly EvidenceItem[],
-  configured: (group: ClaimGroup) => ReconciliationResolution | undefined = () => undefined,
+  configured: (
+    group: ClaimGroup,
+  ) => ReconciliationResolution | undefined = () => undefined,
 ): ReconciliationPolicy {
   const evidenceById = new Map(evidence.map((item) => [item.id, item]));
   return {
     id: 'core:configured-override-or-exact-agreement',
     appliesTo: () => true,
     resolve(group) {
-      return resolveConfiguredOverride(group, evidenceById) ?? configured(group) ?? exactAgreementPolicy.resolve(group);
+      return (
+        resolveConfiguredOverride(group, evidenceById) ??
+        configured(group) ??
+        exactAgreementPolicy.resolve(group)
+      );
     },
   };
 }
@@ -103,7 +125,10 @@ export function configuredOverridePolicy(
  * Selected values replace candidate values; facts left unresolved are withheld, so execution never
  * relies on a value the planning contract does not state.
  */
-export function executionContract(candidate: DocumentationContract, planning: PlanningContractProjection): DocumentationContract {
+export function executionContract(
+  candidate: DocumentationContract,
+  planning: PlanningContractProjection,
+): DocumentationContract {
   const projected = planning.contract;
   return {
     ...candidate,
@@ -124,11 +149,19 @@ export function executionContract(candidate: DocumentationContract, planning: Pl
         allowedValues: value.enum ? structuredClone(value.enum) : undefined,
       };
     }),
-    documentedResponseFields: (candidate.documentedResponseFields ?? []).map((field, index) => {
-      const value = projected.response.fields[index];
-      if (!value || value.name !== field.name) return field;
-      return { ...field, path: value.path, pathConfidence: value.pathConfidence, type: value.type, required: value.required };
-    }),
+    documentedResponseFields: (candidate.documentedResponseFields ?? []).map(
+      (field, index) => {
+        const value = projected.response.fields[index];
+        if (!value || value.name !== field.name) return field;
+        return {
+          ...field,
+          path: value.path,
+          pathConfidence: value.pathConfidence,
+          type: value.type,
+          required: value.required,
+        };
+      },
+    ),
   };
 }
 
@@ -138,7 +171,9 @@ export function projectPlanningContract(
   policies: readonly ReconciliationPolicy[] = [exactAgreementPolicy],
   evidence: readonly EvidenceItem[] = [],
 ): PlanningContractProjection {
-  const relevantGroups = groups.filter((group) => group.subject.operationId === candidate.id);
+  const relevantGroups = groups.filter(
+    (group) => group.subject.operationId === candidate.id,
+  );
   const basis = relevantGroups.map((group) => {
     const matching = policies.filter((policy) => policy.appliesTo(group));
     if (matching.length !== 1) {
@@ -147,18 +182,35 @@ export function projectPlanningContract(
         claimGroupId: group.id,
         status: 'unresolved' as const,
         evidenceIds: [...group.evidenceIds],
-        reason: matching.length ? 'Multiple reconciliation policies matched this subject.' : 'No reconciliation policy matched this subject.',
+        reason: matching.length
+          ? 'Multiple reconciliation policies matched this subject.'
+          : 'No reconciliation policy matched this subject.',
       };
     }
     return matching[0].resolve(group);
   });
-  const contract = projectEndpointContract(candidate, groups, basis, 'planning', evidence);
-  assertValidEndpointContract(contract, new Set(evidence.length ? evidence.map((item) => item.id) : contract.sourceEvidenceIds));
+  const contract = projectEndpointContract(
+    candidate,
+    groups,
+    basis,
+    'planning',
+    evidence,
+  );
+  assertValidEndpointContract(
+    contract,
+    new Set(
+      evidence.length
+        ? evidence.map((item) => item.id)
+        : contract.sourceEvidenceIds,
+    ),
+  );
   return {
     schemaVersion: PLANNING_CONTRACT_SCHEMA_VERSION,
     stage: 'planning',
     operationId: candidate.id,
-    executable: relevantGroups.length > 0 && contract.unresolvedClaimGroupIds.length === 0,
+    executable:
+      relevantGroups.length > 0 &&
+      contract.unresolvedClaimGroupIds.length === 0,
     contract,
     sourceEvidenceIds: [...candidate.sourceEvidenceIds],
     reconciliationBasis: structuredClone(contract.reconciliationBasis),

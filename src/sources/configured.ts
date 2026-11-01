@@ -1,5 +1,8 @@
 import { sha256 } from '../evidence/identity.js';
-import { SOURCE_DESCRIPTOR_SCHEMA_VERSION, type SourceDescriptor } from '../evidence/model.js';
+import {
+  SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+  type SourceDescriptor,
+} from '../evidence/model.js';
 import type { ResolvedSourceConfig } from '../configuration/model.js';
 
 /** The configured source a provider snapshot belongs to. */
@@ -12,21 +15,37 @@ export interface ConfiguredSourceReference {
 export const MEMBER_OF_RELATION = 'member-of' as const;
 
 function definedOnly<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as T;
 }
 
-export function configuredSourceReference(source: ResolvedSourceConfig): ConfiguredSourceReference {
-  return { id: source.id, label: source.label, environment: source.environment };
+export function configuredSourceReference(
+  source: ResolvedSourceConfig,
+): ConfiguredSourceReference {
+  return {
+    id: source.id,
+    label: source.label,
+    environment: source.environment,
+  };
 }
 
 /** Links a provider-level snapshot (one page, one collection file) to its configured source. */
-export function applyConfiguredSource(descriptor: SourceDescriptor, reference?: ConfiguredSourceReference): SourceDescriptor {
+export function applyConfiguredSource(
+  descriptor: SourceDescriptor,
+  reference?: ConfiguredSourceReference,
+): SourceDescriptor {
   if (!reference) return descriptor;
   return definedOnly({
     ...descriptor,
     label: descriptor.label ?? reference.label,
-    scope: reference.environment ? { ...(descriptor.scope ?? {}), environment: reference.environment } : descriptor.scope,
-    lineage: [...(descriptor.lineage ?? []), { relation: MEMBER_OF_RELATION, sourceId: reference.id }],
+    scope: reference.environment
+      ? { ...(descriptor.scope ?? {}), environment: reference.environment }
+      : descriptor.scope,
+    lineage: [
+      ...(descriptor.lineage ?? []),
+      { relation: MEMBER_OF_RELATION, sourceId: reference.id },
+    ],
   });
 }
 
@@ -51,19 +70,35 @@ export function configuredSourceDescriptor(
       ? { kind: 'label', value: source.revision }
       : source.acquired === false
         ? { kind: 'not-acquired', value: 'excluded-by-source-selection' }
-        : { kind: 'sha256', value: sha256([...memberRevisions].sort().join('\n')) },
+        : {
+            kind: 'sha256',
+            value: sha256([...memberRevisions].sort().join('\n')),
+          },
     capturedAt,
     provider,
     scope: source.environment ? { environment: source.environment } : undefined,
-    lineage: source.lineage?.length ? source.lineage.map((entry) => ({ ...entry })) : undefined,
-    plugin: plugin ? { name: plugin.name, version: plugin.version, apiVersion: plugin.apiVersion } : undefined,
+    lineage: source.lineage?.length
+      ? source.lineage.map((entry) => ({ ...entry }))
+      : undefined,
+    plugin: plugin
+      ? {
+          name: plugin.name,
+          version: plugin.version,
+          apiVersion: plugin.apiVersion,
+        }
+      : undefined,
   });
 }
 
 /** Resolves the configured source ID of a ledger source, following `member-of` lineage. */
-export function configuredSourceIdFor(sourceId: string, sources: ReadonlyMap<string, SourceDescriptor>): string | undefined {
+export function configuredSourceIdFor(
+  sourceId: string,
+  sources: ReadonlyMap<string, SourceDescriptor>,
+): string | undefined {
   const descriptor = sources.get(sourceId);
   if (!descriptor) return undefined;
-  const member = descriptor.lineage?.find((entry) => entry.relation === MEMBER_OF_RELATION);
+  const member = descriptor.lineage?.find(
+    (entry) => entry.relation === MEMBER_OF_RELATION,
+  );
   return member ? member.sourceId : descriptor.id;
 }

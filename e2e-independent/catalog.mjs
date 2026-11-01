@@ -1,4 +1,4 @@
-export {cases} from './cases-inputs.mjs';
+export { cases } from './cases-inputs.mjs';
 import './cases-runtime.mjs';
 import './cases-openapi.mjs';
 import './cases-plugins.mjs';

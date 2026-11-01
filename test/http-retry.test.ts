@@ -5,27 +5,45 @@ import type { AddressInfo } from 'node:net';
 import { loadConfig } from '../src/config.js';
 import { createHttpExecutor } from '../src/http.js';
 
-async function listen(t: test.TestContext, handler: http.RequestListener): Promise<{ origin: string }> {
+async function listen(
+  t: test.TestContext,
+  handler: http.RequestListener,
+): Promise<{ origin: string }> {
   const server = http.createServer(handler);
-  t.after(() => new Promise<void>((resolve) => {
-    server.closeAllConnections();
-    server.close(() => resolve());
-  }));
+  t.after(
+    () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+  };
 }
 
 async function retryConfig(origin: string, retries = 2, timeoutMs = 500) {
-  const base = await loadConfig(undefined, { docsRoot: `${origin}/docs/`, apiBaseUrl: `${origin}/`, dryRun: false });
+  const base = await loadConfig(undefined, {
+    docsRoot: `${origin}/docs/`,
+    apiBaseUrl: `${origin}/`,
+    dryRun: false,
+  });
   return {
     ...base,
     allowWriteMethods: true,
-    auth: { ...base.auth, headers: { ...base.auth.headers, authorization: 'Bearer retry-secret' } },
+    auth: {
+      ...base.auth,
+      headers: { ...base.auth.headers, authorization: 'Bearer retry-secret' },
+    },
     request: { ...base.request, retries, timeoutMs, minIntervalMsPerHost: 0 },
   };
 }
 
-function scriptedFetch(steps: Array<'timeout' | Response>): { fetch: typeof globalThis.fetch; calls: () => number } {
+function scriptedFetch(steps: Array<'timeout' | Response>): {
+  fetch: typeof globalThis.fetch;
+  calls: () => number;
+} {
   let callCount = 0;
   return {
     calls: () => callCount,
@@ -34,7 +52,8 @@ function scriptedFetch(steps: Array<'timeout' | Response>): { fetch: typeof glob
       if (step !== 'timeout') return step;
       return new Promise<Response>((_resolve, reject) => {
         const signal = init?.signal;
-        const rejectAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+        const rejectAbort = () =>
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
         if (signal?.aborted) rejectAbort();
         else signal?.addEventListener('abort', rejectAbort, { once: true });
       });
@@ -57,7 +76,9 @@ test('runtime retry policy records exact attempts and selects the final response
       '/success': [200],
     };
     const status = statuses[path]?.[count - 1] ?? statuses[path]?.at(-1) ?? 500;
-    response.writeHead(status, { 'content-type': 'text/plain' }).end(status >= 500 ? 'retry-secret' : `status-${status}`);
+    response
+      .writeHead(status, { 'content-type': 'text/plain' })
+      .end(status >= 500 ? 'retry-secret' : `status-${status}`);
   });
   const executor = createHttpExecutor(await retryConfig(origin));
   const cases = [
@@ -70,12 +91,28 @@ test('runtime retry policy records exact attempts and selects the final response
   ];
 
   for (const entry of cases) {
-    const execution = await executor.execute({ method: 'GET', url: `${origin}${entry.path}`, headers: { authorization: 'Bearer retry-secret' } });
+    const execution = await executor.execute({
+      method: 'GET',
+      url: `${origin}${entry.path}`,
+      headers: { authorization: 'Bearer retry-secret' },
+    });
     assert.equal(counts.get(entry.path), entry.requests, entry.path);
-    assert.deepEqual(execution.attempts?.map((attempt) => attempt.status), entry.statuses, entry.path);
-    assert.deepEqual(execution.attempts?.map((attempt) => attempt.attempt), entry.statuses.map((_, index) => index + 1), entry.path);
+    assert.deepEqual(
+      execution.attempts?.map((attempt) => attempt.status),
+      entry.statuses,
+      entry.path,
+    );
+    assert.deepEqual(
+      execution.attempts?.map((attempt) => attempt.attempt),
+      entry.statuses.map((_, index) => index + 1),
+      entry.path,
+    );
     assert.equal(execution.response.status, entry.final, entry.path);
-    assert.deepEqual(execution.response, execution.attempts?.at(-1), entry.path);
+    assert.deepEqual(
+      execution.response,
+      execution.attempts?.at(-1),
+      entry.path,
+    );
     if (entry.final === 400) {
       assert.equal(execution.response.error, undefined);
       assert.equal(execution.response.networkError, false);
@@ -92,42 +129,78 @@ test('runtime retries connection resets up to the configured limit', async (t) =
     else response.writeHead(200).end('ok');
   });
 
-  const execution = await createHttpExecutor(await retryConfig(origin, 2)).execute({ method: 'GET', url: `${origin}/reset`, headers: {} });
+  const execution = await createHttpExecutor(
+    await retryConfig(origin, 2),
+  ).execute({ method: 'GET', url: `${origin}/reset`, headers: {} });
 
   assert.equal(requests, 2);
-  assert.deepEqual(execution.attempts?.map((attempt) => attempt.networkError), [true, false]);
+  assert.deepEqual(
+    execution.attempts?.map((attempt) => attempt.networkError),
+    [true, false],
+  );
   assert.equal(execution.response.status, 200);
 });
 
 test('runtime aborts and retries timed-out attempts only to the configured limit', async () => {
   const scripted = scriptedFetch(['timeout', 'timeout']);
   const origin = 'https://api.example.test';
-  const execution = await createHttpExecutor(await retryConfig(origin, 1, 10), { fetch: scripted.fetch })
-    .execute({ method: 'GET', url: `${origin}/timeout`, headers: {} });
+  const execution = await createHttpExecutor(await retryConfig(origin, 1, 10), {
+    fetch: scripted.fetch,
+  }).execute({ method: 'GET', url: `${origin}/timeout`, headers: {} });
 
   assert.equal(scripted.calls(), 2);
   assert.equal(execution.attempts?.length, 2);
-  assert.deepEqual(execution.attempts?.map((attempt) => attempt.networkError), [true, true]);
-  assert.deepEqual(execution.attempts?.map((attempt) => attempt.error), ['Timeout after 10ms', 'Timeout after 10ms']);
+  assert.deepEqual(
+    execution.attempts?.map((attempt) => attempt.networkError),
+    [true, true],
+  );
+  assert.deepEqual(
+    execution.attempts?.map((attempt) => attempt.error),
+    ['Timeout after 10ms', 'Timeout after 10ms'],
+  );
 });
 
 test('runtime can recover when a timed-out attempt is followed by a successful retry', async () => {
-  const scripted = scriptedFetch(['timeout', new Response('recovered', { status: 200 })]);
+  const scripted = scriptedFetch([
+    'timeout',
+    new Response('recovered', { status: 200 }),
+  ]);
   const origin = 'https://api.example.test';
-  const execution = await createHttpExecutor(await retryConfig(origin, 1, 10), { fetch: scripted.fetch })
-    .execute({ method: 'GET', url: `${origin}/timeout-then-success`, headers: {} });
+  const execution = await createHttpExecutor(await retryConfig(origin, 1, 10), {
+    fetch: scripted.fetch,
+  }).execute({
+    method: 'GET',
+    url: `${origin}/timeout-then-success`,
+    headers: {},
+  });
 
   assert.equal(scripted.calls(), 2);
-  assert.deepEqual(execution.attempts?.map((attempt) => attempt.networkError), [true, false]);
-  assert.deepEqual(execution.attempts?.map((attempt) => attempt.status), [0, 200]);
+  assert.deepEqual(
+    execution.attempts?.map((attempt) => attempt.networkError),
+    [true, false],
+  );
+  assert.deepEqual(
+    execution.attempts?.map((attempt) => attempt.status),
+    [0, 200],
+  );
   assert.equal(execution.response.status, 200);
 });
 
 test('runtime does not retry an allowed non-idempotent request by default', async (t) => {
   let requests = 0;
-  const { origin } = await listen(t, (_request, response) => { requests += 1; response.writeHead(500).end('failed'); });
+  const { origin } = await listen(t, (_request, response) => {
+    requests += 1;
+    response.writeHead(500).end('failed');
+  });
 
-  const execution = await createHttpExecutor(await retryConfig(origin, 3)).execute({ method: 'POST', url: `${origin}/write`, headers: {}, body: '{"write":true}' });
+  const execution = await createHttpExecutor(
+    await retryConfig(origin, 3),
+  ).execute({
+    method: 'POST',
+    url: `${origin}/write`,
+    headers: {},
+    body: '{"write":true}',
+  });
 
   assert.equal(requests, 1);
   assert.equal(execution.attempts?.length, 1);

@@ -10,10 +10,7 @@
       "variables": {
         "region": {
           "default": "eu",
-          "enum": [
-            "eu",
-            "us"
-          ]
+          "enum": ["eu", "us"]
         }
       }
     }
@@ -34,9 +31,7 @@
         "operationId": "listItems",
         "summary": "List items",
         "description": "Returns catalog items.",
-        "tags": [
-          "items"
-        ],
+        "tags": ["items"],
         "parameters": [
           {
             "name": "limit",
@@ -49,9 +44,7 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20,
-              "examples": [
-                10
-              ]
+              "examples": [10]
             }
           },
           {
@@ -59,20 +52,14 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "name",
-                "created"
-              ]
+              "enum": ["name", "created"]
             }
           },
           {
             "name": "cursor",
             "in": "query",
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             }
           },
           {
@@ -286,10 +273,7 @@
     "schemas": {
       "Item": {
         "type": "object",
-        "required": [
-          "id",
-          "name"
-        ],
+        "required": ["id", "name"],
         "properties": {
           "id": {
             "type": "integer"
@@ -300,24 +284,16 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "active",
-              "retired"
-            ]
+            "enum": ["active", "retired"]
           },
           "note": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           }
         }
       },
       "NewItem": {
         "type": "object",
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "properties": {
           "name": {
             "type": "string"
@@ -326,9 +302,7 @@
       },
       "ItemPage": {
         "type": "object",
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "properties": {
           "items": {
             "type": "array",

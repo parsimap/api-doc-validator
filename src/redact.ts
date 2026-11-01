@@ -1,13 +1,18 @@
 import type { OptionalScalar, ValidatorConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
 
-const SENSITIVE_KEY = /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
+const SENSITIVE_KEY =
+  /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
 // Stryker disable next-line Regex: separator variants of api-key and access-token are also matched by SENSITIVE_KEY, which sensitiveName always checks first.
-const SENSITIVE_PARAMETER_NAME = /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
-const NON_CREDENTIAL_HEADER = /^(?:accept|content-type|content-length|user-agent)$/i;
-const JWTISH = /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
+const SENSITIVE_PARAMETER_NAME =
+  /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
+const NON_CREDENTIAL_HEADER =
+  /^(?:accept|content-type|content-length|user-agent)$/i;
+const JWTISH =
+  /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
-const CREDENTIAL_PLACEHOLDER = /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
+const CREDENTIAL_PLACEHOLDER =
+  /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
 const REDACTED = '[REDACTED]';
 /**
  * A known secret at least this long is replaced wherever it appears: a match that long is never a coincidence.
@@ -16,9 +21,11 @@ const REDACTED = '[REDACTED]';
  */
 const SHORT_SECRET_LENGTH = 6;
 /** Fields that hold captured request, response, or example data rather than validator metadata. */
-const CONTENT_KEY = /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
+const CONTENT_KEY =
+  /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
 // These artifact arrays wrap captured values alongside validator-owned evidence references.
-const EVIDENCE_WRAPPER_KEY = /^(?:values|requestExamples|responseExamples|examples)$/;
+const EVIDENCE_WRAPPER_KEY =
+  /^(?:values|requestExamples|responseExamples|examples)$/;
 /**
  * Shapes of validator metadata: timestamps, run IDs, content hashes, hashed IDs, versions, operation IDs,
  * artifact paths, kinds, slugs, enum values, and diagnostic codes. A shape alone proves nothing (an API can
@@ -38,10 +45,13 @@ const METADATA_TOKENS = [
 const POINTER_KEY = /^(?:pointer|source|evidence|documentationUrl)$/;
 const POINTER = /^(?![a-z][a-z0-9+.-]*:\/\/)[\w.~{}:/#+-]+$/i;
 /** URLs the validator builds or admits from configuration: requests, same-origin redirects, configured and crawled locations. */
-const TRUSTED_URL_KEY = /^(?:url|finalUrl|locator|environment|apiBaseUrl|docsRoot|documentationUrl|location)$/;
-const TRUSTED_URL_PREFIX = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\s@]*@)?([^/?#\s]*)/i;
+const TRUSTED_URL_KEY =
+  /^(?:url|finalUrl|locator|environment|apiBaseUrl|docsRoot|documentationUrl|location)$/;
+const TRUSTED_URL_PREFIX =
+  /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\s@]*@)?([^/?#\s]*)/i;
 const MARKERS = /\[REDACTED(?:_JWT)?\]|%5BREDACTED%5D/gi;
-const REPORT_LINK_TARGET = /(?<=\]\()(?![a-z][a-z0-9+.-]*:)[^)\s?#]+\.(?:json|md)(?=\))/gi;
+const REPORT_LINK_TARGET =
+  /(?<=\]\()(?![a-z][a-z0-9+.-]*:)[^)\s?#]+\.(?:json|md)(?=\))/gi;
 
 /**
  * Where text comes from decides which spans a short secret may skip:
@@ -60,13 +70,20 @@ export function isCredentialPlaceholder(value: string): boolean {
 function sensitiveName(value: OptionalScalar): boolean {
   // Stryker disable next-line StringLiteral,Regex: a plus or a space never forms a sensitive name on its own, so form-decoding changes no outcome.
   let name = String(value ?? '').replace(/\+/g, ' ');
-  try { name = decodeURIComponent(name); } catch { /* keep raw */ }
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    /* keep raw */
+  }
   return SENSITIVE_KEY.test(name) || SENSITIVE_PARAMETER_NAME.test(name);
 }
 
 function redactCredentialAssignments(value: string): string {
-  return String(value).replace(/(^|[?&;])([^=?&;#\s]+)=([^&#;\s]*)/gm, (match, prefix, name) =>
-    sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match);
+  return String(value).replace(
+    /(^|[?&;])([^=?&;#\s]+)=([^&#;\s]*)/gm,
+    (match, prefix, name) =>
+      sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match,
+  );
 }
 
 /**
@@ -74,23 +91,33 @@ function redactCredentialAssignments(value: string): string {
  * Every configured static header and query value is a credential at any length; only headers that never
  * carry one (such as `Accept`) are left out.
  */
-export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>): string[] {
+export function collectSecrets(
+  config: Pick<ValidatorConfig, 'auth'> &
+    Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>,
+): string[] {
   const secrets = new Set<string>();
   const addKnown = (value: unknown): void => {
-    if (typeof value === 'string' && value && !value.includes('${')) secrets.add(value);
+    if (typeof value === 'string' && value && !value.includes('${'))
+      secrets.add(value);
   };
   for (const [name, value] of Object.entries(config.auth?.headers ?? {})) {
     if (NON_CREDENTIAL_HEADER.test(name)) continue;
     addKnown(value);
     // Stryker disable next-line Regex: the scheme token is the first match and the greedy tail always reaches the end, so the anchors are redundant.
-    if (sensitiveName(name) && typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
+    if (sensitiveName(name) && typeof value === 'string')
+      addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
   }
   for (const value of Object.values(config.auth?.query ?? {})) addKnown(value);
   for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field]);
   // Declared plugin secrets and acquired credentials are also known credentials. A plugin
   // provider's header value such as `Bearer <token>` is also known by its token alone.
   // Stryker disable next-line ArrayDeclaration: a placeholder plugin entry has no secrets property, so it contributes nothing.
-  const known = [...(config.plugins ?? []).flatMap((plugin) => Object.values(plugin.secrets ?? {})), ...(config.runtimeSecrets ?? [])];
+  const known = [
+    ...(config.plugins ?? []).flatMap((plugin) =>
+      Object.values(plugin.secrets ?? {}),
+    ),
+    ...(config.runtimeSecrets ?? []),
+  ];
   for (const value of known) {
     addKnown(value);
     if (typeof value === 'string') addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
@@ -100,7 +127,10 @@ export function collectSecrets(config: Pick<ValidatorConfig, 'auth'> & Partial<P
 
 /** `\uXXXX` escapes for every character outside ASCII, as ASCII-only JSON encoders write them. */
 function asciiEscaped(text: string): string {
-  return text.replace(/[\u007f-￿]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return text.replace(
+    /[\u007f-￿]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 /**
@@ -111,10 +141,23 @@ function asciiEscaped(text: string): string {
  */
 function secretForms(secret: string): string[] {
   const json = JSON.stringify(secret).slice(1, -1);
-  const forms = new Set([secret, json, json.replaceAll('/', '\\/'), asciiEscaped(json), asciiEscaped(json).replaceAll('/', '\\/')]);
+  const forms = new Set([
+    secret,
+    json,
+    json.replaceAll('/', '\\/'),
+    asciiEscaped(json),
+    asciiEscaped(json).replaceAll('/', '\\/'),
+  ]);
   try {
-    for (const encoded of [encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ v: secret }).toString().slice(2)]) forms.add(encoded);
-  } catch { /* a lone surrogate has no URL encoding */ }
+    for (const encoded of [
+      encodeURIComponent(secret),
+      encodeURI(secret),
+      new URLSearchParams({ v: secret }).toString().slice(2),
+    ])
+      forms.add(encoded);
+  } catch {
+    /* a lone surrogate has no URL encoding */
+  }
   return [...forms];
 }
 
@@ -123,15 +166,29 @@ function escapeRegExp(value: string): string {
 }
 
 function anyCaseHex(digits: string): string {
-  return [...digits].map((digit) => /[a-f]/i.test(digit) ? `[${digit.toLowerCase()}${digit.toUpperCase()}]` : digit).join('');
+  return [...digits]
+    .map((digit) =>
+      /[a-f]/i.test(digit)
+        ? `[${digit.toLowerCase()}${digit.toUpperCase()}]`
+        : digit,
+    )
+    .join('');
 }
 
 /** A form's pattern; percent-escape and `\u` escape hex digits match in any case, so `%2b` and `%2B` mix freely. */
 function formPattern(form: string): string {
-  return escapeRegExp(form)
-    .replace(/%([0-9A-F]{2})/gi, (_escape, hex: string) => `%${anyCaseHex(hex)}`)
-    // Only the hex digits vary in case; the `u` of a JSON escape is always lower case.
-    .replace(/\\\\u([0-9a-fA-F]{4})/g, (_escape, hex: string) => `\\\\u${anyCaseHex(hex)}`);
+  return (
+    escapeRegExp(form)
+      .replace(
+        /%([0-9A-F]{2})/gi,
+        (_escape, hex: string) => `%${anyCaseHex(hex)}`,
+      )
+      // Only the hex digits vary in case; the `u` of a JSON escape is always lower case.
+      .replace(
+        /\\\\u([0-9a-fA-F]{4})/g,
+        (_escape, hex: string) => `\\\\u${anyCaseHex(hex)}`,
+      )
+  );
 }
 
 interface SecretMatcher {
@@ -155,7 +212,11 @@ function secretMatcher(secrets: readonly string[]): SecretMatcher {
   if (!matcher) {
     const known = secrets.filter(Boolean);
     const all = alternation(known.flatMap(secretForms));
-    const long = alternation(known.filter((secret) => secret.length >= SHORT_SECRET_LENGTH).flatMap(secretForms));
+    const long = alternation(
+      known
+        .filter((secret) => secret.length >= SHORT_SECRET_LENGTH)
+        .flatMap(secretForms),
+    );
     matcher = {
       exact: all ? new RegExp(`^(?:${all})$`) : undefined,
       all: all ? new RegExp(all, 'g') : undefined,
@@ -168,25 +229,44 @@ function secretMatcher(secrets: readonly string[]): SecretMatcher {
 }
 
 function protectedSpans(text: string, context: RedactionContext): number[][] {
-  const spans = [...text.matchAll(MARKERS)].map((match) => [match.index, match.index + match[0].length]);
+  const spans = [...text.matchAll(MARKERS)].map((match) => [
+    match.index,
+    match.index + match[0].length,
+  ]);
   if (context === 'trusted-url') {
     const prefix = TRUSTED_URL_PREFIX.exec(text);
     if (prefix) {
       const hostStart = prefix[1].length + (prefix[2]?.length ?? 0);
-      spans.push([0, prefix[1].length], [hostStart, hostStart + prefix[3].length]);
+      spans.push(
+        [0, prefix[1].length],
+        [hostStart, hostStart + prefix[3].length],
+      );
     }
   }
-  if (context === 'report') spans.push(...[...text.matchAll(REPORT_LINK_TARGET)].map((match) => [match.index, match.index + match[0].length]));
+  if (context === 'report')
+    spans.push(
+      ...[...text.matchAll(REPORT_LINK_TARGET)].map((match) => [
+        match.index,
+        match.index + match[0].length,
+      ]),
+    );
   return spans;
 }
 
 /** Replaces long secrets everywhere and, unless the text is validator metadata, short secrets outside the context's protected spans. */
-function replaceSecrets(text: string, matcher: SecretMatcher, context: RedactionContext | 'metadata'): string {
+function replaceSecrets(
+  text: string,
+  matcher: SecretMatcher,
+  context: RedactionContext | 'metadata',
+): string {
   const s = matcher.long ? text.replace(matcher.long, REDACTED) : text;
   if (context === 'metadata' || !matcher.all) return s;
   const spans = protectedSpans(s, context);
   return s.replace(matcher.all, (match: string, offset: number) =>
-    spans.some(([start, end]) => offset < end && offset + match.length > start) ? match : REDACTED);
+    spans.some(([start, end]) => offset < end && offset + match.length > start)
+      ? match
+      : REDACTED,
+  );
 }
 
 /** A source revision's `value` is the validator's content hash of a snapshot, not captured data. */
@@ -195,22 +275,37 @@ function revisionHash(objectKey: string, key: string): boolean {
 }
 
 function metadataToken(value: string, key: string): boolean {
-  return value.length <= 512 && (METADATA_TOKENS.some((pattern) => pattern.test(value)) || (POINTER_KEY.test(key) && POINTER.test(value)));
+  return (
+    value.length <= 512 &&
+    (METADATA_TOKENS.some((pattern) => pattern.test(value)) ||
+      (POINTER_KEY.test(key) && POINTER.test(value)))
+  );
 }
 
 /** Redacts text. Without a trusted context, every known secret is removed wherever it appears. */
 // Stryker disable next-line StringLiteral: any unknown context protects only markers, exactly like content.
-export function redactString(value: OptionalScalar, secrets: string[] = [], context: RedactionContext = 'content'): string {
+export function redactString(
+  value: OptionalScalar,
+  secrets: string[] = [],
+  context: RedactionContext = 'content',
+): string {
   let s = String(value ?? '');
   s = s.replace(BEARER, 'Bearer [REDACTED]').replace(JWTISH, '[REDACTED_JWT]');
-  return redactCredentialAssignments(replaceSecrets(s, secretMatcher(secrets), context));
+  return redactCredentialAssignments(
+    replaceSecrets(s, secretMatcher(secrets), context),
+  );
 }
 
-export function redactHeaders(headers: Record<string, string> = {}, secrets: string[] = []): Record<string, string> {
-  return Object.fromEntries(Object.entries(headers).map(([k, v]) => [
-    k,
-    SENSITIVE_KEY.test(k) ? '[REDACTED]' : redactString(v, secrets),
-  ]));
+export function redactHeaders(
+  headers: Record<string, string> = {},
+  secrets: string[] = [],
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [
+      k,
+      SENSITIVE_KEY.test(k) ? '[REDACTED]' : redactString(v, secrets),
+    ]),
+  );
 }
 
 export function redactUrl(url: string, secrets: string[] = []): string {
@@ -219,7 +314,8 @@ export function redactUrl(url: string, secrets: string[] = []): string {
     // Stryker disable next-line all: redactCredentialAssignments applies the same sensitive-name test to every query assignment and writes the same encoded marker.
     for (const key of u.searchParams.keys()) {
       // Stryker disable next-line all: see above.
-      if (SENSITIVE_KEY.test(key) || SENSITIVE_PARAMETER_NAME.test(key)) u.searchParams.set(key, '[REDACTED]');
+      if (SENSITIVE_KEY.test(key) || SENSITIVE_PARAMETER_NAME.test(key))
+        u.searchParams.set(key, '[REDACTED]');
     }
     return redactString(u.toString(), secrets, 'trusted-url');
   } catch {
@@ -234,17 +330,33 @@ export function redactUrl(url: string, secrets: string[] = []): string {
  * or contains a long one.
  */
 // Stryker disable next-line StringLiteral: a default parent key that is neither sensitive, content, pointer, nor URL behaves like the empty key.
-export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', inContent = CONTENT_KEY.test(parentKey)): T {
+export function redactDeep<T>(
+  value: T,
+  secrets: string[] = [],
+  parentKey = '',
+  inContent = CONTENT_KEY.test(parentKey),
+): T {
   if (value == null) return value;
   if (typeof value === 'string') {
     if (SENSITIVE_KEY.test(parentKey)) return REDACTED as T;
     if (!inContent && metadataToken(value, parentKey)) {
       const matcher = secretMatcher(secrets);
-      return (matcher.exact?.test(value) ? REDACTED : replaceSecrets(value, matcher, 'metadata')) as T;
+      return (
+        matcher.exact?.test(value)
+          ? REDACTED
+          : replaceSecrets(value, matcher, 'metadata')
+      ) as T;
     }
-    const trustedUrl = !inContent && TRUSTED_URL_KEY.test(parentKey) && TRUSTED_URL_PREFIX.test(value);
+    const trustedUrl =
+      !inContent &&
+      TRUSTED_URL_KEY.test(parentKey) &&
+      TRUSTED_URL_PREFIX.test(value);
     // Stryker disable next-line StringLiteral: any non-trusted context protects only markers, like content.
-    const redacted = redactString(value, secrets, trustedUrl ? 'trusted-url' : 'content');
+    const redacted = redactString(
+      value,
+      secrets,
+      trustedUrl ? 'trusted-url' : 'content',
+    );
     const trimmed = redacted.trim();
     // Stryker disable next-line ConditionalExpression,StringLiteral: parsing a value that is not an object or array returns the already-redacted text.
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
@@ -252,12 +364,16 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
         const parsed = JSON.parse(trimmed);
         // Serialized JSON is a captured payload.
         // Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral,BooleanLiteral: text starting with a brace or bracket parses only to an object or array, and the whole text was already redacted as content before parsing.
-        if (parsed && typeof parsed === 'object') return JSON.stringify(redactDeep(parsed, secrets, '', true)) as T;
-      } catch { /* preserve non-JSON text */ }
+        if (parsed && typeof parsed === 'object')
+          return JSON.stringify(redactDeep(parsed, secrets, '', true)) as T;
+      } catch {
+        /* preserve non-JSON text */
+      }
     }
     return redacted as T;
   }
-  if (Array.isArray(value)) return value.map((v) => redactDeep(v, secrets, parentKey, inContent)) as T;
+  if (Array.isArray(value))
+    return value.map((v) => redactDeep(v, secrets, parentKey, inContent)) as T;
   if (typeof value === 'object') {
     const record = value as { name?: OptionalScalar; key?: OptionalScalar };
     const sensitiveNamedParameter = sensitiveName(record.name ?? record.key);
@@ -265,27 +381,56 @@ export function redactDeep<T>(value: T, secrets: string[] = [], parentKey = '', 
     // Keys are structure: they lose long secrets anywhere, and inside captured content (an API can
     // key a map by a token) also a whole key that is one form of a secret. A short secret that only
     // occurs inside a key, or equals a validator field name, is coincidental and keeps the key intact.
-    const outputKey = (k: string): string => inContent && matcher.exact?.test(k) ? REDACTED : replaceSecrets(k, matcher, 'metadata');
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => {
-      const parameterValueField = sensitiveNamedParameter
-        && /^(?:value|example|default|currentValue)$/i.test(k)
-        && v != null
-        && !CREDENTIAL_PLACEHOLDER.test(String(v));
-      if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
-        return [outputKey(k), v.map((item) => {
-          if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.evidenceIds)) {
-            return redactDeep(item, secrets, k, true);
-          }
-          const safe = redactDeep(item, secrets, k, true);
-          return { ...safe, evidenceIds: redactDeep(item.evidenceIds, secrets, 'evidenceIds', false) };
-        })];
-      }
-      return [
-        outputKey(k),
-        (SENSITIVE_KEY.test(k) || parameterValueField) ? REDACTED : redactDeep(v, secrets, k, inContent || (CONTENT_KEY.test(k) && !revisionHash(parentKey, k))),
-      ];
-    })) as T;
+    const outputKey = (k: string): string =>
+      inContent && matcher.exact?.test(k)
+        ? REDACTED
+        : replaceSecrets(k, matcher, 'metadata');
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => {
+        const parameterValueField =
+          sensitiveNamedParameter &&
+          /^(?:value|example|default|currentValue)$/i.test(k) &&
+          v != null &&
+          !CREDENTIAL_PLACEHOLDER.test(String(v));
+        if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+          return [
+            outputKey(k),
+            v.map((item) => {
+              if (
+                !item ||
+                typeof item !== 'object' ||
+                Array.isArray(item) ||
+                !Array.isArray(item.evidenceIds)
+              ) {
+                return redactDeep(item, secrets, k, true);
+              }
+              const safe = redactDeep(item, secrets, k, true);
+              return {
+                ...safe,
+                evidenceIds: redactDeep(
+                  item.evidenceIds,
+                  secrets,
+                  'evidenceIds',
+                  false,
+                ),
+              };
+            }),
+          ];
+        }
+        return [
+          outputKey(k),
+          SENSITIVE_KEY.test(k) || parameterValueField
+            ? REDACTED
+            : redactDeep(
+                v,
+                secrets,
+                k,
+                inContent ||
+                  (CONTENT_KEY.test(k) && !revisionHash(parentKey, k)),
+              ),
+        ];
+      }),
+    ) as T;
   }
   return value;
 }
-

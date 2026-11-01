@@ -7,11 +7,7 @@
   "allowWriteMethods": false,
   "maxPages": 250,
   "allow": [],
-  "deny": [
-    "/search",
-    "/tags/",
-    "/authors/"
-  ],
+  "deny": ["/search", "/tags/", "/authors/"],
   "request": {
     "timeoutMs": 12000,
     "retries": 1,
@@ -41,16 +37,9 @@
   "pages": [],
   "acceptance": {
     "applicationStatus": {
-      "fieldNames": [
-        "status"
-      ],
-      "successValues": [
-        "OK"
-      ],
-      "failureValues": [
-        "UNAUTHORIZED",
-        "ERROR"
-      ]
+      "fieldNames": ["status"],
+      "successValues": ["OK"],
+      "failureValues": ["UNAUTHORIZED", "ERROR"]
     }
   }
 }

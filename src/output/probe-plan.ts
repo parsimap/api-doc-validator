@@ -1,9 +1,21 @@
 import path from 'node:path';
-import { executionSafety, type ExecutionBlockCode } from '../execution-safety.js';
+import {
+  executionSafety,
+  type ExecutionBlockCode,
+} from '../execution-safety.js';
 import { collectSecrets, redactUrl } from '../redact.js';
-import type { JsonValue, MaterializedRequest, ProbePlan, ResolvedValidatorConfig, VerificationCase } from '../types.js';
+import type {
+  JsonValue,
+  MaterializedRequest,
+  ProbePlan,
+  ResolvedValidatorConfig,
+  VerificationCase,
+} from '../types.js';
 import { writeJson } from '../util.js';
-import { PROBE_PLAN_SCHEMA_PATH, PROBE_PLAN_SCHEMA_VERSION } from './artifact-schemas.js';
+import {
+  PROBE_PLAN_SCHEMA_PATH,
+  PROBE_PLAN_SCHEMA_VERSION,
+} from './artifact-schemas.js';
 import { assertValidArtifact } from './artifact-validation.js';
 
 export { PROBE_PLAN_SCHEMA_VERSION } from './artifact-schemas.js';
@@ -29,12 +41,28 @@ interface PlannedCase {
   rule: string;
   expectedAcceptance: string;
   description?: string;
-  change?: { action: 'set' | 'omit'; parameter: string; location?: string; value?: JsonValue };
+  change?: {
+    action: 'set' | 'omit';
+    parameter: string;
+    location?: string;
+    value?: JsonValue;
+  };
   evidence?: string;
   request: PlannedRequest;
-  safety: { classification: 'executable' | 'blocked'; code?: ExecutionBlockCode; reason?: string };
+  safety: {
+    classification: 'executable' | 'blocked';
+    code?: ExecutionBlockCode;
+    reason?: string;
+  };
   /** Present for plugin probes: who generated the probe, why it is safe to send, and its documented basis. */
-  origin?: { plugin: string; pluginVersion: string; provider: string; probeId: string; safety: string; basis: { parameters: string[]; examples: number[] } };
+  origin?: {
+    plugin: string;
+    pluginVersion: string;
+    provider: string;
+    probeId: string;
+    safety: string;
+    basis: { parameters: string[]; examples: number[] };
+  };
 }
 
 export interface ProbePlanArtifact {
@@ -53,10 +81,18 @@ export interface ProbePlanArtifact {
   };
   counts: { planned: number; executable: number; blocked: number };
   cases: PlannedCase[];
-  omitted: Array<{ id: string; rule: string; parameter?: string; reason: string }>;
+  omitted: Array<{
+    id: string;
+    rule: string;
+    parameter?: string;
+    reason: string;
+  }>;
 }
 
-function plannedRequest(request: MaterializedRequest, secrets: string[]): PlannedRequest {
+function plannedRequest(
+  request: MaterializedRequest,
+  secrets: string[],
+): PlannedRequest {
   return {
     method: request.method,
     url: redactUrl(request.url, secrets),
@@ -65,47 +101,88 @@ function plannedRequest(request: MaterializedRequest, secrets: string[]): Planne
   };
 }
 
-function plannedCase(testCase: VerificationCase, config: ResolvedValidatorConfig, secrets: string[]): PlannedCase {
+function plannedCase(
+  testCase: VerificationCase,
+  config: ResolvedValidatorConfig,
+  secrets: string[],
+): PlannedCase {
   const safety = executionSafety(testCase.request, config);
-  const parameter = typeof testCase.probe?.parameter === 'string' ? testCase.probe.parameter : testCase.parameter;
+  const parameter =
+    typeof testCase.probe?.parameter === 'string'
+      ? testCase.probe.parameter
+      : testCase.parameter;
   const omission = /omission$/.test(testCase.rule);
-  const plugin = typeof testCase.probe?.plugin === 'string' ? testCase.probe as unknown as NonNullable<PlannedCase['origin']> : undefined;
+  const plugin =
+    typeof testCase.probe?.plugin === 'string'
+      ? (testCase.probe as unknown as NonNullable<PlannedCase['origin']>)
+      : undefined;
   return {
     id: testCase.id,
     rule: testCase.rule,
     expectedAcceptance: testCase.expectedAcceptance,
-    description: typeof testCase.expectation?.description === 'string' ? testCase.expectation.description : undefined,
-    change: parameter && !plugin ? {
-      action: omission ? 'omit' : 'set',
-      parameter,
-      location: typeof testCase.probe?.location === 'string' ? testCase.probe.location : undefined,
-      value: omission ? undefined : testCase.probe?.value as JsonValue | undefined,
-    } : undefined,
-    evidence: typeof testCase.source?.source === 'string' ? testCase.source.source : undefined,
+    description:
+      typeof testCase.expectation?.description === 'string'
+        ? testCase.expectation.description
+        : undefined,
+    change:
+      parameter && !plugin
+        ? {
+            action: omission ? 'omit' : 'set',
+            parameter,
+            location:
+              typeof testCase.probe?.location === 'string'
+                ? testCase.probe.location
+                : undefined,
+            value: omission
+              ? undefined
+              : (testCase.probe?.value as JsonValue | undefined),
+          }
+        : undefined,
+    evidence:
+      typeof testCase.source?.source === 'string'
+        ? testCase.source.source
+        : undefined,
     request: plannedRequest(testCase.request, secrets),
-    safety: safety.executable ? { classification: 'executable' } : { classification: 'blocked', code: safety.code, reason: safety.reason },
-    origin: plugin ? {
-      plugin: plugin.plugin,
-      pluginVersion: plugin.pluginVersion,
-      provider: plugin.provider,
-      probeId: plugin.probeId,
-      safety: plugin.safety,
-      basis: { parameters: [...plugin.basis.parameters], examples: [...plugin.basis.examples] },
-    } : undefined,
+    safety: safety.executable
+      ? { classification: 'executable' }
+      : { classification: 'blocked', code: safety.code, reason: safety.reason },
+    origin: plugin
+      ? {
+          plugin: plugin.plugin,
+          pluginVersion: plugin.pluginVersion,
+          provider: plugin.provider,
+          probeId: plugin.probeId,
+          safety: plugin.safety,
+          basis: {
+            parameters: [...plugin.basis.parameters],
+            examples: [...plugin.basis.examples],
+          },
+        }
+      : undefined,
   };
 }
 
 /** Projects the pre-execution plan so proposed network activity is reviewable before it happens. */
-export function buildProbePlanArtifact(operationId: string, plan: ProbePlan, config: ResolvedValidatorConfig): ProbePlanArtifact {
+export function buildProbePlanArtifact(
+  operationId: string,
+  plan: ProbePlan,
+  config: ResolvedValidatorConfig,
+): ProbePlanArtifact {
   const secrets = collectSecrets(config);
-  const cases = plan.cases.map((testCase) => plannedCase(testCase, config, secrets));
+  const cases = plan.cases.map((testCase) =>
+    plannedCase(testCase, config, secrets),
+  );
   const omitted = (plan.omitted ?? []).map((testCase) => ({
     id: testCase.id,
     rule: testCase.rule,
     parameter: testCase.parameter,
-    reason: plan.omissionReasons?.[testCase.id] ?? `Not selected: the per-endpoint limit of ${config.probe.maxGeneratedPerEndpoint} generated probes was reached after fair distribution across probe families.`,
+    reason:
+      plan.omissionReasons?.[testCase.id] ??
+      `Not selected: the per-endpoint limit of ${config.probe.maxGeneratedPerEndpoint} generated probes was reached after fair distribution across probe families.`,
   }));
-  const executable = cases.filter((testCase) => testCase.safety.classification === 'executable').length;
+  const executable = cases.filter(
+    (testCase) => testCase.safety.classification === 'executable',
+  ).length;
   return {
     schemaVersion: PROBE_PLAN_SCHEMA_VERSION,
     operationId,
@@ -113,22 +190,38 @@ export function buildProbePlanArtifact(operationId: string, plan: ProbePlan, con
     baseline: plan.baseline ? plannedRequest(plan.baseline, secrets) : null,
     blockedReason: plan.blockedReason ?? null,
     selection: {
-      documented: plan.cases.filter((testCase) => testCase.rule === 'documented-example').length,
+      documented: plan.cases.filter(
+        (testCase) => testCase.rule === 'documented-example',
+      ).length,
       generatedTotal: plan.generatedTotal ?? 0,
       generatedSelected: plan.generatedSelected ?? 0,
       omitted: omitted.length,
       maxGeneratedPerEndpoint: config.probe.maxGeneratedPerEndpoint,
-      disabledFamilies: Object.entries(PROBE_FAMILY_SETTINGS).filter(([, setting]) => config.probe[setting] === false).map(([family]) => family),
+      disabledFamilies: Object.entries(PROBE_FAMILY_SETTINGS)
+        .filter(([, setting]) => config.probe[setting] === false)
+        .map(([family]) => family),
     },
-    counts: { planned: cases.length, executable, blocked: cases.length - executable },
+    counts: {
+      planned: cases.length,
+      executable,
+      blocked: cases.length - executable,
+    },
     cases,
     omitted,
   };
 }
 
-export async function writeProbePlan(config: ResolvedValidatorConfig, slug: string, artifact: ProbePlanArtifact): Promise<string> {
+export async function writeProbePlan(
+  config: ResolvedValidatorConfig,
+  slug: string,
+  artifact: ProbePlanArtifact,
+): Promise<string> {
   const reference = `endpoints/${slug}/probe-plan.json`;
   assertValidArtifact(PROBE_PLAN_SCHEMA_PATH, artifact, reference);
-  await writeJson(path.join(config.outputDir, ...reference.split('/')), artifact, collectSecrets(config));
+  await writeJson(
+    path.join(config.outputDir, ...reference.split('/')),
+    artifact,
+    collectSecrets(config),
+  );
   return reference;
 }

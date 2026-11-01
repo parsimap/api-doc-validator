@@ -14,7 +14,10 @@ export interface RunReviewInput {
   coverage?: ExtractionCoverageArtifact;
 }
 
-function count(operations: readonly InventoryEntry[], predicate: (operation: InventoryEntry) => boolean): number {
+function count(
+  operations: readonly InventoryEntry[],
+  predicate: (operation: InventoryEntry) => boolean,
+): number {
   return operations.filter(predicate).length;
 }
 
@@ -32,9 +35,15 @@ function table(headers: string[], rows: string[][]): string[] {
 
 export function buildRunReview(input: RunReviewInput): string {
   const operations = input.inventory.operations;
-  const highFindings = input.findings.findings.filter((finding) => finding.severity === 'high');
-  const pendingDecisions = input.decisions.decisions.filter((decision) => decision.status === 'pending');
-  const extractionGaps = operations.filter((operation) => operation.responseExtractionCompleteness !== 'complete');
+  const highFindings = input.findings.findings.filter(
+    (finding) => finding.severity === 'high',
+  );
+  const pendingDecisions = input.decisions.decisions.filter(
+    (decision) => decision.status === 'pending',
+  );
+  const extractionGaps = operations.filter(
+    (operation) => operation.responseExtractionCompleteness !== 'complete',
+  );
   const lines = [
     '# API validation run review',
     '',
@@ -53,41 +62,66 @@ export function buildRunReview(input: RunReviewInput): string {
   ];
 
   if (operations.length) {
-    lines.push(...table(
-      ['Endpoint', 'Validation', 'Response extraction', 'Findings', 'Pending decisions', 'Readiness', 'Review', 'Probe plan', 'Source map'],
-      operations.map((operation) => [
-        operationLabel(operation),
-        operation.validationResult,
-        operation.responseExtractionCompleteness,
-        String(operation.findingCount),
-        String(operation.pendingDecisionCount),
-        operation.readiness,
-        `[open](${operation.artifacts.review})`,
-        operation.artifacts.probePlan ? `[plan](${operation.artifacts.probePlan})` : '—',
-        operation.artifacts.sourceMap ? `[map](${operation.artifacts.sourceMap})` : '—',
-      ]),
-    ));
+    lines.push(
+      ...table(
+        [
+          'Endpoint',
+          'Validation',
+          'Response extraction',
+          'Findings',
+          'Pending decisions',
+          'Readiness',
+          'Review',
+          'Probe plan',
+          'Source map',
+        ],
+        operations.map((operation) => [
+          operationLabel(operation),
+          operation.validationResult,
+          operation.responseExtractionCompleteness,
+          String(operation.findingCount),
+          String(operation.pendingDecisionCount),
+          operation.readiness,
+          `[open](${operation.artifacts.review})`,
+          operation.artifacts.probePlan
+            ? `[plan](${operation.artifacts.probePlan})`
+            : '—',
+          operation.artifacts.sourceMap
+            ? `[map](${operation.artifacts.sourceMap})`
+            : '—',
+        ]),
+      ),
+    );
   } else {
     lines.push('_No operations were discovered._');
   }
 
   lines.push('', '## High-severity findings', '');
   if (highFindings.length) {
-    for (const finding of highFindings) lines.push(`- **${escapeMarkdown(finding.operationId)} — ${escapeMarkdown(finding.reportId)}:** ${escapeMarkdown(finding.summary ?? finding.category)} ([report](${finding.endpointReport}))`);
+    for (const finding of highFindings)
+      lines.push(
+        `- **${escapeMarkdown(finding.operationId)} — ${escapeMarkdown(finding.reportId)}:** ${escapeMarkdown(finding.summary ?? finding.category)} ([report](${finding.endpointReport}))`,
+      );
   } else {
     lines.push('_No high-severity findings._');
   }
 
   lines.push('', '## Pending decisions', '');
   if (pendingDecisions.length) {
-    for (const decision of pendingDecisions) lines.push(`- **${escapeMarkdown(decision.operationId)} — ${escapeMarkdown(decision.reportId)}:** ${escapeMarkdown(decision.question ?? 'Review required.')} ([report](${decision.endpointReport}))`);
+    for (const decision of pendingDecisions)
+      lines.push(
+        `- **${escapeMarkdown(decision.operationId)} — ${escapeMarkdown(decision.reportId)}:** ${escapeMarkdown(decision.question ?? 'Review required.')} ([report](${decision.endpointReport}))`,
+      );
   } else {
     lines.push('_No pending decisions._');
   }
 
   lines.push('', '## Extraction gaps', '');
   if (extractionGaps.length) {
-    for (const operation of extractionGaps) lines.push(`- **${escapeMarkdown(operationLabel(operation))}:** response extraction is ${escapeMarkdown(operation.responseExtractionCompleteness)} ([review](${operation.artifacts.review}))`);
+    for (const operation of extractionGaps)
+      lines.push(
+        `- **${escapeMarkdown(operationLabel(operation))}:** response extraction is ${escapeMarkdown(operation.responseExtractionCompleteness)} ([review](${operation.artifacts.review}))`,
+      );
   } else {
     lines.push('_No response extraction gaps._');
   }
@@ -105,14 +139,33 @@ export function buildRunReview(input: RunReviewInput): string {
       `- Reproducible baselines: **${totals.reproducibleBaselines} of ${totals.operations}**`,
       '',
     );
-    const needing = input.coverage.operations.filter((operation) => operation.needs.length);
+    const needing = input.coverage.operations.filter(
+      (operation) => operation.needs.length,
+    );
     if (needing.length) {
-      for (const operation of needing) lines.push(`- **${escapeMarkdown(operation.operationId)}:** ${operation.needs.map((need) => escapeMarkdown(need.code)).join(', ')}`);
+      for (const operation of needing)
+        lines.push(
+          `- **${escapeMarkdown(operation.operationId)}:** ${operation.needs.map((need) => escapeMarkdown(need.code)).join(', ')}`,
+        );
     } else {
       lines.push('_No operation needs extraction configuration._');
     }
   }
 
-  lines.push('', '## Machine-readable artifacts', '', '- [Manifest](manifest.json)', '- [Inventory](inventory.json)', '- [Release readiness](release-readiness.json)', '- [Findings](findings.json)', '- [Decisions](decisions.json)', '- [Discovery](discovery.json)', ...(input.coverage ? ['- [Extraction coverage](extraction-coverage.json)'] : []), '');
+  lines.push(
+    '',
+    '## Machine-readable artifacts',
+    '',
+    '- [Manifest](manifest.json)',
+    '- [Inventory](inventory.json)',
+    '- [Release readiness](release-readiness.json)',
+    '- [Findings](findings.json)',
+    '- [Decisions](decisions.json)',
+    '- [Discovery](discovery.json)',
+    ...(input.coverage
+      ? ['- [Extraction coverage](extraction-coverage.json)']
+      : []),
+    '',
+  );
   return lines.join('\n');
 }

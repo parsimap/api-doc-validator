@@ -1,5 +1,9 @@
 import * as cheerio from 'cheerio';
-import { extractPreparedDocumentationPage, prepareDocumentationPage, type ExtractionHints } from '../../extract.js';
+import {
+  extractPreparedDocumentationPage,
+  prepareDocumentationPage,
+  type ExtractionHints,
+} from '../../extract.js';
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
@@ -13,8 +17,16 @@ import {
 import { operationId, sha256, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
-import { endpointIdentityCandidates, unparsedRequestCodeBlocks } from '../../documented-requests.js';
-import type { DocumentationPage, JsonValue, ParameterContract, ResponseField } from '../../types.js';
+import {
+  endpointIdentityCandidates,
+  unparsedRequestCodeBlocks,
+} from '../../documented-requests.js';
+import type {
+  DocumentationPage,
+  JsonValue,
+  ParameterContract,
+  ResponseField,
+} from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 import { applyConfiguredSource } from '../configured.js';
 
@@ -39,18 +51,42 @@ function evidenceItem(
     state: 'supports',
     value,
     source: { sourceId: source.id, locator: source.locator, pointer },
-    provenance: { provider: source.provider.name, adapter: adapter.name, capturedAt: source.capturedAt },
+    provenance: {
+      provider: source.provider.name,
+      adapter: adapter.name,
+      capturedAt: source.capturedAt,
+    },
   };
 }
 
-function subject(id: string, kind: string, operation: string, property: string, path?: Array<string | number>): EvidenceSubject {
-  return { id: `${operation}#${id}`, kind, operationId: operation, property, path };
+function subject(
+  id: string,
+  kind: string,
+  operation: string,
+  property: string,
+  path?: Array<string | number>,
+): EvidenceSubject {
+  return {
+    id: `${operation}#${id}`,
+    kind,
+    operationId: operation,
+    property,
+    path,
+  };
 }
 
-function parameterEvidence(source: SourceDescriptor, adapter: DocumentationAdapter, operation: string, parameter: ParameterContract, index: number): EvidenceItem[] {
+function parameterEvidence(
+  source: SourceDescriptor,
+  adapter: DocumentationAdapter,
+  operation: string,
+  parameter: ParameterContract,
+  index: number,
+): EvidenceItem[] {
   const location = parameter.location ?? 'unknown';
   const base = `parameter:${location}:${parameter.name}`;
-  const pointer = parameter.evidence?.source ? String(parameter.evidence.source) : `parameters/${index}`;
+  const pointer = parameter.evidence?.source
+    ? String(parameter.evidence.source)
+    : `parameters/${index}`;
   const values: Array<[string, JsonValue | undefined]> = [
     ['name', parameter.name],
     ['location', location],
@@ -62,41 +98,106 @@ function parameterEvidence(source: SourceDescriptor, adapter: DocumentationAdapt
     ['maximum', parameter.max],
     ['enum', parameter.allowedValues],
   ];
-  return values.flatMap(([property, value]) => value === undefined ? [] : [
-    evidenceItem(source, adapter, subject(`${base}:${property}`, 'operation-parameter', operation, property, [location, parameter.name]), value, pointer),
-  ]);
+  return values.flatMap(([property, value]) =>
+    value === undefined
+      ? []
+      : [
+          evidenceItem(
+            source,
+            adapter,
+            subject(
+              `${base}:${property}`,
+              'operation-parameter',
+              operation,
+              property,
+              [location, parameter.name],
+            ),
+            value,
+            pointer,
+          ),
+        ],
+  );
 }
 
-function responseFieldEvidence(source: SourceDescriptor, adapter: DocumentationAdapter, operation: string, field: ResponseField, index: number): EvidenceItem[] {
+function responseFieldEvidence(
+  source: SourceDescriptor,
+  adapter: DocumentationAdapter,
+  operation: string,
+  field: ResponseField,
+  index: number,
+): EvidenceItem[] {
   const fieldPath = field.path ?? field.name;
   const base = `response-field:${fieldPath}`;
-  const pointer = field.evidence?.source ? String(field.evidence.source) : `documentedResponseFields/${index}`;
+  const pointer = field.evidence?.source
+    ? String(field.evidence.source)
+    : `documentedResponseFields/${index}`;
   const values: Array<[string, JsonValue | undefined]> = [
     ['path', field.path ?? undefined],
     ['pathConfidence', field.pathConfidence],
     ['type', field.type],
     ['required', field.required],
   ];
-  return values.flatMap(([property, value]) => value === undefined ? [] : [
-    evidenceItem(source, adapter, subject(`${base}:${property}`, 'operation-response-field', operation, property, [fieldPath]), value, pointer),
-  ]);
+  return values.flatMap(([property, value]) =>
+    value === undefined
+      ? []
+      : [
+          evidenceItem(
+            source,
+            adapter,
+            subject(
+              `${base}:${property}`,
+              'operation-response-field',
+              operation,
+              property,
+              [fieldPath],
+            ),
+            value,
+            pointer,
+          ),
+        ],
+  );
 }
 
-function completeness(contract: ReturnType<typeof extractPreparedDocumentationPage>): ExtractionResult['completeness'] {
+function completeness(
+  contract: ReturnType<typeof extractPreparedDocumentationPage>,
+): ExtractionResult['completeness'] {
   if (!contract.isEndpointPage) return 'unavailable';
-  const states = Object.values(contract.sourceCompleteness ?? {})
-    .flatMap((entry) => entry && typeof entry === 'object' && 'status' in entry ? [String(entry.status)] : []);
-  return states.length > 0 && states.every((state) => state === 'complete') ? 'complete' : 'partial';
+  const states = Object.values(contract.sourceCompleteness ?? {}).flatMap(
+    (entry) =>
+      entry && typeof entry === 'object' && 'status' in entry
+        ? [String(entry.status)]
+        : [],
+  );
+  return states.length > 0 && states.every((state) => state === 'complete')
+    ? 'complete'
+    : 'partial';
 }
 
 interface ExtractionSourceSummary {
   formatEvidence?: { responseStructureSection?: boolean };
-  tables?: Array<{ heading?: string; role?: string; normalizedHeaders?: string[] }>;
-  codeBlocks?: Array<{ index?: number; heading?: string; text?: string; requestCandidate?: boolean }>;
+  tables?: Array<{
+    heading?: string;
+    role?: string;
+    normalizedHeaders?: string[];
+  }>;
+  codeBlocks?: Array<{
+    index?: number;
+    heading?: string;
+    text?: string;
+    requestCandidate?: boolean;
+  }>;
   staticContentLikelyIncomplete?: boolean;
 }
 
-const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
+const HTTP_METHODS = new Set([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'OPTIONS',
+  'HEAD',
+]);
 
 interface EndpointBlocks {
   pages: Array<{ page: DocumentationPage; hints: ExtractionHints }>;
@@ -104,31 +205,64 @@ interface EndpointBlocks {
   matched: number;
 }
 
-function endpointBlockPages(input: DocumentationPage, settings: HtmlExtractionSettings): EndpointBlocks {
+function endpointBlockPages(
+  input: DocumentationPage,
+  settings: HtmlExtractionSettings,
+): EndpointBlocks {
   const $ = cheerio.load(input.html);
   const methodAttribute = settings.attributes?.method ?? 'data-method';
   const pathAttribute = settings.attributes?.path ?? 'data-path';
   const configured = Boolean(settings.endpointSelector);
-  const matched = $(settings.endpointSelector ?? `[${methodAttribute}][${pathAttribute}]`).toArray();
+  const matched = $(
+    settings.endpointSelector ?? `[${methodAttribute}][${pathAttribute}]`,
+  ).toArray();
   // Nested containers describe the same endpoint block; keep the outermost match.
-  const elements = matched.filter((element) => !matched.some((other) => other !== element && $.contains(other, element)));
+  const elements = matched.filter(
+    (element) =>
+      !matched.some((other) => other !== element && $.contains(other, element)),
+  );
   const pages = elements.flatMap((element) => {
     const method = String($(element).attr(methodAttribute) ?? '').toUpperCase();
     const endpointPath = String($(element).attr(pathAttribute) ?? '');
-    const hasIdentity = HTTP_METHODS.has(method) && endpointPath.startsWith('/') && !/[<>]/.test(endpointPath);
+    const hasIdentity =
+      HTTP_METHODS.has(method) &&
+      endpointPath.startsWith('/') &&
+      !/[<>]/.test(endpointPath);
     if (!hasIdentity && !configured) return [];
     // Block attributes are an explicit identity declaration and outrank identities inferred from examples.
-    const hints: ExtractionHints = hasIdentity ? { endpoint: { method, path: endpointPath, source: `attribute:${methodAttribute}+${pathAttribute}` } } : {};
-    return [{ page: { ...input, html: `<main>${$(element).html() ?? ''}</main>` }, hints }];
+    const hints: ExtractionHints = hasIdentity
+      ? {
+          endpoint: {
+            method,
+            path: endpointPath,
+            source: `attribute:${methodAttribute}+${pathAttribute}`,
+          },
+        }
+      : {};
+    return [
+      {
+        page: { ...input, html: `<main>${$(element).html() ?? ''}</main>` },
+        hints,
+      },
+    ];
   });
   // Without a configured container, a single attributed block is ordinary page content.
-  return { pages: configured || pages.length > 1 ? pages : [], configured, matched: elements.length };
+  return {
+    pages: configured || pages.length > 1 ? pages : [],
+    configured,
+    matched: elements.length,
+  };
 }
 
 /** Counts request examples found on a page versus those parsed into executable requests. */
-export function requestExampleSummary(contract: ReturnType<typeof extractPreparedDocumentationPage>): { detected: number; parsed: number } {
+export function requestExampleSummary(
+  contract: ReturnType<typeof extractPreparedDocumentationPage>,
+): { detected: number; parsed: number } {
   const parsed = contract.sampleRequests?.length ?? 0;
-  return { detected: parsed + unparsedRequestCodeBlocks(contract).length, parsed };
+  return {
+    detected: parsed + unparsedRequestCodeBlocks(contract).length,
+    parsed,
+  };
 }
 
 function structuredDiagnostics(
@@ -144,45 +278,80 @@ function structuredDiagnostics(
       severity: 'warning',
       message: `${unparsedRequestBlocks.length} request-like code block(s) could not be parsed as executable examples.`,
       sourceId,
-      suggestion: 'Provide a complete cURL command, METHOD URL example, or an adapter for the documented request format.',
-      details: { count: unparsedRequestBlocks.length, codeBlockIndexes: unparsedRequestBlocks.map((block) => block.index ?? -1) },
+      suggestion:
+        'Provide a complete cURL command, METHOD URL example, or an adapter for the documented request format.',
+      details: {
+        count: unparsedRequestBlocks.length,
+        codeBlockIndexes: unparsedRequestBlocks.map(
+          (block) => block.index ?? -1,
+        ),
+      },
     });
   }
 
-  const unsupportedParameterTables = (source.tables ?? []).map((table, index) => ({ table, index }))
-    .filter(({ table }) => table.role === 'parameters' && /parameter|request|query|header/i.test(table.heading ?? '') && !(table.normalizedHeaders ?? []).includes('name'));
+  const unsupportedParameterTables = (source.tables ?? [])
+    .map((table, index) => ({ table, index }))
+    .filter(
+      ({ table }) =>
+        table.role === 'parameters' &&
+        /parameter|request|query|header/i.test(table.heading ?? '') &&
+        !(table.normalizedHeaders ?? []).includes('name'),
+    );
   if (unsupportedParameterTables.length) {
     diagnostics.push({
       code: 'UNSUPPORTED_PARAMETER_TABLE_HEADERS',
       severity: 'warning',
       message: `${unsupportedParameterTables.length} parameter-like table(s) did not expose a recognized name column.`,
       sourceId,
-      suggestion: 'Configure html.tableColumns aliases, use a recognized parameter-name header, or register a documentation adapter.',
-      details: { count: unsupportedParameterTables.length, tableIndexes: unsupportedParameterTables.map(({ index }) => index) },
+      suggestion:
+        'Configure html.tableColumns aliases, use a recognized parameter-name header, or register a documentation adapter.',
+      details: {
+        count: unsupportedParameterTables.length,
+        tableIndexes: unsupportedParameterTables.map(({ index }) => index),
+      },
     });
   }
 
-  const unsupportedResponseTables = (source.tables ?? []).map((table, index) => ({ table, index }))
-    .filter(({ table }) => table.role === 'response' && !['name', 'path'].some((column) => (table.normalizedHeaders ?? []).includes(column)));
+  const unsupportedResponseTables = (source.tables ?? [])
+    .map((table, index) => ({ table, index }))
+    .filter(
+      ({ table }) =>
+        table.role === 'response' &&
+        !['name', 'path'].some((column) =>
+          (table.normalizedHeaders ?? []).includes(column),
+        ),
+    );
   if (unsupportedResponseTables.length) {
     diagnostics.push({
       code: 'UNSUPPORTED_RESPONSE_TABLE_HEADERS',
       severity: 'warning',
       message: `${unsupportedResponseTables.length} response table(s) did not expose a recognized field name or path column.`,
       sourceId,
-      suggestion: 'Configure html.responseTableColumns aliases for this layout or register a documentation adapter.',
-      details: { count: unsupportedResponseTables.length, tableIndexes: unsupportedResponseTables.map(({ index }) => index) },
+      suggestion:
+        'Configure html.responseTableColumns aliases for this layout or register a documentation adapter.',
+      details: {
+        count: unsupportedResponseTables.length,
+        tableIndexes: unsupportedResponseTables.map(({ index }) => index),
+      },
     });
   }
 
-  if (source.formatEvidence?.responseStructureSection && !(contract.documentedResponseFields ?? []).length && !contract.documentedResponse) {
+  if (
+    source.formatEvidence?.responseStructureSection &&
+    !(contract.documentedResponseFields ?? []).length &&
+    !contract.documentedResponse
+  ) {
     diagnostics.push({
       code: 'RESPONSE_HIERARCHY_UNAVAILABLE',
       severity: 'warning',
-      message: 'A response-structure section was found, but no response field hierarchy could be reconstructed.',
+      message:
+        'A response-structure section was found, but no response field hierarchy could be reconstructed.',
       sourceId,
-      operationId: contract.endpoint ? operationId(contract.endpoint.method, contract.endpoint.path) : undefined,
-      suggestion: 'Use explicit field paths, nested list structure, or an adapter for this response layout.',
+      operationId: contract.endpoint
+        ? operationId(contract.endpoint.method, contract.endpoint.path)
+        : undefined,
+      suggestion:
+        'Use explicit field paths, nested list structure, or an adapter for this response layout.',
     });
   }
 
@@ -193,8 +362,11 @@ function structuredDiagnostics(
       severity: 'warning',
       message: `Multiple endpoint identities were detected; one candidate was selected deterministically.`,
       sourceId,
-      operationId: contract.endpoint ? operationId(contract.endpoint.method, contract.endpoint.path) : undefined,
-      suggestion: 'Split the page into explicit endpoint blocks or provide an adapter that can return multiple operation candidates.',
+      operationId: contract.endpoint
+        ? operationId(contract.endpoint.method, contract.endpoint.path)
+        : undefined,
+      suggestion:
+        'Split the page into explicit endpoint blocks or provide an adapter that can return multiple operation candidates.',
       details: { candidateCount: distinctAlternatives.size },
     });
   }
@@ -202,18 +374,29 @@ function structuredDiagnostics(
 }
 
 /** The snapshot identity of one fetched documentation page, shared with specification discovery. */
-export function htmlPageSourceDescriptor(input: DocumentationPage, context: Pick<AdapterContext, 'capturedAt' | 'provider' | 'configuredSource'>): SourceDescriptor {
+export function htmlPageSourceDescriptor(
+  input: DocumentationPage,
+  context: Pick<AdapterContext, 'capturedAt' | 'provider' | 'configuredSource'>,
+): SourceDescriptor {
   const revision = sha256(input.html);
   const configuredSourceId = context.configuredSource?.id;
-  return applyConfiguredSource({
-    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-    id: stableId('source', { kind: 'documentation/html', locator: input.url, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
-    kind: 'documentation/html',
-    locator: input.url,
-    revision: { kind: 'sha256', value: revision },
-    capturedAt: context.capturedAt,
-    provider: context.provider,
-  }, context.configuredSource);
+  return applyConfiguredSource(
+    {
+      schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+      id: stableId('source', {
+        kind: 'documentation/html',
+        locator: input.url,
+        revision,
+        ...(configuredSourceId ? { configuredSourceId } : {}),
+      }),
+      kind: 'documentation/html',
+      locator: input.url,
+      revision: { kind: 'sha256', value: revision },
+      capturedAt: context.capturedAt,
+      provider: context.provider,
+    },
+    context.configuredSource,
+  );
 }
 
 export const semanticHtmlAdapter: DocumentationAdapter = {
@@ -221,17 +404,28 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
   version: '1.0.0',
   canHandle(input) {
     const contentType = input.contentType?.toLowerCase() ?? '';
-    const htmlLike = contentType.includes('html') || /<(?:html|body|main|h1|title)\b/i.test(input.html);
-    return htmlLike ? { score: 0.5, reason: 'input contains static HTML markup' } : false;
+    const htmlLike =
+      contentType.includes('html') ||
+      /<(?:html|body|main|h1|title)\b/i.test(input.html);
+    return htmlLike
+      ? { score: 0.5, reason: 'input contains static HTML markup' }
+      : false;
   },
   async extract(input, context) {
     const source = htmlPageSourceDescriptor(input, context);
     const settings = context.htmlSettings ?? {};
     const prepared = prepareDocumentationPage(input, settings);
-    const wholeContract = extractPreparedDocumentationPage(prepared.page, settings);
+    const wholeContract = extractPreparedDocumentationPage(
+      prepared.page,
+      settings,
+    );
     const blocks = endpointBlockPages(prepared.page, settings);
     const operationPages = blocks.pages;
-    const contracts = operationPages.length ? operationPages.map(({ page, hints }) => extractPreparedDocumentationPage(page, settings, hints)) : [wholeContract];
+    const contracts = operationPages.length
+      ? operationPages.map(({ page, hints }) =>
+          extractPreparedDocumentationPage(page, settings, hints),
+        )
+      : [wholeContract];
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];
@@ -240,9 +434,11 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       diagnostics.push({
         code: 'CONTENT_SELECTOR_NOT_MATCHED',
         severity: 'warning',
-        message: 'The configured content selector matched no element; the whole page was extracted instead.',
+        message:
+          'The configured content selector matched no element; the whole page was extracted instead.',
         sourceId: source.id,
-        suggestion: 'Check html.contentSelector against the static HTML or choose a different profile.',
+        suggestion:
+          'Check html.contentSelector against the static HTML or choose a different profile.',
         details: { contentSelector: settings.contentSelector ?? '' },
       });
     }
@@ -250,7 +446,8 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       diagnostics.push({
         code: 'ENDPOINT_SELECTOR_NOT_MATCHED',
         severity: 'warning',
-        message: 'The configured endpoint selector matched no element; the page was extracted as one block.',
+        message:
+          'The configured endpoint selector matched no element; the page was extracted as one block.',
         sourceId: source.id,
         suggestion: 'Check html.endpointSelector against the static HTML.',
         details: { endpointSelector: settings.endpointSelector ?? '' },
@@ -281,25 +478,35 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         diagnostics.push({
           code: 'NO_ENDPOINT_IDENTITY',
           severity: 'warning',
-          message: 'No endpoint method and path could be identified in the static HTML.',
+          message:
+            'No endpoint method and path could be identified in the static HTML.',
           sourceId: source.id,
-          suggestion: 'Provide explicit endpoint evidence or use a documentation adapter for this format.',
+          suggestion:
+            'Provide explicit endpoint evidence or use a documentation adapter for this format.',
         });
       } else if (!contract.isEndpointPage) {
         diagnostics.push({
           code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',
           severity: 'warning',
-          message: 'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
+          message:
+            'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
           sourceId: source.id,
-          operationId: operationId(contract.endpoint.method, contract.endpoint.path),
+          operationId: operationId(
+            contract.endpoint.method,
+            contract.endpoint.path,
+          ),
         });
       } else {
-        const operation = operationId(contract.endpoint.method, contract.endpoint.path);
+        const operation = operationId(
+          contract.endpoint.method,
+          contract.endpoint.path,
+        );
         if (candidates.some((candidate) => candidate.id === operation)) {
           diagnostics.push({
             code: 'DUPLICATE_OPERATION_BLOCK',
             severity: 'warning',
-            message: 'A later endpoint block resolved to an operation identity already emitted by this source.',
+            message:
+              'A later endpoint block resolved to an operation identity already emitted by this source.',
             sourceId: source.id,
             operationId: operation,
             suggestion: 'Give each endpoint block a unique method and path.',
@@ -308,13 +515,61 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         }
         const evidenceStart = evidence.length;
         evidence.push(
-          evidenceItem(source, semanticHtmlAdapter, subject('method', 'operation', operation, 'method'), contract.endpoint.method, String(contract.endpoint.evidence?.source ?? 'endpoint')),
-          evidenceItem(source, semanticHtmlAdapter, subject('path', 'operation', operation, 'path'), contract.endpoint.path, String(contract.endpoint.evidence?.source ?? 'endpoint')),
+          evidenceItem(
+            source,
+            semanticHtmlAdapter,
+            subject('method', 'operation', operation, 'method'),
+            contract.endpoint.method,
+            String(contract.endpoint.evidence?.source ?? 'endpoint'),
+          ),
+          evidenceItem(
+            source,
+            semanticHtmlAdapter,
+            subject('path', 'operation', operation, 'path'),
+            contract.endpoint.path,
+            String(contract.endpoint.evidence?.source ?? 'endpoint'),
+          ),
         );
-        if (contract.service) evidence.push(evidenceItem(source, semanticHtmlAdapter, subject('service', 'operation', operation, 'service'), contract.service, 'title'));
-        for (const [index, parameter] of (contract.parameters ?? []).entries()) evidence.push(...parameterEvidence(source, semanticHtmlAdapter, operation, parameter, index));
-        for (const [index, field] of (contract.documentedResponseFields ?? []).entries()) evidence.push(...responseFieldEvidence(source, semanticHtmlAdapter, operation, field, index));
-        candidates.push({ id: operation, contract, sourceEvidenceIds: evidence.slice(evidenceStart).map((item) => item.id), confidence: 'high' });
+        if (contract.service)
+          evidence.push(
+            evidenceItem(
+              source,
+              semanticHtmlAdapter,
+              subject('service', 'operation', operation, 'service'),
+              contract.service,
+              'title',
+            ),
+          );
+        for (const [index, parameter] of (contract.parameters ?? []).entries())
+          evidence.push(
+            ...parameterEvidence(
+              source,
+              semanticHtmlAdapter,
+              operation,
+              parameter,
+              index,
+            ),
+          );
+        for (const [index, field] of (
+          contract.documentedResponseFields ?? []
+        ).entries())
+          evidence.push(
+            ...responseFieldEvidence(
+              source,
+              semanticHtmlAdapter,
+              operation,
+              field,
+              index,
+            ),
+          );
+        candidates.push({
+          id: operation,
+          contract,
+          sourceEvidenceIds: evidence
+            .slice(evidenceStart)
+            .map((item) => item.id),
+          confidence: 'high',
+        });
       }
       diagnostics.push(...structuredDiagnostics(contract, source.id));
     }
@@ -325,14 +580,18 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         severity: 'warning',
         message: 'The static HTML contains very little readable content.',
         sourceId: source.id,
-        suggestion: 'Check whether the documentation is rendered client-side or whether another source is available.',
+        suggestion:
+          'Check whether the documentation is rendered client-side or whether another source is available.',
       });
     }
 
     const completenessStates = contracts.map(completeness);
-    const resultCompleteness: ExtractionResult['completeness'] = completenessStates.every((state) => state === 'complete')
-      ? 'complete'
-      : completenessStates.every((state) => state === 'unavailable') ? 'unavailable' : 'partial';
+    const resultCompleteness: ExtractionResult['completeness'] =
+      completenessStates.every((state) => state === 'complete')
+        ? 'complete'
+        : completenessStates.every((state) => state === 'unavailable')
+          ? 'unavailable'
+          : 'partial';
 
     const result: ExtractionResult = {
       source,

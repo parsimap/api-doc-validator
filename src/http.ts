@@ -1,7 +1,21 @@
 import { performance } from 'node:perf_hooks';
 import { nowIso, safeJsonParse } from './util.js';
-import { collectSecrets, redactDeep, redactHeaders, redactUrl } from './redact.js';
-import type { Endpoint, Execution, ExecutionResponse, MaterializeConfig, MaterializedRequest, RequestInput, ResolvedValidatorConfig, VerificationCase } from './types.js';
+import {
+  collectSecrets,
+  redactDeep,
+  redactHeaders,
+  redactUrl,
+} from './redact.js';
+import type {
+  Endpoint,
+  Execution,
+  ExecutionResponse,
+  MaterializeConfig,
+  MaterializedRequest,
+  RequestInput,
+  ResolvedValidatorConfig,
+  VerificationCase,
+} from './types.js';
 import { executionSafety } from './execution-safety.js';
 
 const MAX_RUNTIME_REDIRECTS = 5;
@@ -17,66 +31,130 @@ export interface HttpExecutorDependencies {
 }
 
 class RuntimeRedirectError extends Error {
-  constructor(readonly status: number, readonly finalUrl: string, message: string) {
+  constructor(
+    readonly status: number,
+    readonly finalUrl: string,
+    message: string,
+  ) {
     super(message);
     // Stryker disable next-line StringLiteral: the executor recognizes these errors by class, never by name.
     this.name = 'RuntimeRedirectError';
   }
 }
 
-function withoutBodyHeaders(headers: Record<string, string> = {}): Record<string, string> {
-  return Object.fromEntries(Object.entries(headers).filter(([name]) => !['content-length', 'content-type', 'transfer-encoding'].includes(name.toLowerCase())));
+function withoutBodyHeaders(
+  headers: Record<string, string> = {},
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) =>
+        !['content-length', 'content-type', 'transfer-encoding'].includes(
+          name.toLowerCase(),
+        ),
+    ),
+  );
 }
 
-function redirectedRequest(request: MaterializedRequest, status: number, url: string): MaterializedRequest {
+function redirectedRequest(
+  request: MaterializedRequest,
+  status: number,
+  url: string,
+): MaterializedRequest {
   // Stryker disable next-line StringLiteral: redirects start from a request whose method is already upper-cased.
   const method = String(request.method ?? 'GET').toUpperCase();
-  const becomesGet = (status === 303 && method !== 'GET' && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST');
+  const becomesGet =
+    (status === 303 && method !== 'GET' && method !== 'HEAD') ||
+    ((status === 301 || status === 302) && method === 'POST');
   return becomesGet
     ? { method: 'GET', url, headers: withoutBodyHeaders(request.headers) }
     : { ...request, method, url };
 }
 
-async function fetchWithRedirectPolicy(request: MaterializedRequest, config: ResolvedValidatorConfig, signal: AbortSignal, dependencies: Pick<Required<HttpExecutorDependencies>, 'fetch'> & Pick<HttpExecutorDependencies, 'dispatcher'> & { beforeRedirect: (url: string) => Promise<void> }): Promise<{ response: Response; finalUrl: string }> {
+async function fetchWithRedirectPolicy(
+  request: MaterializedRequest,
+  config: ResolvedValidatorConfig,
+  signal: AbortSignal,
+  dependencies: Pick<Required<HttpExecutorDependencies>, 'fetch'> &
+    Pick<HttpExecutorDependencies, 'dispatcher'> & {
+      beforeRedirect: (url: string) => Promise<void>;
+    },
+): Promise<{ response: Response; finalUrl: string }> {
   const admittedOrigin = new URL(config.apiBaseUrl ?? request.url).origin;
   // Stryker disable next-line StringLiteral: execute always passes an upper-cased method, so this default is unreachable.
-  let current = { ...request, method: String(request.method ?? 'GET').toUpperCase(), headers: { ...(request.headers ?? {}) } };
+  let current = {
+    ...request,
+    method: String(request.method ?? 'GET').toUpperCase(),
+    headers: { ...(request.headers ?? {}) },
+  };
   for (let hop = 0; hop <= MAX_RUNTIME_REDIRECTS; hop += 1) {
     if (hop > 0) await dependencies.beforeRedirect(current.url);
     const init: RequestInit & { dispatcher?: unknown } = {
       method: current.method,
       headers: current.headers,
-      body: current.method === 'GET' || current.method === 'HEAD' ? undefined : current.body as BodyInit,
+      body:
+        current.method === 'GET' || current.method === 'HEAD'
+          ? undefined
+          : (current.body as BodyInit),
       redirect: 'manual',
       signal,
     };
     // Stryker disable next-line ConditionalExpression: an undefined dispatcher property is equivalent to omitting it for fetch.
-    if (dependencies.dispatcher !== undefined) init.dispatcher = dependencies.dispatcher;
+    if (dependencies.dispatcher !== undefined)
+      init.dispatcher = dependencies.dispatcher;
     const response = await dependencies.fetch(current.url, init);
-    if (!RUNTIME_REDIRECT_STATUSES.has(response.status)) return { response, finalUrl: current.url };
+    if (!RUNTIME_REDIRECT_STATUSES.has(response.status))
+      return { response, finalUrl: current.url };
 
     const location = response.headers.get('location');
     await response.body?.cancel();
-    if (!location) throw new RuntimeRedirectError(response.status, current.url, 'Redirect boundary failure: response has no Location header.');
+    if (!location)
+      throw new RuntimeRedirectError(
+        response.status,
+        current.url,
+        'Redirect boundary failure: response has no Location header.',
+      );
     let nextUrl: string;
-    try { nextUrl = new URL(location, current.url).toString(); }
-    catch { throw new RuntimeRedirectError(response.status, current.url, 'Redirect boundary failure: response has an invalid Location header.'); }
+    try {
+      nextUrl = new URL(location, current.url).toString();
+    } catch {
+      throw new RuntimeRedirectError(
+        response.status,
+        current.url,
+        'Redirect boundary failure: response has an invalid Location header.',
+      );
+    }
     if (new URL(nextUrl).origin !== admittedOrigin) {
-      throw new RuntimeRedirectError(response.status, nextUrl, 'Redirect boundary refused a target outside the configured API origin.');
+      throw new RuntimeRedirectError(
+        response.status,
+        nextUrl,
+        'Redirect boundary refused a target outside the configured API origin.',
+      );
     }
     if (hop === MAX_RUNTIME_REDIRECTS) {
-      throw new RuntimeRedirectError(response.status, nextUrl, `Redirect boundary exceeded the ${MAX_RUNTIME_REDIRECTS}-redirect limit.`);
+      throw new RuntimeRedirectError(
+        response.status,
+        nextUrl,
+        `Redirect boundary exceeded the ${MAX_RUNTIME_REDIRECTS}-redirect limit.`,
+      );
     }
     const next = redirectedRequest(current, response.status, nextUrl);
     const safety = executionSafety(next, config);
     if (!safety.executable) {
       // Stryker disable next-line StringLiteral: executionSafety gives a reason with every refusal, so the fallback is unreachable.
-      throw new RuntimeRedirectError(response.status, nextUrl, `Redirect boundary refused the redirected request: ${safety.reason ?? 'execution safety policy'}.`);
+      throw new RuntimeRedirectError(
+        response.status,
+        nextUrl,
+        `Redirect boundary refused the redirected request: ${safety.reason ?? 'execution safety policy'}.`,
+      );
     }
     current = next;
   }
   // Stryker disable next-line all: unreachable; the final hop either returns or throws the redirect-limit error.
-  throw new RuntimeRedirectError(0, current.url, 'Redirect boundary failed unexpectedly.');
+  throw new RuntimeRedirectError(
+    0,
+    current.url,
+    'Redirect boundary failed unexpectedly.',
+  );
 }
 
 class HostLimiter {
@@ -93,13 +171,21 @@ class HostLimiter {
     const host = new URL(url).host;
     const previous = this.chains.get(host) ?? Promise.resolve();
     let release!: () => void;
-    const current = new Promise<void>((resolve) => { release = resolve; });
-    this.chains.set(host, previous.then(() => current));
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.chains.set(
+      host,
+      previous.then(() => current),
+    );
     try {
       await previous;
       const last = this.lastStart.get(host);
       // Stryker disable next-line ConditionalExpression: without the guard the delay is NaN, which also skips the sleep.
-      const delay = last === undefined ? 0 : Math.max(0, this.minIntervalMs - (this.nowMs() - last));
+      const delay =
+        last === undefined
+          ? 0
+          : Math.max(0, this.minIntervalMs - (this.nowMs() - last));
       if (delay) await this.sleep(delay);
       this.lastStart.set(host, this.nowMs());
     } finally {
@@ -108,7 +194,10 @@ class HostLimiter {
   }
 }
 
-async function readBodyLimited(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean; bytes: number }> {
+async function readBodyLimited(
+  response: Response,
+  maxBytes: number,
+): Promise<{ text: string; truncated: boolean; bytes: number }> {
   if (!response.body) return { text: '', truncated: false, bytes: 0 };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -120,12 +209,21 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<{ 
     if (done) break;
     const remaining = maxBytes - bytes;
     // Stryker disable next-line ConditionalExpression,EqualityOperator,BlockStatement: with no budget left the slice below is empty and the overflow check truncates identically.
-    if (remaining <= 0) { truncated = true; await reader.cancel(); break; }
+    if (remaining <= 0) {
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
     // Stryker disable next-line ConditionalExpression,EqualityOperator: slicing a chunk to a budget it already fits returns the whole chunk.
-    const slice = value.byteLength > remaining ? value.slice(0, remaining) : value;
+    const slice =
+      value.byteLength > remaining ? value.slice(0, remaining) : value;
     bytes += slice.byteLength;
     text += decoder.decode(slice, { stream: true });
-    if (value.byteLength > remaining) { truncated = true; await reader.cancel(); break; }
+    if (value.byteLength > remaining) {
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
   }
   // A cut can split a multi-byte character; drop that partial sequence instead of flushing it as U+FFFD.
   if (!truncated) text += decoder.decode();
@@ -133,27 +231,67 @@ async function readBodyLimited(response: Response, maxBytes: number): Promise<{ 
 }
 
 function responseHeaders(response: Response): Record<string, string> {
-  const keep = ['content-type', 'content-length', 'cache-control', 'etag', 'x-request-id', 'x-correlation-id'];
-  return Object.fromEntries(keep.map((k) => [k, response.headers.get(k)]).filter(([, v]) => v != null));
+  const keep = [
+    'content-type',
+    'content-length',
+    'cache-control',
+    'etag',
+    'x-request-id',
+    'x-correlation-id',
+  ];
+  return Object.fromEntries(
+    keep.map((k) => [k, response.headers.get(k)]).filter(([, v]) => v != null),
+  );
 }
 
 function shouldRetry(method: string, result: ExecutionResponse): boolean {
-  const idempotent = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS', 'TRACE'].includes(method);
-  return idempotent && (result.networkError === true || result.status === 429 || (typeof result.status === 'number' && result.status >= 500));
+  const idempotent = [
+    'GET',
+    'HEAD',
+    'PUT',
+    'DELETE',
+    'OPTIONS',
+    'TRACE',
+  ].includes(method);
+  return (
+    idempotent &&
+    (result.networkError === true ||
+      result.status === 429 ||
+      (typeof result.status === 'number' && result.status >= 500))
+  );
 }
 
-export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies: HttpExecutorDependencies = {}): { execute: (request: MaterializedRequest, meta?: Partial<VerificationCase>) => Promise<Execution> } {
+export function createHttpExecutor(
+  config: ResolvedValidatorConfig,
+  dependencies: HttpExecutorDependencies = {},
+): {
+  execute: (
+    request: MaterializedRequest,
+    meta?: Partial<VerificationCase>,
+  ) => Promise<Execution>;
+} {
   const nowMs = dependencies.nowMs ?? Date.now;
-  const monotonicNowMs = dependencies.monotonicNowMs ?? (() => performance.now());
-  const sleep = dependencies.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-  const limiter = new HostLimiter(config.request.minIntervalMsPerHost, nowMs, sleep);
+  const monotonicNowMs =
+    dependencies.monotonicNowMs ?? (() => performance.now());
+  const sleep =
+    dependencies.sleep ??
+    ((milliseconds: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const limiter = new HostLimiter(
+    config.request.minIntervalMsPerHost,
+    nowMs,
+    sleep,
+  );
   const fetchDependencies = {
     fetch: dependencies.fetch ?? globalThis.fetch,
     dispatcher: dependencies.dispatcher,
     beforeRedirect: (url: string) => limiter.wait(url),
   };
 
-  async function execute(request: MaterializedRequest, meta: Partial<VerificationCase> = {}): Promise<Execution> {
+  async function execute(
+    request: MaterializedRequest,
+    meta: Partial<VerificationCase> = {},
+  ): Promise<Execution> {
     // Read per request: credentials acquired during the run join the redaction set as they appear.
     const secrets = collectSecrets(config);
     const method = String(request.method ?? 'GET').toUpperCase();
@@ -162,14 +300,25 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
     for (let attempt = 0; attempt <= config.request.retries; attempt++) {
       await limiter.wait(request.url);
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), config.request.timeoutMs);
+      const timeout = setTimeout(
+        () => controller.abort(),
+        config.request.timeoutMs,
+      );
       const startedAt = nowIso();
       const started = monotonicNowMs();
       let result: ExecutionResponse;
       try {
-        const fetched = await fetchWithRedirectPolicy({ ...request, method }, config, controller.signal, fetchDependencies);
+        const fetched = await fetchWithRedirectPolicy(
+          { ...request, method },
+          config,
+          controller.signal,
+          fetchDependencies,
+        );
         const response = fetched.response;
-        const body = await readBodyLimited(response, config.request.maxResponseBytes);
+        const body = await readBodyLimited(
+          response,
+          config.request.maxResponseBytes,
+        );
         const parsed = safeJsonParse(body.text);
         result = {
           attempt: attempt + 1,
@@ -188,7 +337,8 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
           networkError: false,
         };
       } catch (error) {
-        const redirectFailure = error instanceof RuntimeRedirectError ? error : undefined;
+        const redirectFailure =
+          error instanceof RuntimeRedirectError ? error : undefined;
         result = {
           attempt: attempt + 1,
           startedAt,
@@ -198,14 +348,20 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
           ok: false,
           finalUrl: redirectFailure?.finalUrl,
           networkError: !redirectFailure,
-          error: error instanceof Error && error.name === 'AbortError' ? `Timeout after ${config.request.timeoutMs}ms` : error instanceof Error ? error.message : String(error),
+          error:
+            error instanceof Error && error.name === 'AbortError'
+              ? `Timeout after ${config.request.timeoutMs}ms`
+              : error instanceof Error
+                ? error.message
+                : String(error),
         };
       } finally {
         clearTimeout(timeout);
       }
       attempts.push(result);
       // Stryker disable next-line ConditionalExpression: the loop bound ends the final attempt either way.
-      if (!shouldRetry(method, result) || attempt === config.request.retries) break;
+      if (!shouldRetry(method, result) || attempt === config.request.retries)
+        break;
     }
 
     const final = attempts.at(-1);
@@ -220,7 +376,9 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
         method,
         url: redactUrl(request.url, secrets),
         headers: redactHeaders(request.headers, secrets),
-        body: request.body ? redactDeep(request.body, secrets, 'body') : undefined,
+        body: request.body
+          ? redactDeep(request.body, secrets, 'body')
+          : undefined,
       },
       attempts: attempts.map((a) => redactDeep(a, secrets)),
       response: redactDeep(final, secrets) as Execution['response'],
@@ -230,12 +388,20 @@ export function createHttpExecutor(config: ResolvedValidatorConfig, dependencies
   return { execute };
 }
 
-export function materializeRequest(input: RequestInput, endpoint: Endpoint | null, config: MaterializeConfig): MaterializedRequest {
-  const method = String(input.method ?? endpoint?.method ?? 'GET').toUpperCase();
+export function materializeRequest(
+  input: RequestInput,
+  endpoint: Endpoint | null,
+  config: MaterializeConfig,
+): MaterializedRequest {
+  const method = String(
+    input.method ?? endpoint?.method ?? 'GET',
+  ).toUpperCase();
   let url;
   try {
     url = new URL(input.url);
-    const docsOrigin = config.docsRoot ? new URL(config.docsRoot).origin : undefined;
+    const docsOrigin = config.docsRoot
+      ? new URL(config.docsRoot).origin
+      : undefined;
     if (config.apiBaseUrl && url.origin === docsOrigin) {
       url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
     }
@@ -249,8 +415,13 @@ export function materializeRequest(input: RequestInput, endpoint: Endpoint | nul
 
   for (const [key, value] of Object.entries(config.auth.query ?? {})) {
     const current = url.searchParams.get(key);
-    const unresolved = current != null && /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(current);
-    if (!url.searchParams.has(key) || unresolved) url.searchParams.set(key, value);
+    const unresolved =
+      current != null &&
+      /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(
+        current,
+      );
+    if (!url.searchParams.has(key) || unresolved)
+      url.searchParams.set(key, value);
   }
 
   const headers = {

@@ -7,7 +7,8 @@ import { isCredentialPlaceholder } from '../redact.js';
  */
 export const CREDENTIAL_EXAMPLE = '{{credential}}';
 
-const SENSITIVE_NAME = /(?:^|[-_])(?:api[-_]?key|key|authorization|token|secret|password|credential)(?:$|[-_])/i;
+const SENSITIVE_NAME =
+  /(?:^|[-_])(?:api[-_]?key|key|authorization|token|secret|password|credential)(?:$|[-_])/i;
 
 export function isCredentialParameterName(name: string): boolean {
   return SENSITIVE_NAME.test(name);
@@ -24,21 +25,47 @@ export interface CredentialLocations {
  * locations in any source is a credential, whatever the parameter is called.
  */
 export function configuredCredentialLocations(
-  auth: { headers?: Record<string, string>; query?: Record<string, string>; type?: string; in?: string; name?: string } | undefined,
+  auth:
+    | {
+        headers?: Record<string, string>;
+        query?: Record<string, string>;
+        type?: string;
+        in?: string;
+        name?: string;
+      }
+    | undefined,
   pluginNames: { headers?: readonly string[]; query?: readonly string[] } = {},
 ): CredentialLocations {
-  const query = [...Object.keys(auth?.query ?? {}), ...(pluginNames.query ?? [])];
-  const headers = [...Object.keys(auth?.headers ?? {}), ...(pluginNames.headers ?? [])];
+  const query = [
+    ...Object.keys(auth?.query ?? {}),
+    ...(pluginNames.query ?? []),
+  ];
+  const headers = [
+    ...Object.keys(auth?.headers ?? {}),
+    ...(pluginNames.headers ?? []),
+  ];
   // An api-key whose value is still empty is not resolved into auth.query/headers, but its location is known.
-  if (auth?.type === 'api-key' && auth.name) (auth.in === 'query' ? query : headers).push(auth.name);
-  if (auth?.type === 'bearer' || auth?.type === 'basic') headers.push('authorization');
+  if (auth?.type === 'api-key' && auth.name)
+    (auth.in === 'query' ? query : headers).push(auth.name);
+  if (auth?.type === 'bearer' || auth?.type === 'basic')
+    headers.push('authorization');
   if (auth?.type === 'cookie') headers.push('cookie');
-  return { query: [...new Set(query.map((name) => name.toLowerCase()))], headers: [...new Set(headers.map((name) => name.toLowerCase()))] };
+  return {
+    query: [...new Set(query.map((name) => name.toLowerCase()))],
+    headers: [...new Set(headers.map((name) => name.toLowerCase()))],
+  };
 }
 
-export function isCredentialLocation(locations: CredentialLocations | undefined, location: 'query' | 'header', name: string): boolean {
+export function isCredentialLocation(
+  locations: CredentialLocations | undefined,
+  location: 'query' | 'header',
+  name: string,
+): boolean {
   const names = location === 'query' ? locations?.query : locations?.headers;
-  return isCredentialParameterName(name) || Boolean(names?.includes(name.toLowerCase()));
+  return (
+    isCredentialParameterName(name) ||
+    Boolean(names?.includes(name.toLowerCase()))
+  );
 }
 
 /**
@@ -46,8 +73,15 @@ export function isCredentialLocation(locations: CredentialLocations | undefined,
  * these is a contract fact, so they share one representation before reconciliation: placeholders
  * no longer conflict with each other, and no secret value is recorded as evidence.
  */
-export function credentialSafeExample(name: string, value: JsonValue | undefined): JsonValue | undefined {
+export function credentialSafeExample(
+  name: string,
+  value: JsonValue | undefined,
+): JsonValue | undefined {
   if (value === undefined) return value;
-  if (isCredentialParameterName(name) || (typeof value === 'string' && isCredentialPlaceholder(value))) return CREDENTIAL_EXAMPLE;
+  if (
+    isCredentialParameterName(name) ||
+    (typeof value === 'string' && isCredentialPlaceholder(value))
+  )
+    return CREDENTIAL_EXAMPLE;
   return value;
 }

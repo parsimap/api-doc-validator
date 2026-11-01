@@ -19,12 +19,16 @@ test('normalizes table and request-example values to declared JSON types', () =>
       </main>`,
   });
 
-  const details = contract.parameters.find((parameter) => parameter.name === 'details');
+  const details = contract.parameters.find(
+    (parameter) => parameter.name === 'details',
+  );
   assert.equal(details.example, true);
   assert.equal(details.default, false);
   assert.deepEqual(details.allowedValues, [true, false]);
 
-  const limit = contract.parameters.find((parameter) => parameter.name === 'limit');
+  const limit = contract.parameters.find(
+    (parameter) => parameter.name === 'limit',
+  );
   assert.equal(limit.example, 1);
   assert.equal(limit.default, 0);
   assert.deepEqual(limit.allowedValues, [0, 1, 2, 3]);
@@ -49,9 +53,20 @@ test('retains general Request parameters and stronger optional subsection eviden
       <pre>curl 'https://api.example.test/metrics/summary?key=x&amp;source=primary&amp;input=sample'</pre>
     </main>`,
   });
-  assert.deepEqual(contract.parameters.map((parameter) => parameter.name), ['key', 'source', 'input', 'input1', 'input2', 'request_id']);
-  assert.equal(contract.parameters.find((parameter) => parameter.name === 'source').required, undefined);
-  assert.equal(contract.parameters.find((parameter) => parameter.name === 'request_id').required, false);
+  assert.deepEqual(
+    contract.parameters.map((parameter) => parameter.name),
+    ['key', 'source', 'input', 'input1', 'input2', 'request_id'],
+  );
+  assert.equal(
+    contract.parameters.find((parameter) => parameter.name === 'source')
+      .required,
+    undefined,
+  );
+  assert.equal(
+    contract.parameters.find((parameter) => parameter.name === 'request_id')
+      .required,
+    false,
+  );
 });
 
 test('prefers a documented URL template and matches path parameter locations', () => {
@@ -67,9 +82,17 @@ test('prefers a documented URL template and matches path parameter locations', (
       <pre>curl 'https://api.example.test/assets/image/2/logo/dark'</pre>
     </main>`,
   });
-  assert.equal(contract.endpoint.path, '/assets/{kind}/{version}/{name}/{variant}');
-  assert.ok(contract.parameters.every((parameter) => parameter.location === 'path'));
-  assert.equal(contract.sampleRequests[0].url, 'https://api.example.test/assets/image/2/logo/dark');
+  assert.equal(
+    contract.endpoint.path,
+    '/assets/{kind}/{version}/{name}/{variant}',
+  );
+  assert.ok(
+    contract.parameters.every((parameter) => parameter.location === 'path'),
+  );
+  assert.equal(
+    contract.sampleRequests[0].url,
+    'https://api.example.test/assets/image/2/logo/dark',
+  );
 });
 
 test('extracts a documented Blob image response as a complete binary contract', () => {
@@ -80,7 +103,10 @@ test('extracts a documented Blob image response as a complete binary contract', 
       <h2>Response</h2><code>Blob</code></main>`,
   });
   assert.deepEqual(contract.documentedResponse, {
-    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'],
+    kind: 'binary',
+    type: 'string',
+    format: 'binary',
+    mediaTypes: ['image/*'],
     evidence: { class: 'documented', source: 'section:response' },
   });
   assert.equal(contract.sourceCompleteness.responses.status, 'complete');
@@ -94,7 +120,10 @@ test('extracts a binary response stated in response-section prose as a complete 
       <h2>Response</h2><p>A successful response body is a binary PNG image. Read it as a blob or byte array; it is not JSON.</p></main>`,
   });
   assert.deepEqual(contract.documentedResponse, {
-    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'],
+    kind: 'binary',
+    type: 'string',
+    format: 'binary',
+    mediaTypes: ['image/*'],
     evidence: { class: 'documented', source: 'section:response' },
   });
   assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
@@ -107,7 +136,10 @@ test('a response body stated as application/octet-stream is a binary contract', 
       <h2>Response</h2><p>The response body is application/octet-stream.</p></main>`,
   });
   assert.deepEqual(contract.documentedResponse, {
-    kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['application/octet-stream'],
+    kind: 'binary',
+    type: 'string',
+    format: 'binary',
+    mediaTypes: ['application/octet-stream'],
     evidence: { class: 'documented', source: 'section:response' },
   });
   assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
@@ -140,7 +172,10 @@ test('drops sentence punctuation from documented defaults', () => {
       <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
       <tr><td>limit</td><td>integer</td><td>Maximum results. Default: <code>20</code>.</td></tr></table></main>`,
   });
-  assert.equal(contract.parameters.find((parameter) => parameter.name === 'limit').default, 20);
+  assert.equal(
+    contract.parameters.find((parameter) => parameter.name === 'limit').default,
+    20,
+  );
 });
 
 test('decodes path templates discovered from request examples', () => {
@@ -150,7 +185,11 @@ test('decodes path templates discovered from request examples', () => {
       <table><tr><th>Parameter</th><th>Type</th></tr><tr><td>invoice_id</td><td>string</td></tr></table></main>`,
   });
   assert.equal(contract.endpoint.path, '/invoices/{invoice_id}');
-  assert.equal(contract.parameters.find((parameter) => parameter.name === 'invoice_id').location, 'path');
+  assert.equal(
+    contract.parameters.find((parameter) => parameter.name === 'invoice_id')
+      .location,
+    'path',
+  );
 });
 
 test('reads Minimum/Maximum table columns as typed bounds and plans boundary probes for them', async () => {
@@ -170,7 +209,8 @@ test('reads Minimum/Maximum table columns as typed bounds and plans boundary pro
         </table>
       </main>`,
   });
-  const parameter = (name: string) => contract.parameters.find((p) => p.name === name);
+  const parameter = (name: string) =>
+    contract.parameters.find((p) => p.name === name);
   assert.equal(parameter('limit').min, 1);
   assert.equal(parameter('limit').max, 5);
   assert.equal(parameter('ratio').min, 0.5);
@@ -181,23 +221,66 @@ test('reads Minimum/Maximum table columns as typed bounds and plans boundary pro
   assert.equal(parameter('size').min, 'about ten');
 
   const plan = generateVerificationCases(contract, {
-    docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth: { headers: {}, query: {} }, request: { userAgent: 'test' },
-    probe: { maxGeneratedPerEndpoint: 20, testOptionalOmission: true, testRequiredOmission: true, testBooleans: true, testEnums: true, testInvalidEnums: true, testDocumentedBounds: true },
+    docsRoot: 'https://docs.example.test/',
+    apiBaseUrl: 'https://api.example.test/',
+    auth: { headers: {}, query: {} },
+    request: { userAgent: 'test' },
+    probe: {
+      maxGeneratedPerEndpoint: 20,
+      testOptionalOmission: true,
+      testRequiredOmission: true,
+      testBooleans: true,
+      testEnums: true,
+      testInvalidEnums: true,
+      testDocumentedBounds: true,
+    },
   });
-  const boundaries = plan.cases.filter((c) => c.rule === 'documented-boundary' && c.parameter === 'limit');
-  assert.deepEqual(boundaries.map((c) => new URL(c.request.url).searchParams.get('limit')).sort(), ['1', '5']);
+  const boundaries = plan.cases.filter(
+    (c) => c.rule === 'documented-boundary' && c.parameter === 'limit',
+  );
+  assert.deepEqual(
+    boundaries
+      .map((c) => new URL(c.request.url).searchParams.get('limit'))
+      .sort(),
+    ['1', '5'],
+  );
   assert.ok(plan.cases.some((c) => c.id === 'min-ratio-0-5'));
 
   // An ambiguous bound is never sent: it is listed in the reviewable plan as an omission instead.
-  assert.ok(!plan.cases.some((c) => c.parameter === 'size' && c.rule === 'documented-boundary'));
-  assert.ok(plan.cases.every((c) => !new URL(c.request.url).searchParams.get('size')?.includes('about')));
-  assert.match(plan.omissionReasons['min-size-about-ten'], /documented min for size \("about ten"\) is not a finite number/);
+  assert.ok(
+    !plan.cases.some(
+      (c) => c.parameter === 'size' && c.rule === 'documented-boundary',
+    ),
+  );
+  assert.ok(
+    plan.cases.every(
+      (c) =>
+        !new URL(c.request.url).searchParams.get('size')?.includes('about'),
+    ),
+  );
+  assert.match(
+    plan.omissionReasons['min-size-about-ten'],
+    /documented min for size \("about ten"\) is not a finite number/,
+  );
   const artifact = buildProbePlanArtifact('operation:get:/api/widgets', plan, {
-    dryRun: false, allowWriteMethods: false, auth: { headers: {}, query: {} }, probe: { maxGeneratedPerEndpoint: 20 },
+    dryRun: false,
+    allowWriteMethods: false,
+    auth: { headers: {}, query: {} },
+    probe: { maxGeneratedPerEndpoint: 20 },
   } as unknown as ResolvedValidatorConfig);
   assert.ok(!artifact.cases.some((c) => c.id === 'min-size-about-ten'));
-  assert.deepEqual(artifact.omitted.find((c) => c.id === 'min-size-about-ten'), {
-    id: 'min-size-about-ten', rule: 'documented-boundary', parameter: 'size', reason: plan.omissionReasons['min-size-about-ten'],
-  });
-  assert.ok(artifact.cases.filter((c) => c.rule === 'documented-boundary').every((c) => c.safety.classification === 'executable'));
+  assert.deepEqual(
+    artifact.omitted.find((c) => c.id === 'min-size-about-ten'),
+    {
+      id: 'min-size-about-ten',
+      rule: 'documented-boundary',
+      parameter: 'size',
+      reason: plan.omissionReasons['min-size-about-ten'],
+    },
+  );
+  assert.ok(
+    artifact.cases
+      .filter((c) => c.rule === 'documented-boundary')
+      .every((c) => c.safety.classification === 'executable'),
+  );
 });

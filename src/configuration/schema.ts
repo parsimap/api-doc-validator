@@ -1,8 +1,16 @@
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
-import { HEADING_ROLES, PARAMETER_COLUMN_ROLES, RESPONSE_COLUMN_ROLES, type ConfigurationIssue } from './model.js';
+import {
+  HEADING_ROLES,
+  PARAMETER_COLUMN_ROLES,
+  RESPONSE_COLUMN_ROLES,
+  type ConfigurationIssue,
+} from './model.js';
 import { readinessConfigurationSchema } from './readiness.js';
 
-const stringList = { type: 'array', items: { type: 'string', minLength: 1 } } as const;
+const stringList = {
+  type: 'array',
+  items: { type: 'string', minLength: 1 },
+} as const;
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 
 function aliasMap(roles: readonly string[]) {
@@ -148,11 +156,19 @@ export const reconciliationSchema = {
             minProperties: 1,
             properties: {
               sources: { type: 'array', minItems: 1, items: nonEmptyString },
-              modalities: { type: 'array', minItems: 1, items: { enum: ['declared', 'observed', 'decided', 'derived'] } },
+              modalities: {
+                type: 'array',
+                minItems: 1,
+                items: { enum: ['declared', 'observed', 'decided', 'derived'] },
+              },
             },
             additionalProperties: false,
           },
-          stages: { type: 'array', minItems: 1, items: { enum: ['planning', 'resolved'] } },
+          stages: {
+            type: 'array',
+            minItems: 1,
+            items: { enum: ['planning', 'resolved'] },
+          },
         },
         additionalProperties: false,
       },
@@ -211,7 +227,10 @@ export const configurationFileSchema = {
         booleanField: {
           type: 'object',
           required: ['path'],
-          properties: { path: nonEmptyString, acceptedValue: { type: 'boolean' } },
+          properties: {
+            path: nonEmptyString,
+            acceptedValue: { type: 'boolean' },
+          },
           additionalProperties: false,
         },
         applicationStatus: {
@@ -229,7 +248,9 @@ export const configurationFileSchema = {
     auth: {
       type: 'object',
       properties: {
-        type: { enum: ['static', 'bearer', 'basic', 'api-key', 'cookie', 'plugin'] },
+        type: {
+          enum: ['static', 'bearer', 'basic', 'api-key', 'cookie', 'plugin'],
+        },
         headers: { type: 'object', additionalProperties: { type: 'string' } },
         query: { type: 'object', additionalProperties: { type: 'string' } },
         token: { type: 'string' },
@@ -242,14 +263,21 @@ export const configurationFileSchema = {
       },
       additionalProperties: false,
     },
-    manualOverrides: { type: 'object', additionalProperties: { type: 'object' } },
+    manualOverrides: {
+      type: 'object',
+      additionalProperties: { type: 'object' },
+    },
     sources: { type: 'array', items: sourceSchema },
     profiles: { type: 'object', additionalProperties: profileSchema },
     reconciliation: reconciliationSchema,
     readiness: readinessConfigurationSchema,
     openapiOutput: {
       type: 'object',
-      properties: { enabled: { type: 'boolean' }, title: nonEmptyString, version: nonEmptyString },
+      properties: {
+        enabled: { type: 'boolean' },
+        title: nonEmptyString,
+        version: nonEmptyString,
+      },
       additionalProperties: false,
     },
     plugins: { type: 'array', items: pluginSchema },
@@ -322,18 +350,34 @@ function editDistance(left: string, right: string): number {
     row[0] = i;
     for (let j = 1; j <= b.length; j++) {
       const current = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row[j] = Math.min(
+        row[j] + 1,
+        row[j - 1] + 1,
+        previous + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
       previous = current;
     }
   }
   return row[b.length];
 }
 
-export function closestName(name: string, candidates: readonly string[]): string | undefined {
+export function closestName(
+  name: string,
+  candidates: readonly string[],
+): string | undefined {
   const ranked = candidates
-    .map((candidate) => ({ candidate, distance: editDistance(name, candidate) }))
-    .filter(({ distance, candidate }) => distance <= Math.max(2, Math.floor(candidate.length / 3)))
-    .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate));
+    .map((candidate) => ({
+      candidate,
+      distance: editDistance(name, candidate),
+    }))
+    .filter(
+      ({ distance, candidate }) =>
+        distance <= Math.max(2, Math.floor(candidate.length / 3)),
+    )
+    .sort(
+      (a, b) =>
+        a.distance - b.distance || a.candidate.localeCompare(b.candidate),
+    );
   return ranked[0]?.candidate;
 }
 
@@ -345,9 +389,12 @@ export function issuePath(instancePath: string, property?: string): string {
 
 function issueFromError(error: ErrorObject): ConfigurationIssue {
   if (error.keyword === 'additionalProperties') {
-    const property = String((error.params as { additionalProperty: string }).additionalProperty);
+    const property = String(
+      (error.params as { additionalProperty: string }).additionalProperty,
+    );
     const context = renameContext(error.instancePath);
-    const renamed = context === undefined ? undefined : RENAMED_FIELDS[context]?.[property];
+    const renamed =
+      context === undefined ? undefined : RENAMED_FIELDS[context]?.[property];
     if (renamed) {
       return {
         path: issuePath(error.instancePath, property),
@@ -355,25 +402,45 @@ function issueFromError(error: ErrorObject): ConfigurationIssue {
         suggestion: `Rename "${property}" to "${renamed}"`,
       };
     }
-    const known = Object.keys(((error.parentSchema ?? {}) as { properties?: Record<string, unknown> }).properties ?? {});
+    const known = Object.keys(
+      ((error.parentSchema ?? {}) as { properties?: Record<string, unknown> })
+        .properties ?? {},
+    );
     const closest = closestName(property, known);
     return {
       path: issuePath(error.instancePath, property),
       message: `Unknown field "${property}".`,
-      suggestion: closest ? `Did you mean "${closest}"?` : known.length ? `Supported fields: ${known.join(', ')}` : undefined,
+      suggestion: closest
+        ? `Did you mean "${closest}"?`
+        : known.length
+          ? `Supported fields: ${known.join(', ')}`
+          : undefined,
     };
   }
   if (error.keyword === 'enum') {
-    return { path: issuePath(error.instancePath), message: `must be one of ${((error.params as { allowedValues: unknown[] }).allowedValues).map((value) => JSON.stringify(value)).join(', ')}` };
+    return {
+      path: issuePath(error.instancePath),
+      message: `must be one of ${(error.params as { allowedValues: unknown[] }).allowedValues.map((value) => JSON.stringify(value)).join(', ')}`,
+    };
   }
-  return { path: issuePath(error.instancePath), message: error.message ?? 'is invalid' };
+  return {
+    path: issuePath(error.instancePath),
+    message: error.message ?? 'is invalid',
+  };
 }
 
-const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, verbose: true });
+const ajv = new Ajv2020({
+  allErrors: true,
+  strict: false,
+  allowUnionTypes: true,
+  verbose: true,
+});
 const validateConfigurationSchema = ajv.compile(configurationFileSchema);
 
 /** Validates the shape of a configuration file before any defaults are merged. */
-export function validateConfigurationShape(value: unknown): ConfigurationIssue[] {
+export function validateConfigurationShape(
+  value: unknown,
+): ConfigurationIssue[] {
   if (validateConfigurationSchema(value)) return [];
   const issues = (validateConfigurationSchema.errors ?? [])
     // `anyOf` and `if` wrappers repeat the useful branch errors.

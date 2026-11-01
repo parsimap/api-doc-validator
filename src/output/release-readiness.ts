@@ -1,13 +1,21 @@
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import { operationId as toOperationId } from '../evidence/identity.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
-import { READINESS_GATE_IDS, type ReadinessGateId } from '../configuration/readiness.js';
-import type { InventoryArtifact, InventoryEntry, InventoryReadiness } from './run-artifacts.js';
+import {
+  READINESS_GATE_IDS,
+  type ReadinessGateId,
+} from '../configuration/readiness.js';
+import type {
+  InventoryArtifact,
+  InventoryEntry,
+  InventoryReadiness,
+} from './run-artifacts.js';
 import { RELEASE_READINESS_SCHEMA_VERSION } from './artifact-schemas.js';
 
 export { RELEASE_READINESS_SCHEMA_VERSION } from './artifact-schemas.js';
 
-export type ReadinessGateOutcome = 'pass' | 'excepted' | 'review-required' | 'blocked';
+export type ReadinessGateOutcome =
+  'pass' | 'excepted' | 'review-required' | 'blocked';
 type UnmetOutcome = 'review-required' | 'blocked';
 
 export interface ReadinessException {
@@ -19,7 +27,9 @@ export interface ReadinessException {
 }
 
 export interface ReadinessConfiguration {
-  gates?: Partial<Record<ReadinessGateId, { enabled?: boolean; unmet?: UnmetOutcome }>>;
+  gates?: Partial<
+    Record<ReadinessGateId, { enabled?: boolean; unmet?: UnmetOutcome }>
+  >;
   exceptions?: ReadinessException[];
 }
 
@@ -29,7 +39,12 @@ export interface ReadinessGate {
   summary: string;
   references: string[];
   /** Present when an approved exception, not the evidence, let the gate pass. */
-  exception?: { reason: string; approvedBy: string; references: string[]; unmetOutcome: UnmetOutcome };
+  exception?: {
+    reason: string;
+    approvedBy: string;
+    references: string[];
+    unmetOutcome: UnmetOutcome;
+  };
 }
 
 export interface OperationReadiness {
@@ -44,7 +59,12 @@ export interface ReleaseReadinessArtifact {
   outcome: Exclude<InventoryReadiness, 'not-evaluated'>;
   summary: string;
   configuration: {
-    gates: Array<{ id: ReadinessGateId; enabled: boolean; unmet: UnmetOutcome; configured: boolean }>;
+    gates: Array<{
+      id: ReadinessGateId;
+      enabled: boolean;
+      unmet: UnmetOutcome;
+      configured: boolean;
+    }>;
     exceptions: number;
   };
   operations: OperationReadiness[];
@@ -80,51 +100,148 @@ function evaluateGates(
   sourceConflicts: readonly SourceConflict[],
   baselines: ReadonlyMap<string, boolean> | undefined,
 ): Partial<Record<ReadinessGateId, GateEvaluation>> {
-  const resolved = resolvedContracts.filter((candidate) => candidate.operationId === operation.operationId);
-  const conflicts = sourceConflicts.filter((conflict) => conflict.subjectId.startsWith(`${operation.operationId}#`));
-  const selectedClaimGroups = new Set(resolved.flatMap((candidate) => candidate.reconciliationBasis
-    .filter((resolution) => resolution.status === 'selected')
-    .map((resolution) => resolution.claimGroupId)));
-  const unresolvedConflicts = conflicts.filter((conflict) => !selectedClaimGroups.has(conflict.claimGroupId));
+  const resolved = resolvedContracts.filter(
+    (candidate) => candidate.operationId === operation.operationId,
+  );
+  const conflicts = sourceConflicts.filter((conflict) =>
+    conflict.subjectId.startsWith(`${operation.operationId}#`),
+  );
+  const selectedClaimGroups = new Set(
+    resolved.flatMap((candidate) =>
+      candidate.reconciliationBasis
+        .filter((resolution) => resolution.status === 'selected')
+        .map((resolution) => resolution.claimGroupId),
+    ),
+  );
+  const unresolvedConflicts = conflicts.filter(
+    (conflict) => !selectedClaimGroups.has(conflict.claimGroupId),
+  );
   const validation = operation.validationResult;
   const report = [operation.artifacts.report];
   const gates: Partial<Record<ReadinessGateId, GateEvaluation>> = {
-    'resolved-contract': resolved.length === 1 && resolved[0].publicationCandidate
-      ? { state: 'met', summary: 'One resolved publication candidate is available.', references: [operation.artifacts.resolvedContract].filter((reference): reference is string => Boolean(reference)) }
-      : { state: 'unmet', summary: resolved.length === 1 ? 'The resolved contract still contains unresolved claims.' : `Expected one resolved contract candidate but found ${resolved.length}.`, references: operation.artifacts.resolvedContractCandidates ?? [operation.artifacts.resolvedContract].filter((reference): reference is string => Boolean(reference)) },
-    'runtime-validation': validation === 'pass'
-      ? { state: 'met', summary: 'Collected runtime validation passed.', references: report }
-      : { state: validation === 'fail' || validation === 'execution-error' ? 'unmet' : 'soft', summary: `Runtime validation outcome is ${validation}.`, references: report },
-    'high-severity-findings': operation.highSeverityFindingCount > 0
-      ? { state: 'unmet', summary: `${operation.highSeverityFindingCount} high-severity findings remain open.`, references: ['findings.json'] }
-      : { state: 'met', summary: 'No high-severity findings remain open.', references: ['findings.json'] },
-    'pending-decisions': operation.pendingDecisionCount > 0
-      ? { state: 'unmet', summary: `${operation.pendingDecisionCount} decisions require review.`, references: ['decisions.json'] }
-      : { state: 'met', summary: 'No decisions are pending.', references: ['decisions.json'] },
-    'source-conflicts': unresolvedConflicts.length > 0
-      ? { state: 'unmet', summary: `${unresolvedConflicts.length} source conflicts remain unresolved.`, references: ['source-conflicts.json'] }
-      : { state: 'met', summary: conflicts.length ? `${conflicts.length} visible source conflicts have explicit reconciliation.` : 'No source conflicts remain for this operation.', references: ['source-conflicts.json'] },
-    'response-extraction': operation.responseExtractionCompleteness === 'complete'
-      ? { state: 'met', summary: 'Response extraction is complete.', references: report }
-      : { state: 'unmet', summary: `Response extraction is ${operation.responseExtractionCompleteness}.`, references: report },
+    'resolved-contract':
+      resolved.length === 1 && resolved[0].publicationCandidate
+        ? {
+            state: 'met',
+            summary: 'One resolved publication candidate is available.',
+            references: [operation.artifacts.resolvedContract].filter(
+              (reference): reference is string => Boolean(reference),
+            ),
+          }
+        : {
+            state: 'unmet',
+            summary:
+              resolved.length === 1
+                ? 'The resolved contract still contains unresolved claims.'
+                : `Expected one resolved contract candidate but found ${resolved.length}.`,
+            references:
+              operation.artifacts.resolvedContractCandidates ??
+              [operation.artifacts.resolvedContract].filter(
+                (reference): reference is string => Boolean(reference),
+              ),
+          },
+    'runtime-validation':
+      validation === 'pass'
+        ? {
+            state: 'met',
+            summary: 'Collected runtime validation passed.',
+            references: report,
+          }
+        : {
+            state:
+              validation === 'fail' || validation === 'execution-error'
+                ? 'unmet'
+                : 'soft',
+            summary: `Runtime validation outcome is ${validation}.`,
+            references: report,
+          },
+    'high-severity-findings':
+      operation.highSeverityFindingCount > 0
+        ? {
+            state: 'unmet',
+            summary: `${operation.highSeverityFindingCount} high-severity findings remain open.`,
+            references: ['findings.json'],
+          }
+        : {
+            state: 'met',
+            summary: 'No high-severity findings remain open.',
+            references: ['findings.json'],
+          },
+    'pending-decisions':
+      operation.pendingDecisionCount > 0
+        ? {
+            state: 'unmet',
+            summary: `${operation.pendingDecisionCount} decisions require review.`,
+            references: ['decisions.json'],
+          }
+        : {
+            state: 'met',
+            summary: 'No decisions are pending.',
+            references: ['decisions.json'],
+          },
+    'source-conflicts':
+      unresolvedConflicts.length > 0
+        ? {
+            state: 'unmet',
+            summary: `${unresolvedConflicts.length} source conflicts remain unresolved.`,
+            references: ['source-conflicts.json'],
+          }
+        : {
+            state: 'met',
+            summary: conflicts.length
+              ? `${conflicts.length} visible source conflicts have explicit reconciliation.`
+              : 'No source conflicts remain for this operation.',
+            references: ['source-conflicts.json'],
+          },
+    'response-extraction':
+      operation.responseExtractionCompleteness === 'complete'
+        ? {
+            state: 'met',
+            summary: 'Response extraction is complete.',
+            references: report,
+          }
+        : {
+            state: 'unmet',
+            summary: `Response extraction is ${operation.responseExtractionCompleteness}.`,
+            references: report,
+          },
   };
   const baseline = baselines?.get(operation.operationId);
   if (baseline !== undefined) {
-    const plan = [operation.artifacts.probePlan].filter((reference): reference is string => Boolean(reference));
+    const plan = [operation.artifacts.probePlan].filter(
+      (reference): reference is string => Boolean(reference),
+    );
     gates['reproducible-baseline'] = baseline
-      ? { state: 'met', summary: 'A reproducible baseline request is available.', references: plan }
-      : { state: 'unmet', summary: 'No reproducible baseline request could be constructed from documented evidence.', references: plan };
+      ? {
+          state: 'met',
+          summary: 'A reproducible baseline request is available.',
+          references: plan,
+        }
+      : {
+          state: 'unmet',
+          summary:
+            'No reproducible baseline request could be constructed from documented evidence.',
+          references: plan,
+        };
   }
   return gates;
 }
 
-function exceptionMatches(exception: ReadinessException, operation: InventoryEntry): boolean {
+function exceptionMatches(
+  exception: ReadinessException,
+  operation: InventoryEntry,
+): boolean {
   if (exception.operation === operation.operationId) return true;
   const match = exception.operation.match(/^([A-Za-z]+)\s+(\/\S*)$/);
-  return match !== null && toOperationId(match[1], match[2]) === operation.operationId;
+  return (
+    match !== null &&
+    toOperationId(match[1], match[2]) === operation.operationId
+  );
 }
 
-function aggregate(outcomes: readonly ReadinessGateOutcome[]): Exclude<InventoryReadiness, 'not-evaluated'> {
+function aggregate(
+  outcomes: readonly ReadinessGateOutcome[],
+): Exclude<InventoryReadiness, 'not-evaluated'> {
   if (outcomes.includes('blocked')) return 'blocked';
   if (outcomes.includes('review-required')) return 'review-required';
   return 'candidate-ready';
@@ -144,7 +261,8 @@ export function buildReleaseReadiness(
   const settings = READINESS_GATE_IDS.map((id) => ({
     id,
     // Runtime validation is mandatory: missing runtime proof must always surface for review.
-    enabled: id === 'runtime-validation' ? true : configured[id]?.enabled ?? true,
+    enabled:
+      id === 'runtime-validation' ? true : (configured[id]?.enabled ?? true),
     unmet: configured[id]?.unmet ?? DEFAULT_UNMET[id],
     configured: Boolean(configured[id]),
   }));
@@ -152,29 +270,67 @@ export function buildReleaseReadiness(
   const usedExceptions = new Set<ReadinessException>();
 
   const operations = inventory.operations.map((operation) => {
-    const evaluations = evaluateGates(operation, resolvedContracts, sourceConflicts, inputs.baselines);
+    const evaluations = evaluateGates(
+      operation,
+      resolvedContracts,
+      sourceConflicts,
+      inputs.baselines,
+    );
     const gates = settings.flatMap((setting): ReadinessGate[] => {
       const evaluation = evaluations[setting.id];
       if (!setting.enabled || !evaluation) return [];
-      if (evaluation.state === 'met') return [{ id: setting.id, outcome: 'pass', summary: evaluation.summary, references: evaluation.references }];
-      const unmetOutcome: UnmetOutcome = evaluation.state === 'soft' ? 'review-required' : setting.unmet;
+      if (evaluation.state === 'met')
+        return [
+          {
+            id: setting.id,
+            outcome: 'pass',
+            summary: evaluation.summary,
+            references: evaluation.references,
+          },
+        ];
+      const unmetOutcome: UnmetOutcome =
+        evaluation.state === 'soft' ? 'review-required' : setting.unmet;
       // An exception may waive a known failure, never the absence of runtime proof.
-      const exception = evaluation.state === 'soft'
-        ? undefined
-        : exceptions.find((candidate) => candidate.gate === setting.id && exceptionMatches(candidate, operation));
+      const exception =
+        evaluation.state === 'soft'
+          ? undefined
+          : exceptions.find(
+              (candidate) =>
+                candidate.gate === setting.id &&
+                exceptionMatches(candidate, operation),
+            );
       if (exception) {
         usedExceptions.add(exception);
-        return [{
-          id: setting.id,
-          outcome: 'excepted',
-          summary: `${evaluation.summary} An approved exception applies.`,
-          references: evaluation.references,
-          exception: { reason: exception.reason, approvedBy: exception.approvedBy, references: [...exception.references], unmetOutcome },
-        }];
+        return [
+          {
+            id: setting.id,
+            outcome: 'excepted',
+            summary: `${evaluation.summary} An approved exception applies.`,
+            references: evaluation.references,
+            exception: {
+              reason: exception.reason,
+              approvedBy: exception.approvedBy,
+              references: [...exception.references],
+              unmetOutcome,
+            },
+          },
+        ];
       }
-      return [{ id: setting.id, outcome: unmetOutcome, summary: evaluation.summary, references: evaluation.references }];
+      return [
+        {
+          id: setting.id,
+          outcome: unmetOutcome,
+          summary: evaluation.summary,
+          references: evaluation.references,
+        },
+      ];
     });
-    return { operationId: operation.operationId, slug: operation.slug, outcome: aggregate(gates.map((item) => item.outcome)), gates };
+    return {
+      operationId: operation.operationId,
+      slug: operation.slug,
+      outcome: aggregate(gates.map((item) => item.outcome)),
+      gates,
+    };
   });
   const outcome = !operations.length
     ? 'blocked'
@@ -183,7 +339,12 @@ export function buildReleaseReadiness(
       : operations.some((operation) => operation.outcome === 'review-required')
         ? 'review-required'
         : 'candidate-ready';
-  const excepted = operations.reduce((total, operation) => total + operation.gates.filter((item) => item.outcome === 'excepted').length, 0);
+  const excepted = operations.reduce(
+    (total, operation) =>
+      total +
+      operation.gates.filter((item) => item.outcome === 'excepted').length,
+    0,
+  );
   return {
     schemaVersion: RELEASE_READINESS_SCHEMA_VERSION,
     outcome,
@@ -192,14 +353,27 @@ export function buildReleaseReadiness(
       : 'No operations are available for publication.',
     configuration: { gates: settings, exceptions: exceptions.length },
     operations,
-    unusedExceptions: exceptions.filter((exception) => !usedExceptions.has(exception)).map((exception) => structuredClone(exception)),
+    unusedExceptions: exceptions
+      .filter((exception) => !usedExceptions.has(exception))
+      .map((exception) => structuredClone(exception)),
   };
 }
 
-export function applyReleaseReadiness(inventory: InventoryArtifact, readiness: ReleaseReadinessArtifact): InventoryArtifact {
-  const byOperation = new Map(readiness.operations.map((operation) => [operation.operationId, operation.outcome]));
+export function applyReleaseReadiness(
+  inventory: InventoryArtifact,
+  readiness: ReleaseReadinessArtifact,
+): InventoryArtifact {
+  const byOperation = new Map(
+    readiness.operations.map((operation) => [
+      operation.operationId,
+      operation.outcome,
+    ]),
+  );
   return {
     ...inventory,
-    operations: inventory.operations.map((operation) => ({ ...operation, readiness: byOperation.get(operation.operationId) ?? 'not-evaluated' })),
+    operations: inventory.operations.map((operation) => ({
+      ...operation,
+      readiness: byOperation.get(operation.operationId) ?? 'not-evaluated',
+    })),
   };
 }

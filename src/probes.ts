@@ -1,12 +1,27 @@
 import { deepClone, slugify, unique } from './util.js';
 import { materializeRequest } from './http.js';
 import { PluginExtensionError } from './plugins/diagnostics.js';
-import { requestSignature, type PluginProbeGenerator } from './plugins/probes.js';
+import {
+  requestSignature,
+  type PluginProbeGenerator,
+} from './plugins/probes.js';
 import type { CredentialNames } from './plugins/requests.js';
 import { hasUnresolvedPlaceholder } from './execution-safety.js';
 import { synthesizedBaselineBlocker } from './documented-requests.js';
 import { isCredentialPlaceholder } from './redact.js';
-import type { DocumentationContract, JsonRecord, JsonValue, MaterializedRequest, ParameterContract, ProbePlan, ProbeSettings, RequestInput, RequestSettings, ValidatorConfig, VerificationCase } from './types.js';
+import type {
+  DocumentationContract,
+  JsonRecord,
+  JsonValue,
+  MaterializedRequest,
+  ParameterContract,
+  ProbePlan,
+  ProbeSettings,
+  RequestInput,
+  RequestSettings,
+  ValidatorConfig,
+  VerificationCase,
+} from './types.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
   request: Pick<RequestSettings, 'userAgent'>;
@@ -17,7 +32,10 @@ type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
  * Turns a documented example (or, with `null`, the documented parameters) into an executable
  * request. Returns null when no reproducible request can be built.
  */
-export type RequestMaterializer = (contract: DocumentationContract, example: RequestInput | null) => MaterializedRequest | null;
+export type RequestMaterializer = (
+  contract: DocumentationContract,
+  example: RequestInput | null,
+) => MaterializedRequest | null;
 
 export interface ProbePlanningOptions {
   /** Request materialization; defaults to the built-in REST builder. */
@@ -28,11 +46,20 @@ export interface ProbePlanningOptions {
   credentialNames?: CredentialNames;
 }
 
-export const BUILT_IN_PROBE_FAMILIES = ['optional-omission', 'required-omission', 'boolean-toggle', 'documented-enum', 'invalid-enum', 'documented-boundary'] as const;
+export const BUILT_IN_PROBE_FAMILIES = [
+  'optional-omission',
+  'required-omission',
+  'boolean-toggle',
+  'documented-enum',
+  'invalid-enum',
+  'documented-boundary',
+] as const;
 
 const INVALID_ENUM_SENTINEL = '__DOC_VALIDATOR_INVALID_ENUM__';
 
-function invalidEnumValues(parameter: ParameterContract): Array<{ value: string | number; label: string }> {
+function invalidEnumValues(
+  parameter: ParameterContract,
+): Array<{ value: string | number; label: string }> {
   if (!['integer', 'number'].includes(parameter.type)) {
     return [{ value: INVALID_ENUM_SENTINEL, label: 'sentinel' }];
   }
@@ -40,10 +67,18 @@ function invalidEnumValues(parameter: ParameterContract): Array<{ value: string 
   const documentedNumbers = (parameter.allowedValues ?? [])
     .map(Number)
     .filter(Number.isFinite);
-  const min = parameter.min != null && Number.isFinite(Number(parameter.min)) ? Number(parameter.min)
-    : (documentedNumbers.length ? Math.min(...documentedNumbers) : undefined);
-  const max = parameter.max != null && Number.isFinite(Number(parameter.max)) ? Number(parameter.max)
-    : (documentedNumbers.length ? Math.max(...documentedNumbers) : undefined);
+  const min =
+    parameter.min != null && Number.isFinite(Number(parameter.min))
+      ? Number(parameter.min)
+      : documentedNumbers.length
+        ? Math.min(...documentedNumbers)
+        : undefined;
+  const max =
+    parameter.max != null && Number.isFinite(Number(parameter.max))
+      ? Number(parameter.max)
+      : documentedNumbers.length
+        ? Math.max(...documentedNumbers)
+        : undefined;
   const step = 1;
   const candidates = [
     ...(min === undefined ? [] : [{ value: min - step, label: 'below-min' }]),
@@ -54,9 +89,12 @@ function invalidEnumValues(parameter: ParameterContract): Array<{ value: string 
     while (documentedNumbers.includes(value)) value += step;
     candidates.push({ value, label: 'numeric' });
   }
-  return candidates.filter((candidate, index) =>
-    !parameter.allowedValues.map(Number).includes(candidate.value)
-    && candidates.findIndex((other) => other.value === candidate.value) === index);
+  return candidates.filter(
+    (candidate, index) =>
+      !parameter.allowedValues.map(Number).includes(candidate.value) &&
+      candidates.findIndex((other) => other.value === candidate.value) ===
+        index,
+  );
 }
 
 function setQuery(url: string, name: string, value: JsonValue): string {
@@ -71,46 +109,79 @@ function deleteQuery(url: string, name: string): string {
   return u.toString();
 }
 
-function replacePathParam(path: string, name: string, value: JsonValue): string {
+function replacePathParam(
+  path: string,
+  name: string,
+  value: JsonValue,
+): string {
   return path
-    .replace(new RegExp(`\\{${name}\\}`, 'g'), encodeURIComponent(String(value)))
-    .replace(new RegExp(`:${name}(?=\\/|$)`, 'g'), encodeURIComponent(String(value)));
+    .replace(
+      new RegExp(`\\{${name}\\}`, 'g'),
+      encodeURIComponent(String(value)),
+    )
+    .replace(
+      new RegExp(`:${name}(?=\\/|$)`, 'g'),
+      encodeURIComponent(String(value)),
+    );
 }
 
 /** Values for documented path and query parameters, chosen the way the built-in baseline chooses them. */
-export function selectedParameterValues(contract: DocumentationContract): Array<{ name: string; location: string; value: JsonValue }> {
+export function selectedParameterValues(
+  contract: DocumentationContract,
+): Array<{ name: string; location: string; value: JsonValue }> {
   return (contract.parameters ?? []).flatMap((p) => {
     if (p.location === 'path') {
       const value = p.example ?? p.default;
-      return value == null ? [] : [{ name: p.name, location: p.location, value }];
+      return value == null
+        ? []
+        : [{ name: p.name, location: p.location, value }];
     }
     if (p.location === 'query') {
       const value = p.example ?? p.default ?? p.allowedValues?.[0];
-      return value != null && (p.required || p.example != null || p.default != null) ? [{ name: p.name, location: p.location, value }] : [];
+      return value != null &&
+        (p.required || p.example != null || p.default != null)
+        ? [{ name: p.name, location: p.location, value }]
+        : [];
     }
     return [];
   });
 }
 
 /** The built-in REST request builder. */
-export function defaultRequestMaterializer(config: ProbeConfig): RequestMaterializer {
-  return (contract, example) => example ? materializeRequest(example, contract.endpoint, config) : synthesizedBaseline(contract, config);
+export function defaultRequestMaterializer(
+  config: ProbeConfig,
+): RequestMaterializer {
+  return (contract, example) =>
+    example
+      ? materializeRequest(example, contract.endpoint, config)
+      : synthesizedBaseline(contract, config);
 }
 
-function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfig): MaterializedRequest | null {
+function synthesizedBaseline(
+  contract: DocumentationContract,
+  config: ProbeConfig,
+): MaterializedRequest | null {
   if (!contract.endpoint) return null;
 
   let endpointPath = contract.endpoint.path;
   for (const p of contract.parameters.filter((p) => p.location === 'path')) {
     const value = p.example ?? p.default;
     if (value == null && p.required) return null;
-    if (value != null) endpointPath = replacePathParam(endpointPath, p.name, value);
+    if (value != null)
+      endpointPath = replacePathParam(endpointPath, p.name, value);
   }
 
-  const base = materializeRequest({ method: contract.endpoint.method, url: endpointPath }, contract.endpoint, config);
+  const base = materializeRequest(
+    { method: contract.endpoint.method, url: endpointPath },
+    contract.endpoint,
+    config,
+  );
   for (const p of contract.parameters.filter((p) => p.location === 'query')) {
     const value = p.example ?? p.default ?? p.allowedValues?.[0];
-    if (value != null && (p.required || p.example != null || p.default != null)) {
+    if (
+      value != null &&
+      (p.required || p.example != null || p.default != null)
+    ) {
       base.url = setQuery(base.url, p.name, value);
     }
   }
@@ -120,7 +191,11 @@ function synthesizedBaseline(contract: DocumentationContract, config: ProbeConfi
 /** A bound a boundary probe can send: a finite number, or text that is exactly a decimal number. */
 function isNumericBound(value: JsonValue): boolean {
   if (typeof value === 'number') return Number.isFinite(value);
-  return typeof value === 'string' && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()) && Number.isFinite(Number(value));
+  return (
+    typeof value === 'string' &&
+    /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()) &&
+    Number.isFinite(Number(value))
+  );
 }
 
 interface ProtectedCredentials {
@@ -135,42 +210,83 @@ interface ProtectedCredentials {
  * basic, api-key and cookie credentials are headers or query parameters here), names an
  * authentication provider owns, and documented or baseline values that are credential placeholders.
  */
-function protectedCredentials(baseline: MaterializedRequest, contract: DocumentationContract, config: ProbeConfig, credentialNames?: CredentialNames): ProtectedCredentials {
+function protectedCredentials(
+  baseline: MaterializedRequest,
+  contract: DocumentationContract,
+  config: ProbeConfig,
+  credentialNames?: CredentialNames,
+): ProtectedCredentials {
   const query = new Map<string, string>();
   const headers = new Map<string, string>();
-  for (const name of [...Object.keys(config.auth?.query ?? {}), ...(credentialNames?.query ?? [])]) query.set(name, 'it is a configured credential');
-  for (const name of [...Object.keys(config.auth?.headers ?? {}), ...(credentialNames?.headers ?? [])]) headers.set(name.toLowerCase(), 'it is a configured credential');
+  for (const name of [
+    ...Object.keys(config.auth?.query ?? {}),
+    ...(credentialNames?.query ?? []),
+  ])
+    query.set(name, 'it is a configured credential');
+  for (const name of [
+    ...Object.keys(config.auth?.headers ?? {}),
+    ...(credentialNames?.headers ?? []),
+  ])
+    headers.set(name.toLowerCase(), 'it is a configured credential');
   for (const [name, value] of new URL(baseline.url).searchParams) {
-    if (!query.has(name) && isCredentialPlaceholder(value)) query.set(name, 'its documented value is a credential placeholder');
+    if (!query.has(name) && isCredentialPlaceholder(value))
+      query.set(name, 'its documented value is a credential placeholder');
   }
   for (const [name, value] of Object.entries(baseline.headers ?? {})) {
-    if (!headers.has(name.toLowerCase()) && isCredentialPlaceholder(value)) headers.set(name.toLowerCase(), 'its documented value is a credential placeholder');
+    if (!headers.has(name.toLowerCase()) && isCredentialPlaceholder(value))
+      headers.set(
+        name.toLowerCase(),
+        'its documented value is a credential placeholder',
+      );
   }
   for (const p of contract.parameters ?? []) {
-    if (![p.example, p.default].some((value) => typeof value === 'string' && isCredentialPlaceholder(value))) continue;
-    if (p.location === 'query' && !query.has(p.name)) query.set(p.name, 'its documented value is a credential placeholder');
-    if (p.location === 'header' && !headers.has(p.name.toLowerCase())) headers.set(p.name.toLowerCase(), 'its documented value is a credential placeholder');
+    if (
+      ![p.example, p.default].some(
+        (value) => typeof value === 'string' && isCredentialPlaceholder(value),
+      )
+    )
+      continue;
+    if (p.location === 'query' && !query.has(p.name))
+      query.set(p.name, 'its documented value is a credential placeholder');
+    if (p.location === 'header' && !headers.has(p.name.toLowerCase()))
+      headers.set(
+        p.name.toLowerCase(),
+        'its documented value is a credential placeholder',
+      );
   }
   return { query, headers };
 }
 
-function headerValue(request: MaterializedRequest, lowerName: string): string | undefined {
-  return Object.entries(request.headers ?? {}).find(([name]) => name.toLowerCase() === lowerName)?.[1];
+function headerValue(
+  request: MaterializedRequest,
+  lowerName: string,
+): string | undefined {
+  return Object.entries(request.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === lowerName,
+  )?.[1];
 }
 
 /**
  * What a probe's request does to credentials, compared with the baseline it was derived from: a
  * protected query parameter or header that is removed, added, or set to a different value.
  */
-function credentialChanges(request: MaterializedRequest, baseline: MaterializedRequest, credentials: ProtectedCredentials): string[] {
+function credentialChanges(
+  request: MaterializedRequest,
+  baseline: MaterializedRequest,
+  credentials: ProtectedCredentials,
+): string[] {
   const before = new URL(baseline.url).searchParams;
   const after = new URL(request.url).searchParams;
   const changes: string[] = [];
   for (const [name, reason] of credentials.query) {
-    if (JSON.stringify(before.getAll(name)) !== JSON.stringify(after.getAll(name))) changes.push(`query parameter ${name} (${reason})`);
+    if (
+      JSON.stringify(before.getAll(name)) !== JSON.stringify(after.getAll(name))
+    )
+      changes.push(`query parameter ${name} (${reason})`);
   }
   for (const [name, reason] of credentials.headers) {
-    if (headerValue(baseline, name) !== headerValue(request, name)) changes.push(`header ${name} (${reason})`);
+    if (headerValue(baseline, name) !== headerValue(request, name))
+      changes.push(`header ${name} (${reason})`);
   }
   return changes;
 }
@@ -182,8 +298,19 @@ function credentialChanges(request: MaterializedRequest, baseline: MaterializedR
  * its basis. A probe that drops an unresolved placeholder the baseline still carries is held back
  * the same way. Such probes stay visible as omissions with their reason.
  */
-function protectCredentials(cases: VerificationCase[], baseline: MaterializedRequest, contract: DocumentationContract, config: ProbeConfig, credentialNames?: CredentialNames) {
-  const credentials = protectedCredentials(baseline, contract, config, credentialNames);
+function protectCredentials(
+  cases: VerificationCase[],
+  baseline: MaterializedRequest,
+  contract: DocumentationContract,
+  config: ProbeConfig,
+  credentialNames?: CredentialNames,
+) {
+  const credentials = protectedCredentials(
+    baseline,
+    contract,
+    config,
+    credentialNames,
+  );
   const baselineUnresolved = hasUnresolvedPlaceholder(baseline);
   const kept: VerificationCase[] = [];
   const protectedCases: VerificationCase[] = [];
@@ -192,10 +319,15 @@ function protectCredentials(cases: VerificationCase[], baseline: MaterializedReq
     const changes = credentialChanges(testCase.request, baseline, credentials);
     if (changes.length) {
       protectedCases.push(testCase);
-      omissionReasons[testCase.id] = `Not planned: the probe would remove or alter a credential: ${changes.join('; ')}. Probes never remove or alter credentials.`;
-    } else if (baselineUnresolved && !hasUnresolvedPlaceholder(testCase.request)) {
+      omissionReasons[testCase.id] =
+        `Not planned: the probe would remove or alter a credential: ${changes.join('; ')}. Probes never remove or alter credentials.`;
+    } else if (
+      baselineUnresolved &&
+      !hasUnresolvedPlaceholder(testCase.request)
+    ) {
       protectedCases.push(testCase);
-      omissionReasons[testCase.id] = 'Not planned: the baseline request has an unresolved credential placeholder that this probe would drop.';
+      omissionReasons[testCase.id] =
+        'Not planned: the baseline request has an unresolved credential placeholder that this probe would drop.';
     } else {
       kept.push(testCase);
     }
@@ -207,7 +339,15 @@ function requestHasQuery(url: string, name: string): boolean {
   return new URL(url).searchParams.has(name);
 }
 
-function generatedCase({ id, rule, p, value, request, expectedAcceptance = 'accepted', extraExpectation = {} }: {
+function generatedCase({
+  id,
+  rule,
+  p,
+  value,
+  request,
+  expectedAcceptance = 'accepted',
+  extraExpectation = {},
+}: {
   id: string;
   rule: string;
   p: ParameterContract;
@@ -234,23 +374,31 @@ function generatedCase({ id, rule, p, value, request, expectedAcceptance = 'acce
   };
 }
 
-
 /**
  * Round-robin across probe families so no family starves another under the cap. Built-in families
  * come first, then plugin families in the order they appear.
  */
-function selectFairly(cases: VerificationCase[], limit: number): VerificationCase[] {
+function selectFairly(
+  cases: VerificationCase[],
+  limit: number,
+): VerificationCase[] {
   if (cases.length <= limit) return cases;
   const order: string[] = [...BUILT_IN_PROBE_FAMILIES];
-  for (const testCase of cases) if (!order.includes(testCase.rule)) order.push(testCase.rule);
-  const groups = new Map(order.map((rule) => [rule, cases.filter((c) => c.rule === rule)]));
+  for (const testCase of cases)
+    if (!order.includes(testCase.rule)) order.push(testCase.rule);
+  const groups = new Map(
+    order.map((rule) => [rule, cases.filter((c) => c.rule === rule)]),
+  );
   const selected: VerificationCase[] = [];
   let round = 0;
   while (selected.length < limit) {
     let added = false;
     for (const rule of order) {
       const item = groups.get(rule)?.[round];
-      if (item && selected.length < limit) { selected.push(item); added = true; }
+      if (item && selected.length < limit) {
+        selected.push(item);
+        added = true;
+      }
     }
     if (!added) break;
     round += 1;
@@ -258,12 +406,26 @@ function selectFairly(cases: VerificationCase[], limit: number): VerificationCas
   return selected;
 }
 
-export function generateVerificationCases(contract: DocumentationContract, config: ProbeConfig, options: ProbePlanningOptions = {}): ProbePlan {
+export function generateVerificationCases(
+  contract: DocumentationContract,
+  config: ProbeConfig,
+  options: ProbePlanningOptions = {},
+): ProbePlan {
   try {
-    return planVerificationCases(contract, config, options.materialize ?? defaultRequestMaterializer(config), options.pluginProbes, options.credentialNames);
+    return planVerificationCases(
+      contract,
+      config,
+      options.materialize ?? defaultRequestMaterializer(config),
+      options.pluginProbes,
+      options.credentialNames,
+    );
   } catch (error) {
     if (error instanceof PluginExtensionError) {
-      return { baseline: null, cases: [], blockedReason: `Unable to construct a request: ${error.message}` };
+      return {
+        baseline: null,
+        cases: [],
+        blockedReason: `Unable to construct a request: ${error.message}`,
+      };
     }
     // A relative endpoint path cannot become a request URL without a configured API base URL.
     if (!(error instanceof TypeError)) throw error;
@@ -277,13 +439,28 @@ export function generateVerificationCases(contract: DocumentationContract, confi
   }
 }
 
-function planVerificationCases(contract: DocumentationContract, config: ProbeConfig, materialize: RequestMaterializer, pluginProbes?: PluginProbeGenerator, credentialNames?: CredentialNames): ProbePlan {
+function planVerificationCases(
+  contract: DocumentationContract,
+  config: ProbeConfig,
+  materialize: RequestMaterializer,
+  pluginProbes?: PluginProbeGenerator,
+  credentialNames?: CredentialNames,
+): ProbePlan {
   const synthesisBlocked = synthesizedBaselineBlocker(contract);
-  if (synthesisBlocked) return { baseline: null, cases: [], blockedReason: synthesisBlocked };
+  if (synthesisBlocked)
+    return { baseline: null, cases: [], blockedReason: synthesisBlocked };
   const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
-  if (!baseline) return { baseline: null, cases: [], blockedReason: 'Unable to construct a reproducible baseline request from documented evidence.' };
+  if (!baseline)
+    return {
+      baseline: null,
+      cases: [],
+      blockedReason:
+        'Unable to construct a reproducible baseline request from documented evidence.',
+    };
 
-  const documentedCases = (contract.sampleRequests?.length ? contract.sampleRequests : [null]).map((sample, index) => ({
+  const documentedCases = (
+    contract.sampleRequests?.length ? contract.sampleRequests : [null]
+  ).map((sample, index) => ({
     id: `documented-example-${index + 1}`,
     rule: 'documented-example',
     source: sample?.evidence ?? contract.endpoint?.evidence,
@@ -291,7 +468,8 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     expectation: {
       kind: 'documented-example',
       expectedAcceptance: 'accepted',
-      description: 'Published example should execute successfully and satisfy the documented generic success contract.',
+      description:
+        'Published example should execute successfully and satisfy the documented generic success contract.',
     },
     request: sample ? materialize(contract, sample) : baseline,
   }));
@@ -302,43 +480,69 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
   if (config.probe.testOptionalOmission) {
     for (const p of queryParams.filter((p) => p.required === false)) {
       if (!requestHasQuery(baseline.url, p.name)) continue;
-      generated.push(generatedCase({
-        id: `omit-${slugify(p.name)}`,
-        rule: 'optional-omission',
-        p,
-        request: { ...deepClone(baseline), url: deleteQuery(baseline.url, p.name) },
-        extraExpectation: { description: `Parameter ${p.name} is documented optional; omission should remain accepted.` },
-      }));
+      generated.push(
+        generatedCase({
+          id: `omit-${slugify(p.name)}`,
+          rule: 'optional-omission',
+          p,
+          request: {
+            ...deepClone(baseline),
+            url: deleteQuery(baseline.url, p.name),
+          },
+          extraExpectation: {
+            description: `Parameter ${p.name} is documented optional; omission should remain accepted.`,
+          },
+        }),
+      );
     }
   }
 
   if (config.probe.testRequiredOmission) {
     for (const p of queryParams.filter((p) => p.required === true)) {
       if (!requestHasQuery(baseline.url, p.name)) continue;
-      generated.push(generatedCase({
-        id: `omit-required-${slugify(p.name)}`,
-        rule: 'required-omission',
-        p,
-        expectedAcceptance: 'rejected',
-        request: { ...deepClone(baseline), url: deleteQuery(baseline.url, p.name) },
-        extraExpectation: { description: `Parameter ${p.name} is documented required; omission should not be accepted normally.` },
-      }));
+      generated.push(
+        generatedCase({
+          id: `omit-required-${slugify(p.name)}`,
+          rule: 'required-omission',
+          p,
+          expectedAcceptance: 'rejected',
+          request: {
+            ...deepClone(baseline),
+            url: deleteQuery(baseline.url, p.name),
+          },
+          extraExpectation: {
+            description: `Parameter ${p.name} is documented required; omission should not be accepted normally.`,
+          },
+        }),
+      );
     }
   }
 
   if (config.probe.testBooleans) {
     for (const p of queryParams.filter((p) => p.type === 'boolean')) {
       const current = new URL(baseline.url).searchParams.get(p.name);
-      const values = current == null ? ['true', 'false'] : ['true', 'false'].filter((value) => value !== String(current).toLowerCase());
+      const values =
+        current == null
+          ? ['true', 'false']
+          : ['true', 'false'].filter(
+              (value) => value !== String(current).toLowerCase(),
+            );
       for (const value of values) {
-        generated.push(generatedCase({
-          id: `boolean-${slugify(p.name)}-${value}`,
-          rule: 'boolean-toggle',
-          p,
-          value,
-          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
-          extraExpectation: { description: `Documented boolean value ${p.name}=${value} should be accepted.` },
-        }));
+        generated.push(
+          generatedCase({
+            id: `boolean-${slugify(p.name)}-${value}`,
+            rule: 'boolean-toggle',
+            p,
+            value,
+            request: {
+              ...deepClone(baseline),
+              url: setQuery(baseline.url, p.name, value),
+            },
+            extraExpectation: {
+              description: `Documented boolean value ${p.name}=${value} should be accepted.`,
+            },
+          }),
+        );
       }
     }
   }
@@ -346,15 +550,24 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
   if (config.probe.testEnums) {
     for (const p of queryParams.filter((p) => p.allowedValues?.length)) {
       const current = new URL(baseline.url).searchParams.get(p.name);
-      for (const value of unique(p.allowedValues).filter((v) => String(v) !== current)) {
-        generated.push(generatedCase({
-          id: `enum-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
-          rule: 'documented-enum',
-          p,
-          value,
-          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
-          extraExpectation: { description: `Documented enum value ${p.name}=${value} should be accepted.` },
-        }));
+      for (const value of unique(p.allowedValues).filter(
+        (v) => String(v) !== current,
+      )) {
+        generated.push(
+          generatedCase({
+            id: `enum-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
+            rule: 'documented-enum',
+            p,
+            value,
+            request: {
+              ...deepClone(baseline),
+              url: setQuery(baseline.url, p.name, value),
+            },
+            extraExpectation: {
+              description: `Documented enum value ${p.name}=${value} should be accepted.`,
+            },
+          }),
+        );
       }
     }
   }
@@ -362,15 +575,22 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
   if (config.probe.testInvalidEnums) {
     for (const p of queryParams.filter((p) => p.allowedValues?.length)) {
       for (const { value, label } of invalidEnumValues(p)) {
-        generated.push(generatedCase({
-          id: `invalid-enum-${slugify(p.name)}-${label}`,
-          rule: 'invalid-enum',
-          p,
-          value,
-          expectedAcceptance: 'rejected',
-          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
-          extraExpectation: { description: `A deterministic same-type value outside the documented enum for ${p.name} should not be accepted normally.` },
-        }));
+        generated.push(
+          generatedCase({
+            id: `invalid-enum-${slugify(p.name)}-${label}`,
+            rule: 'invalid-enum',
+            p,
+            value,
+            expectedAcceptance: 'rejected',
+            request: {
+              ...deepClone(baseline),
+              url: setQuery(baseline.url, p.name, value),
+            },
+            extraExpectation: {
+              description: `A deterministic same-type value outside the documented enum for ${p.name} should not be accepted normally.`,
+            },
+          }),
+        );
       }
     }
   }
@@ -380,21 +600,31 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
   const unplannedBounds: VerificationCase[] = [];
   if (config.probe.testDocumentedBounds) {
     for (const p of queryParams) {
-      for (const [bound, value] of [['min', p.min], ['max', p.max]]) {
+      for (const [bound, value] of [
+        ['min', p.min],
+        ['max', p.max],
+      ]) {
         if (value === undefined || value === null) continue;
         const testCase = generatedCase({
           id: `${bound}-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
           rule: 'documented-boundary',
           p,
           value,
-          request: { ...deepClone(baseline), url: setQuery(baseline.url, p.name, value) },
-          extraExpectation: { bound, description: `Documented ${bound} value for ${p.name} should be accepted.` },
+          request: {
+            ...deepClone(baseline),
+            url: setQuery(baseline.url, p.name, value),
+          },
+          extraExpectation: {
+            bound,
+            description: `Documented ${bound} value for ${p.name} should be accepted.`,
+          },
         });
         if (isNumericBound(value)) {
           generated.push(testCase);
         } else {
           unplannedBounds.push(testCase);
-          omissionReasons[testCase.id] = `Not planned: the documented ${bound} for ${p.name} (${JSON.stringify(value)}) is not a finite number, so it is kept for review rather than sent.`;
+          omissionReasons[testCase.id] =
+            `Not planned: the documented ${bound} for ${p.name} (${JSON.stringify(value)}) is not a finite number, so it is kept for review rather than sent.`;
         }
       }
     }
@@ -404,13 +634,19 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
   const pluginOmitted: VerificationCase[] = [];
   if (pluginProbes) {
     const contributed = pluginProbes(contract, baseline);
-    const seen = new Map([...documentedCases, ...generated].map((testCase) => [requestSignature(testCase.request), testCase.id]));
+    const seen = new Map(
+      [...documentedCases, ...generated].map((testCase) => [
+        requestSignature(testCase.request),
+        testCase.id,
+      ]),
+    );
     for (const testCase of contributed.cases) {
       const signature = requestSignature(testCase.request);
       const duplicate = seen.get(signature);
       if (duplicate) {
         pluginOmitted.push(testCase);
-        omissionReasons[testCase.id] = `Not selected: the request duplicates ${duplicate}.`;
+        omissionReasons[testCase.id] =
+          `Not selected: the request duplicates ${duplicate}.`;
         continue;
       }
       seen.set(signature, testCase.id);
@@ -422,16 +658,31 @@ function planVerificationCases(contract: DocumentationContract, config: ProbeCon
     }
   }
 
-  const credentials = protectCredentials(generated, baseline, contract, config, credentialNames);
+  const credentials = protectCredentials(
+    generated,
+    baseline,
+    contract,
+    config,
+    credentialNames,
+  );
   Object.assign(omissionReasons, credentials.omissionReasons);
-  const limited = selectFairly(credentials.kept, config.probe.maxGeneratedPerEndpoint);
+  const limited = selectFairly(
+    credentials.kept,
+    config.probe.maxGeneratedPerEndpoint,
+  );
   return {
     baseline,
     cases: [...documentedCases, ...limited],
     blockedReason: null,
-    generatedTotal: generated.length + pluginOmitted.length + unplannedBounds.length,
+    generatedTotal:
+      generated.length + pluginOmitted.length + unplannedBounds.length,
     generatedSelected: limited.length,
-    omitted: [...unplannedBounds, ...credentials.protectedCases, ...credentials.kept.filter((testCase) => !limited.includes(testCase)), ...pluginOmitted],
+    omitted: [
+      ...unplannedBounds,
+      ...credentials.protectedCases,
+      ...credentials.kept.filter((testCase) => !limited.includes(testCase)),
+      ...pluginOmitted,
+    ],
     omissionReasons,
   };
 }

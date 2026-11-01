@@ -14,9 +14,7 @@
     "fixture": "persian-values.html",
     "expected": {
       "endpoint": ["GET", "/items"],
-      "parameters": [
-        ["limit", "query", "integer", 2, 0, [0, 1, 2]]
-      ],
+      "parameters": [["limit", "query", "integer", 2, 0, [0, 1, 2]]],
       "response": null
     }
   },

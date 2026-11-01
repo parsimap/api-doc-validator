@@ -1,51 +1,109 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="generator" content="GitBook (11.2.0)">
-<title>Search places | Example Maps API</title>
-</head>
-<body>
-<header class="flex flex-row items-center"><a href="/">Example Maps API</a><button aria-label="Search">Search</button></header>
-<div class="flex flex-row">
-<aside class="sidebar" aria-label="Table of contents">
-  <nav><ul>
-    <li><a href="/reference/search-places">Search places</a></li>
-    <li><a href="/reference/reverse-geocode">Reverse geocode</a></li>
-  </ul></nav>
-  <table><tr><th>Name</th><th>Type</th></tr><tr><td>sidebar_region</td><td>string</td></tr></table>
-</aside>
-<main data-gitbook-page="search-places">
-<header class="page-header"><p class="breadcrumb">Reference</p></header>
-<h1>Search places</h1>
-<p>Searches places by free text. Requests are authenticated with the <code>api_key</code> query parameter.</p>
-<h2 id="request">Request</h2>
-<div class="code-block"><button aria-label="Copy">Copy</button><pre><code><span>curl "https://maps.example.test/v1/places/search?api_key=YOUR_API_KEY&amp;q=coffee&amp;limit=5"</span></code></pre></div>
-<h3 id="query-parameters">Query parameters</h3>
-<table>
-<thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td><code>api_key</code></td><td>string</td><td>Yes</td><td>Account API key.</td></tr>
-<tr><td><code>q</code></td><td>string</td><td>Yes</td><td>Free-text query.</td></tr>
-<tr><td><code>limit</code></td><td>integer</td><td>No</td><td>Maximum results. Default: <code>10</code>.</td></tr>
-</tbody>
-</table>
-<h2 id="response-structure">Response structure</h2>
-<ul>
-<li><code>status</code> <code>string</code> Result status; <code>OK</code> on success.</li>
-<li><code>results</code> <code>array</code> Matching places.
-<ul>
-<li><code>title</code> <code>string</code> Place name.</li>
-<li><code>distance</code> <code>number</code> Distance in meters.</li>
-</ul>
-</li>
-</ul>
-<h2 id="response-example">Response example</h2>
-<div class="code-block"><button aria-label="Copy">Copy</button><pre><code>{"status": "OK", "results": [{"title": "Corner Coffee", "distance": 120.5}]}</code></pre></div>
-<nav class="page-navigation"><a href="/reference/reverse-geocode">Next: Reverse geocode</a></nav>
-</main>
-<div data-testid="page.outline"><p>On this page</p><ul><li><a href="#request">Request</a></li></ul></div>
-</div>
-<footer><p>The status of this site is OK. Powered by GitBook</p></footer>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="generator" content="GitBook (11.2.0)" />
+    <title>Search places | Example Maps API</title>
+  </head>
+  <body>
+    <header class="flex flex-row items-center">
+      <a href="/">Example Maps API</a
+      ><button aria-label="Search">Search</button>
+    </header>
+    <div class="flex flex-row">
+      <aside class="sidebar" aria-label="Table of contents">
+        <nav>
+          <ul>
+            <li><a href="/reference/search-places">Search places</a></li>
+            <li><a href="/reference/reverse-geocode">Reverse geocode</a></li>
+          </ul>
+        </nav>
+        <table>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+          </tr>
+          <tr>
+            <td>sidebar_region</td>
+            <td>string</td>
+          </tr>
+        </table>
+      </aside>
+      <main data-gitbook-page="search-places">
+        <header class="page-header"><p class="breadcrumb">Reference</p></header>
+        <h1>Search places</h1>
+        <p>
+          Searches places by free text. Requests are authenticated with the
+          <code>api_key</code> query parameter.
+        </p>
+        <h2 id="request">Request</h2>
+        <div class="code-block">
+          <button aria-label="Copy">Copy</button>
+          <pre><code><span>curl "https://maps.example.test/v1/places/search?api_key=YOUR_API_KEY&amp;q=coffee&amp;limit=5"</span></code></pre>
+        </div>
+        <h3 id="query-parameters">Query parameters</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Required</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>api_key</code></td>
+              <td>string</td>
+              <td>Yes</td>
+              <td>Account API key.</td>
+            </tr>
+            <tr>
+              <td><code>q</code></td>
+              <td>string</td>
+              <td>Yes</td>
+              <td>Free-text query.</td>
+            </tr>
+            <tr>
+              <td><code>limit</code></td>
+              <td>integer</td>
+              <td>No</td>
+              <td>Maximum results. Default: <code>10</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+        <h2 id="response-structure">Response structure</h2>
+        <ul>
+          <li>
+            <code>status</code> <code>string</code> Result status;
+            <code>OK</code> on success.
+          </li>
+          <li>
+            <code>results</code> <code>array</code> Matching places.
+            <ul>
+              <li><code>title</code> <code>string</code> Place name.</li>
+              <li>
+                <code>distance</code> <code>number</code> Distance in meters.
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <h2 id="response-example">Response example</h2>
+        <div class="code-block">
+          <button aria-label="Copy">Copy</button>
+          <pre><code>{"status": "OK", "results": [{"title": "Corner Coffee", "distance": 120.5}]}</code></pre>
+        </div>
+        <nav class="page-navigation">
+          <a href="/reference/reverse-geocode">Next: Reverse geocode</a>
+        </nav>
+      </main>
+      <div data-testid="page.outline">
+        <p>On this page</p>
+        <ul>
+          <li><a href="#request">Request</a></li>
+        </ul>
+      </div>
+    </div>
+    <footer><p>The status of this site is OK. Powered by GitBook</p></footer>
+  </body>
 </html>

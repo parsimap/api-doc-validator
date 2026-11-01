@@ -11,14 +11,20 @@ import { checkRatchet } from './ratchet.mjs';
 const PATHS = ['src', 'test', 'scripts', 'e2e-independent'];
 const oxlint = resolve('node_modules', 'oxlint', 'bin', 'oxlint');
 
-const result = spawnSync(process.execPath, [oxlint, '--format=json', ...PATHS], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const result = spawnSync(
+  process.execPath,
+  [oxlint, '--format=json', ...PATHS],
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+);
 if (result.error) throw result.error;
 
 let report;
 try {
   report = JSON.parse(result.stdout);
 } catch {
-  console.error(`oxlint did not produce a JSON report (exit ${result.status}):\n${result.stdout}${result.stderr}`);
+  console.error(
+    `oxlint did not produce a JSON report (exit ${result.status}):\n${result.stdout}${result.stderr}`,
+  );
   process.exit(1);
 }
 

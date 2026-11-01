@@ -1,13 +1,24 @@
-<!DOCTYPE html>
-<html><body><div id="swagger-ui"></div>
-<script src="https://cdn.example.test/swagger-ui-bundle.js"></script>
-<script>
-const ui = SwaggerUIBundle({
-  dom_id: '#swagger-ui',
-  spec: {
-    openapi: '3.0.3',
-    info: { title: 'Embedded', version: '1' },
-    paths: { '/ping': { get: { operationId: 'ping', responses: { '204': { description: 'Pong.' } } } } }
-  }
-});
-</script></body></html>
+<!doctype html>
+<html>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="https://cdn.example.test/swagger-ui-bundle.js"></script>
+    <script>
+      const ui = SwaggerUIBundle({
+        dom_id: '#swagger-ui',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'Embedded', version: '1' },
+          paths: {
+            '/ping': {
+              get: {
+                operationId: 'ping',
+                responses: { 204: { description: 'Pong.' } },
+              },
+            },
+          },
+        },
+      });
+    </script>
+  </body>
+</html>

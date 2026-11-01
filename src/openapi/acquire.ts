@@ -1,15 +1,39 @@
 import fs from 'node:fs/promises';
 import type { OpenApiSourceSettings } from '../configuration/model.js';
 import { sha256, stableId } from '../evidence/identity.js';
-import { SOURCE_DESCRIPTOR_SCHEMA_VERSION, type ExtractionDiagnostic, type ExtractionResult } from '../evidence/model.js';
-import { applyConfiguredSource, type ConfiguredSourceReference } from '../sources/configured.js';
+import {
+  SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+  type ExtractionDiagnostic,
+  type ExtractionResult,
+} from '../evidence/model.js';
+import {
+  applyConfiguredSource,
+  type ConfiguredSourceReference,
+} from '../sources/configured.js';
 import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
 import { DISCOVERED_FROM_RELATION } from '../sources/providers/openapi-document.js';
-import { documentVersion, OpenApiParseError, parseSpecification } from './document.js';
-import { DEFAULT_REFERENCE_POLICY, loadDocumentSet, urlWithinPrefix, type FetchBoundary, type ReferencePolicy, type TextFetcher } from './references.js';
+import {
+  documentVersion,
+  OpenApiParseError,
+  parseSpecification,
+} from './document.js';
+import {
+  DEFAULT_REFERENCE_POLICY,
+  loadDocumentSet,
+  urlWithinPrefix,
+  type FetchBoundary,
+  type ReferencePolicy,
+  type TextFetcher,
+} from './references.js';
 
-export function referencePolicy(settings?: OpenApiSourceSettings): ReferencePolicy {
-  return { ...DEFAULT_REFERENCE_POLICY, ...(settings?.references ?? {}), allow: settings?.references?.allow ?? [] };
+export function referencePolicy(
+  settings?: OpenApiSourceSettings,
+): ReferencePolicy {
+  return {
+    ...DEFAULT_REFERENCE_POLICY,
+    ...(settings?.references ?? {}),
+    allow: settings?.references?.allow ?? [],
+  };
 }
 
 export interface SpecificationRequest {
@@ -30,49 +54,94 @@ export interface SpecificationRequest {
 }
 
 /** Default root boundary: stay on the configured origin unless the reference allow list says otherwise. */
-export function rootBoundary(location: string, policy: ReferencePolicy): FetchBoundary {
+export function rootBoundary(
+  location: string,
+  policy: ReferencePolicy,
+): FetchBoundary {
   return (url) => {
     try {
       if (new URL(url).origin === new URL(location).origin) return undefined;
     } catch {
       return 'not a valid URL';
     }
-    if (policy.external === 'allow-list' && policy.allow.some((prefix) => urlWithinPrefix(url, prefix))) return undefined;
+    if (
+      policy.external === 'allow-list' &&
+      policy.allow.some((prefix) => urlWithinPrefix(url, prefix))
+    )
+      return undefined;
     return 'outside the specification origin (list the target in openapi.references.allow with external "allow-list")';
   };
 }
 
 /** A source snapshot that could not be read or interpreted; it is registered so the failure stays visible. */
-function unavailableResult(request: SpecificationRequest, revision: string, capturedAt: string, diagnostics: ExtractionDiagnostic[]): ExtractionResult {
+function unavailableResult(
+  request: SpecificationRequest,
+  revision: string,
+  capturedAt: string,
+  diagnostics: ExtractionDiagnostic[],
+): ExtractionResult {
   const configuredSourceId = request.configuredSource?.id;
-  const source = applyConfiguredSource({
-    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-    id: stableId('source', { kind: 'openapi/document', locator: request.locator, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
-    kind: 'openapi/document',
-    locator: request.locator,
-    revision: { kind: 'sha256', value: revision },
-    capturedAt,
-    provider: { name: 'openapi-document', version: '1.0.0' },
-  }, request.configuredSource);
-  const withLineage = request.discoveredFrom ? { ...source, lineage: [...(source.lineage ?? []), { relation: DISCOVERED_FROM_RELATION, sourceId: request.discoveredFrom }] } : source;
+  const source = applyConfiguredSource(
+    {
+      schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+      id: stableId('source', {
+        kind: 'openapi/document',
+        locator: request.locator,
+        revision,
+        ...(configuredSourceId ? { configuredSourceId } : {}),
+      }),
+      kind: 'openapi/document',
+      locator: request.locator,
+      revision: { kind: 'sha256', value: revision },
+      capturedAt,
+      provider: { name: 'openapi-document', version: '1.0.0' },
+    },
+    request.configuredSource,
+  );
+  const withLineage = request.discoveredFrom
+    ? {
+        ...source,
+        lineage: [
+          ...(source.lineage ?? []),
+          {
+            relation: DISCOVERED_FROM_RELATION,
+            sourceId: request.discoveredFrom,
+          },
+        ],
+      }
+    : source;
   return {
     source: withLineage,
     operationCandidates: [],
     evidence: [],
-    diagnostics: diagnostics.map((diagnostic) => ({ ...diagnostic, sourceId: withLineage.id })),
+    diagnostics: diagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      sourceId: withLineage.id,
+    })),
     completeness: 'unavailable',
   };
 }
 
-async function readText(request: SpecificationRequest, policy: ReferencePolicy, fetcher: TextFetcher): Promise<{ text?: string; error?: string; location?: string }> {
+async function readText(
+  request: SpecificationRequest,
+  policy: ReferencePolicy,
+  fetcher: TextFetcher,
+): Promise<{ text?: string; error?: string; location?: string }> {
   if (request.text !== undefined) return { text: request.text };
   if (/^https?:\/\//i.test(request.location)) {
-    const result = await fetcher(request.location, policy.maxBytes, request.boundary ?? rootBoundary(request.location, policy));
-    return result.ok && result.text !== undefined ? { text: result.text, location: result.finalUrl } : { error: result.error ?? `HTTP ${result.status}` };
+    const result = await fetcher(
+      request.location,
+      policy.maxBytes,
+      request.boundary ?? rootBoundary(request.location, policy),
+    );
+    return result.ok && result.text !== undefined
+      ? { text: result.text, location: result.finalUrl }
+      : { error: result.error ?? `HTTP ${result.status}` };
   }
   try {
     const stat = await fs.stat(request.location);
-    if (stat.size > policy.maxBytes) return { error: `exceeds ${policy.maxBytes} bytes` };
+    if (stat.size > policy.maxBytes)
+      return { error: `exceeds ${policy.maxBytes} bytes` };
     return { text: await fs.readFile(request.location, 'utf8') };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -92,59 +161,88 @@ export async function extractSpecification(
   const policy = referencePolicy(request.settings);
   const read = await readText(request, policy, fetcher);
   if (read.text === undefined) {
-    return unavailableResult(request, sha256(`unavailable:${request.locator}`), capturedAt, [{
-      code: 'OPENAPI_DOCUMENT_UNAVAILABLE',
-      severity: 'error',
-      message: `The OpenAPI document ${request.locator} could not be read: ${read.error}.`,
-      suggestion: 'Check the source location, network access, and openapi.references.maxBytes.',
-    }]);
+    return unavailableResult(
+      request,
+      sha256(`unavailable:${request.locator}`),
+      capturedAt,
+      [
+        {
+          code: 'OPENAPI_DOCUMENT_UNAVAILABLE',
+          severity: 'error',
+          message: `The OpenAPI document ${request.locator} could not be read: ${read.error}.`,
+          suggestion:
+            'Check the source location, network access, and openapi.references.maxBytes.',
+        },
+      ],
+    );
   }
   let parsed: ReturnType<typeof parseSpecification>;
   try {
     parsed = parseSpecification(read.text, request.locator);
   } catch (error) {
-    return unavailableResult(request, sha256(read.text), capturedAt, [{
-      code: 'OPENAPI_PARSE_FAILED',
-      severity: 'error',
-      message: error instanceof OpenApiParseError ? error.message : String(error),
-      suggestion: 'Fix the JSON or YAML syntax of the specification.',
-    }]);
+    return unavailableResult(request, sha256(read.text), capturedAt, [
+      {
+        code: 'OPENAPI_PARSE_FAILED',
+        severity: 'error',
+        message:
+          error instanceof OpenApiParseError ? error.message : String(error),
+        suggestion: 'Fix the JSON or YAML syntax of the specification.',
+      },
+    ]);
   }
   const version = documentVersion(parsed.value);
   if (version.kind !== 'openapi') {
-    return unavailableResult(request, parsed.revision, capturedAt, [{
-      code: 'OPENAPI_UNSUPPORTED_VERSION',
-      severity: 'error',
-      message: version.kind === 'swagger'
-        ? `Swagger ${version.declared} documents are not supported; only OpenAPI 3.0 and 3.1 are imported.`
-        : `The document does not declare a supported OpenAPI version${version.declared ? ` (found ${version.declared})` : ''}.`,
-      suggestion: version.kind === 'swagger' ? 'Convert the document to OpenAPI 3.x (for example with swagger2openapi) and configure the converted file.' : 'Configure an OpenAPI 3.0 or 3.1 document.',
-    }]);
+    return unavailableResult(request, parsed.revision, capturedAt, [
+      {
+        code: 'OPENAPI_UNSUPPORTED_VERSION',
+        severity: 'error',
+        message:
+          version.kind === 'swagger'
+            ? `Swagger ${version.declared} documents are not supported; only OpenAPI 3.0 and 3.1 are imported.`
+            : `The document does not declare a supported OpenAPI version${version.declared ? ` (found ${version.declared})` : ''}.`,
+        suggestion:
+          version.kind === 'swagger'
+            ? 'Convert the document to OpenAPI 3.x (for example with swagger2openapi) and configure the converted file.'
+            : 'Configure an OpenAPI 3.0 or 3.1 document.',
+      },
+    ]);
   }
   // Relative references resolve against where the document was actually served after redirects.
   const location = read.location ?? request.location;
-  const documents = await loadDocumentSet(location, request.locator, parsed.value, policy, fetcher);
-  const result = await registry.extract({
-    kind: 'openapi/document',
-    openapiDocument: {
-      locator: request.locator,
-      revision: parsed.revision,
-      version: version.version,
-      documents,
-      pathPrefix: request.settings?.pathPrefix,
-      discoveredFrom: request.discoveredFrom,
+  const documents = await loadDocumentSet(
+    location,
+    request.locator,
+    parsed.value,
+    policy,
+    fetcher,
+  );
+  const result = await registry.extract(
+    {
+      kind: 'openapi/document',
+      openapiDocument: {
+        locator: request.locator,
+        revision: parsed.revision,
+        version: version.version,
+        documents,
+        pathPrefix: request.settings?.pathPrefix,
+        discoveredFrom: request.discoveredFrom,
+      },
+      configuredSource: request.configuredSource,
     },
-    configuredSource: request.configuredSource,
-  }, capturedAt);
+    capturedAt,
+  );
   if (location === request.location) return result;
   return {
     ...result,
-    diagnostics: [...result.diagnostics, {
-      code: 'OPENAPI_DOCUMENT_REDIRECTED',
-      severity: 'info',
-      message: `The OpenAPI document was served from ${location} after a redirect; its references resolve against that location.`,
-      sourceId: result.source.id,
-      details: { requested: request.location, served: location },
-    }],
+    diagnostics: [
+      ...result.diagnostics,
+      {
+        code: 'OPENAPI_DOCUMENT_REDIRECTED',
+        severity: 'info',
+        message: `The OpenAPI document was served from ${location} after a redirect; its references resolve against that location.`,
+        sourceId: result.source.id,
+        details: { requested: request.location, served: location },
+      },
+    ],
   };
 }

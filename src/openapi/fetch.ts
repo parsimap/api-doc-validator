@@ -8,7 +8,10 @@ export interface FetchSettings {
 const MAX_REDIRECTS = 5;
 
 /** Reads at most `maxBytes` of a response body; larger documents are refused rather than truncated. */
-async function boundedText(response: Response, maxBytes: number): Promise<{ text?: string; error?: string }> {
+async function boundedText(
+  response: Response,
+  maxBytes: number,
+): Promise<{ text?: string; error?: string }> {
   if (!response.body) return { text: '' };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -40,7 +43,11 @@ export function createTextFetcher(settings: FetchSettings): TextFetcher {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const response = await fetch(current, {
           method: 'GET',
-          headers: { 'user-agent': settings.userAgent, accept: 'application/json, application/yaml, text/yaml, application/javascript, text/javascript, text/plain, */*;q=0.5' },
+          headers: {
+            'user-agent': settings.userAgent,
+            accept:
+              'application/json, application/yaml, text/yaml, application/javascript, text/javascript, text/plain, */*;q=0.5',
+          },
           redirect: 'manual',
           signal: controller.signal,
         });
@@ -49,16 +56,38 @@ export function createTextFetcher(settings: FetchSettings): TextFetcher {
           await response.body?.cancel();
           const next = new URL(location, current).toString();
           const denial = admit?.(next);
-          if (denial) return { ok: false, status: response.status, finalUrl: next, error: `redirect to ${next} was refused: ${denial}` };
+          if (denial)
+            return {
+              ok: false,
+              status: response.status,
+              finalUrl: next,
+              error: `redirect to ${next} was refused: ${denial}`,
+            };
           current = next;
           continue;
         }
         const body = await boundedText(response, maxBytes);
-        return { ok: response.ok && body.text !== undefined, status: response.status, finalUrl: current, text: body.text, error: body.error };
+        return {
+          ok: response.ok && body.text !== undefined,
+          status: response.status,
+          finalUrl: current,
+          text: body.text,
+          error: body.error,
+        };
       }
-      return { ok: false, status: 0, finalUrl: current, error: `more than ${MAX_REDIRECTS} redirects` };
+      return {
+        ok: false,
+        status: 0,
+        finalUrl: current,
+        error: `more than ${MAX_REDIRECTS} redirects`,
+      };
     } catch (error) {
-      return { ok: false, status: 0, finalUrl: current, error: error instanceof Error ? error.message : String(error) };
+      return {
+        ok: false,
+        status: 0,
+        finalUrl: current,
+        error: error instanceof Error ? error.message : String(error),
+      };
     } finally {
       clearTimeout(timer);
     }
