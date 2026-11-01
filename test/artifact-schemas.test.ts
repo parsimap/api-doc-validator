@@ -20,7 +20,7 @@ import {
   endpointReportSchema,
   executionEvidenceSchema,
 } from '../src/output/artifact-schemas.js';
-import { validateArtifact } from '../src/output/artifact-validation.js';
+import { assertValidArtifact, validateArtifact } from '../src/output/artifact-validation.js';
 
 test('publishes independently versioned source and evidence schemas', () => {
   // Source descriptor 1.2.0 adds the optional core-stamped plugin identity.
@@ -110,4 +110,14 @@ test('executes published schemas against representative valid and invalid artifa
   assert.deepEqual(validateArtifact('schemas/inventory.schema.json', { schemaVersion: '1.0.0', operations: [] }), []);
   assert.ok(validateArtifact('schemas/inventory.schema.json', { schemaVersion: 'wrong', operations: [] }).some((issue) => issue.includes('schemaVersion')));
   assert.ok(validateArtifact('schemas/manifest.schema.json', { schemaVersion: '1.0.0' }).length > 0);
+});
+
+test('an artifact that breaks its published schema is refused with the failing path, before it is written', () => {
+  const registry = 'schemas/source-registry.schema.json';
+  assert.throws(() => assertValidArtifact(registry, { schemaVersion: '1.0.0', sources: 'not a list' }, 'sources.json'),
+    /^Error: Artifact validation failed for sources\.json: \/sources must be array$/);
+  assert.throws(() => assertValidArtifact('schemas/unknown.schema.json', {}, 'unknown.json'),
+    /no published schema is registered for schemas\/unknown\.schema\.json/);
+  assert.deepEqual(validateArtifact('schemas/unknown.schema.json', {}), ['No published artifact schema is registered for schemas/unknown.schema.json']);
+  assert.doesNotThrow(() => assertValidArtifact(registry, { schemaVersion: '1.0.0', sources: [] }));
 });

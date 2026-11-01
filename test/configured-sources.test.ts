@@ -158,6 +158,48 @@ test('missing, cyclic, reserved, and malformed profiles fail with actionable mes
   assert.ok(messages.some((message) => /sources\.0\.html\.ignoreSelectors\.0: Invalid CSS selector/.test(message)));
 });
 
+test('an invalid regular-expression crawl filter fails instead of silently matching nothing', async (t) => {
+  const legacy = await issuesOf(load(t, { docsRoot: 'https://docs.example.test/', deny: ['/admin(\\/logout/'] }));
+  assert.deepEqual(legacy.map((issue) => issue.path), ['deny.0']);
+  assert.match(legacy[0].message, /^Invalid regular expression \/admin\(\\\/logout\/: /);
+  assert.match(legacy[0].suggestion ?? '', /remove the surrounding slashes/);
+
+  const configured = await issuesOf(load(t, {
+    sources: [{
+      id: 'docs',
+      kind: 'documentation/html',
+      location: 'https://docs.example.test/',
+      allow: ['/\\/v[12]\\//', '/plain/text'],
+      deny: ['/[unclosed/'],
+    }],
+  }));
+  assert.deepEqual(configured.map((issue) => issue.path), ['sources.0.deny.0']);
+});
+
+test('a malformed Postman collection fails with configuration, before any network activity', async (t) => {
+  const dir = await workspace(t);
+  await fs.writeFile(path.join(dir, 'broken.json'), JSON.stringify({ item: {} }));
+  await fs.writeFile(path.join(dir, 'not-json.json'), '{');
+  const file = path.join(dir, 'validator.config.json');
+  await fs.writeFile(file, JSON.stringify({
+    dryRun: true,
+    sources: [
+      { id: 'broken', kind: 'collection/postman', location: path.join(dir, 'broken.json') },
+      { id: 'not-json', kind: 'collection/postman', location: path.join(dir, 'not-json.json') },
+    ],
+  }));
+  const issues = await issuesOf(loadConfig(file, { envFile: path.join(dir, 'none.env') }));
+  assert.deepEqual(issues.map((issue) => issue.path), ['sources.0.location', 'sources.1.location']);
+  assert.match(issues[0].message, /^Postman collection .*broken\.json is invalid: item must be an array$/);
+  assert.match(issues[1].message, /^Postman collection .*not-json\.json is invalid: not readable JSON/);
+});
+
+test('valid regular-expression and plain-text crawl filters load unchanged', async (t) => {
+  const config = await load(t, { docsRoot: 'https://docs.example.test/', allow: ['/\\/v[12]\\//', 'reference'], deny: ['/logout/'] });
+  assert.deepEqual(config.sources[0].allow, ['/\\/v[12]\\//', 'reference']);
+  assert.deepEqual(config.sources[0].deny, ['/logout/']);
+});
+
 test('aliases accumulate while selectors are replaced when settings are layered', () => {
   assert.deepEqual(mergeHtmlSettings(
     { contentSelector: 'main', tableColumns: { name: ['Field'] }, attributes: { method: 'data-verb' } },

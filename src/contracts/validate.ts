@@ -26,7 +26,7 @@ export function validateEndpointContract(contract: EndpointContractProjection, k
   reference('operation.evidenceIds', contract.operation.evidenceIds);
   reference('sourceEvidenceIds', contract.sourceEvidenceIds);
   for (const [index, parameter] of contract.parameters.entries()) {
-    if (!parameter.name.trim()) issues.push({ path: `parameters.${index}.name`, message: 'Parameter name is required' });
+    if (typeof parameter?.name !== 'string' || !parameter.name.trim()) issues.push({ path: `parameters.${index}.name`, message: 'Parameter name is required' });
     if (!LOCATIONS.has(parameter.location)) issues.push({ path: `parameters.${index}.location`, message: `Unsupported parameter location: ${parameter.location}` });
     reference(`parameters.${index}.evidenceIds`, parameter.evidenceIds);
   }
@@ -40,7 +40,7 @@ export function validateEndpointContract(contract: EndpointContractProjection, k
     reference(`completeness.${key}.evidenceIds`, value.evidenceIds);
   }
   for (const [index, resolution] of contract.reconciliationBasis.entries()) {
-    if (!resolution.ruleId.trim()) issues.push({ path: `reconciliationBasis.${index}.ruleId`, message: 'Reconciliation rule ID is required' });
+    if (typeof resolution?.ruleId !== 'string' || !resolution.ruleId.trim()) issues.push({ path: `reconciliationBasis.${index}.ruleId`, message: 'Reconciliation rule ID is required' });
     reference(`reconciliationBasis.${index}.evidenceIds`, resolution.evidenceIds);
   }
   if (contract.stage === 'resolved' && !contract.resolutionStatus) issues.push({ path: 'resolutionStatus', message: 'Resolved contracts require a resolution status' });

@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { nowIso, safeJsonParse } from './util.js';
 import { collectSecrets, redactDeep, redactHeaders, redactUrl } from './redact.js';
-import type { Endpoint, Execution, ExecutionResponse, MaterializeConfig, MaterializedRequest, RequestInput, ResolvedValidatorConfig, UnknownRecord, VerificationCase } from './types.js';
+import type { Endpoint, Execution, ExecutionResponse, MaterializeConfig, MaterializedRequest, RequestInput, ResolvedValidatorConfig, VerificationCase } from './types.js';
 import { executionSafety } from './execution-safety.js';
 
 const MAX_RUNTIME_REDIRECTS = 5;

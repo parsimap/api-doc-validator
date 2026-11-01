@@ -47,7 +47,7 @@ export interface CoreArtifactReferences {
 }
 
 export interface CoreArtifactInput {
-  config: ValidatorConfig;
+  config: ValidatorConfig & { outputDir: string };
   ledger: EvidenceLedgerSnapshot;
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];

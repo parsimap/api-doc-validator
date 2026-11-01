@@ -97,7 +97,7 @@ test('extracts a binary response stated in response-section prose as a complete 
     kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['image/*'],
     evidence: { class: 'documented', source: 'section:response' },
   });
-  assert.equal(contract.sourceCompleteness.responses.status, 'complete');
+  assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
 });
 
 test('a response body stated as application/octet-stream is a binary contract', () => {
@@ -110,7 +110,7 @@ test('a response body stated as application/octet-stream is a binary contract', 
     kind: 'binary', type: 'string', format: 'binary', mediaTypes: ['application/octet-stream'],
     evidence: { class: 'documented', source: 'section:response' },
   });
-  assert.equal(contract.sourceCompleteness.responses.status, 'complete');
+  assert.equal(contract.sourceCompleteness?.responses?.status, 'complete');
 });
 
 test('a binary-valued JSON field does not make the response binary', () => {
@@ -121,7 +121,7 @@ test('a binary-valued JSON field does not make the response binary', () => {
       <table><tr><th>Field</th><th>Type</th></tr><tr><td>thumbnail</td><td>string</td></tr></table></main>`,
   });
   assert.equal(contract.documentedResponse, undefined);
-  assert.equal(contract.documentedResponseFields[0].name, 'thumbnail');
+  assert.equal(contract.documentedResponseFields?.[0]?.name, 'thumbnail');
 });
 
 test('binary wording outside the response section does not describe the response', () => {

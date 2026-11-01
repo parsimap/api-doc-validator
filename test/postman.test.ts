@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchPostman, normalizeOperationPath, operationIdentity } from '../src/postman.js';
+import { matchPostman, normalizeOperationPath, operationIdentity, postmanCollectionIssues } from '../src/postman.js';
 
 test('normalizes Postman and documentation operation identity independent of host/query/trailing slash', () => {
   assert.equal(normalizeOperationPath('https://api.example.test/catalog/item?x=1'), '/catalog/item');
@@ -69,6 +69,25 @@ test('uses explicit Postman Values descriptions as supporting enum evidence', as
   }
 });
 
+test('reports each malformed collection field the parser reads instead of crashing on it', () => {
+  assert.deepEqual(postmanCollectionIssues(null), ['the collection must be a JSON object']);
+  assert.deepEqual(postmanCollectionIssues([]), ['the collection must be a JSON object']);
+  assert.deepEqual(postmanCollectionIssues({ variable: { key: 'v' }, item: {} }), ['variable must be an array', 'item must be an array']);
+  assert.deepEqual(postmanCollectionIssues({
+    item: [
+      'not an item',
+      { name: 'folder', item: [{ request: { url: 7, header: 'h' } }] },
+      { request: { url: { raw: 'https://api.example.test/x', query: {} } } },
+    ],
+  }), [
+    'item[0] must be an object',
+    'item[1].item[0].request.url must be a string or an object',
+    'item[1].item[0].request.header must be an array',
+    'item[2].request.url.query must be an array',
+  ]);
+  assert.deepEqual(postmanCollectionIssues({ info: { name: 'Fixture' }, variable: [], item: [{ request: { method: 'GET', url: 'https://api.example.test/x', header: [] } }] }), []);
+});
+
 test('replaces credentials saved at configured or credential-named locations and reports them', async () => {
   const { loadPostmanCollection, summarizePostmanParameterValues } = await import('../src/postman.js');
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
@@ -90,17 +109,17 @@ test('replaces credentials saved at configured or credential-named locations and
 
     const collection = await loadPostmanCollection(file, { query: ['appid'], headers: [] });
     const [request] = collection.requests;
-    assert.deepEqual(request.parameters.map((parameter) => [parameter.name, parameter.example]), [
+    assert.deepEqual(request.parameters?.map((parameter) => [parameter.name, parameter.example]), [
       ['appId', '{{credential}}'], ['api_key', '{{credential}}'], ['limit', '5'], ['secret', '{{credential}}'],
     ]);
     assert.equal(request.rawUrl, 'https://api.test/items?appId={{credential}}&api_key={{credential}}&limit=5&secret={{credential}}');
-    assert.deepEqual(request.headers.map((header) => header.value), ['{{credential}}', 'application/json']);
+    assert.deepEqual(request.headers?.map((header) => header.value), ['{{credential}}', 'application/json']);
     // Placeholders are not secrets; the bearer token is recorded with and without its scheme.
-    assert.deepEqual([...collection.credentialLiterals].sort(), ['Bearer header-token', 'header-token', 'saved-app', 'saved-key']);
+    assert.deepEqual([...(collection.credentialLiterals ?? [])].sort(), ['Bearer header-token', 'header-token', 'saved-app', 'saved-key']);
     assert.deepEqual(summarizePostmanParameterValues([request]), { appId: [], api_key: [], limit: ['5', '10'], secret: [] });
 
     const unconfigured = await loadPostmanCollection(file);
-    assert.equal(unconfigured.requests[0].parameters[0].example, 'saved-app');
+    assert.equal(unconfigured.requests[0].parameters?.[0]?.example, 'saved-app');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

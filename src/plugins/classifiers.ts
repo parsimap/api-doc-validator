@@ -66,7 +66,7 @@ function frozen<T>(value: T): T {
 export function guardedClassifier(entry: Registered<AcceptanceClassifierDefinition>, diagnostics?: PluginDiagnostics): AcceptanceClassifierFn {
   const { definition, plugin } = entry;
   const extension = { kind: 'acceptance-classifier' as const, name: definition.name };
-  const identity = { name: definition.name, plugin: plugin?.name };
+  const identity = { name: definition.name, plugin: plugin.name };
   const reported = new Set<string>();
   return (contract: DocumentationContract, response: ExecutionResponse): AcceptanceResult => {
     const endpoint = contract.endpoint;
@@ -91,7 +91,7 @@ export function guardedClassifier(entry: Registered<AcceptanceClassifierDefiniti
         result: 'unknown',
         classification: 'classifier-error',
         reason: `Acceptance classifier ${definition.name} failed: ${error.diagnostic.message}`,
-        evidence: { classifier: definition.name, plugin: plugin?.name ?? null, code: error.diagnostic.code },
+        evidence: { classifier: definition.name, plugin: plugin.name, code: error.diagnostic.code },
         classifier: identity,
       };
     }

@@ -57,6 +57,27 @@ test('rejects invalid methods, locations, response paths, and schema versions', 
   assert.ok(paths.includes('response.fields.0.path'));
 });
 
+test('reports blank or missing names, rules, references, and stage-specific resolution status', async () => {
+  const result = await extractedContract();
+  const projection = projectPlanningContract(result.operationCandidates[0], buildClaimGroups(result.evidence), undefined, result.evidence);
+  const invalid = structuredClone(projection.contract) as EndpointContractProjection;
+  invalid.stage = 'draft' as EndpointContractProjection['stage'];
+  invalid.operation.path = 'items';
+  invalid.operation.evidenceIds = [];
+  invalid.parameters[0].name = undefined as never;
+  invalid.completeness.parameters = { status: 'mostly' as never, evidenceIds: ['evidence:unknown'] };
+  invalid.reconciliationBasis = [{ ...invalid.reconciliationBasis[0], ruleId: '  ' }];
+
+  const paths = validateEndpointContract(invalid, new Set(result.evidence.map((item) => item.id))).map((issue) => issue.path);
+  for (const path of ['stage', 'operation.path', 'operation.id', 'operation.evidenceIds', 'parameters.0.name', 'completeness.parameters.status', 'completeness.parameters.evidenceIds', 'reconciliationBasis.0.ruleId']) {
+    assert.ok(paths.includes(path), `${path} not reported in ${paths.join(', ')}`);
+  }
+
+  const planning = structuredClone(projection.contract);
+  assert.deepEqual(validateEndpointContract({ ...planning, resolutionStatus: 'resolved' } as EndpointContractProjection).map((issue) => issue.path), ['resolutionStatus']);
+  assert.deepEqual(validateEndpointContract({ ...planning, stage: 'resolved' } as EndpointContractProjection).map((issue) => issue.path), ['resolutionStatus']);
+});
+
 test('accepts unknown optional additions for compatible readers', async () => {
   const result = await extractedContract();
   const projection = projectPlanningContract(result.operationCandidates[0], buildClaimGroups(result.evidence), undefined, result.evidence);

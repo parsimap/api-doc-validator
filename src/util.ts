@@ -17,8 +17,13 @@ export function unique<T>(values: T[]): T[] {
   return [...new Set(values.filter((v) => v !== undefined && v !== null && v !== ''))];
 }
 
+/** A copy without the properties whose value is `undefined`, typed as the input. */
+export function definedOnly<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
+}
+
 export function compactObject<T extends object>(obj: T): Partial<T> {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+  return definedOnly(obj);
 }
 
 export function normalizeWhitespace(value: OptionalScalar): string {
@@ -41,17 +46,18 @@ export async function ensureDir(dir: string): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
 }
 
-export async function writeJson<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+/** Every writer redacts; `secrets` is required so a call cannot skip known-secret redaction by omission. */
+export async function writeJson<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(file, JSON.stringify(redactDeep(value, secrets), null, 2) + '\n', 'utf8');
 }
 
-export async function writeCompactJson<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+export async function writeCompactJson<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(file, JSON.stringify(redactDeep(value, secrets)) + '\n', 'utf8');
 }
 
-export async function writeText<T>(file: string, value: T, secrets: string[] = []): Promise<void> {
+export async function writeText<T>(file: string, value: T, secrets: string[]): Promise<void> {
   await ensureDir(path.dirname(file));
   // Text files are validator-written reports; relative links to package artifacts keep resolving.
   await fs.writeFile(file, redactString(String(value), secrets, 'report'), 'utf8');
@@ -102,8 +108,11 @@ export function isHttpSuccess(status: number): boolean {
   return status >= 200 && status < 400;
 }
 
+/** RFC 9110 safe methods. Everything else may change state, including methods the validator does not know. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
+
 export function isLikelyWriteMethod(method: string): boolean {
-  return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method).toUpperCase());
+  return !SAFE_METHODS.has(String(method).toUpperCase());
 }
 
 export function withinRoot(url: string, root: string): boolean {
@@ -126,11 +135,18 @@ export function stripHash(url: string): string {
   return u.toString();
 }
 
+/** A filter pattern written as `/…/` is a case-insensitive regular expression; this returns its body. */
+export function regexPatternBody(pattern: string): string | undefined {
+  return pattern.startsWith('/') && pattern.endsWith('/') && pattern.length > 2 ? pattern.slice(1, -1) : undefined;
+}
+
 export function matchesAny(value: string, patterns: string[] = []): boolean {
   return patterns.some((p) => {
     if (!p) return false;
-    if (p.startsWith('/') && p.endsWith('/') && p.length > 2) {
-      try { return new RegExp(p.slice(1, -1), 'i').test(value); } catch { return value.includes(p); }
+    const body = regexPatternBody(p);
+    if (body !== undefined) {
+      // Configured patterns are rejected at load time when invalid; this fallback only covers unvalidated callers.
+      try { return new RegExp(body, 'i').test(value); } catch { return value.includes(p); }
     }
     return value.includes(p);
   });

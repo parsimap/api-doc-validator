@@ -90,8 +90,8 @@ function evaluateGates(
   const report = [operation.artifacts.report];
   const gates: Partial<Record<ReadinessGateId, GateEvaluation>> = {
     'resolved-contract': resolved.length === 1 && resolved[0].publicationCandidate
-      ? { state: 'met', summary: 'One resolved publication candidate is available.', references: [operation.artifacts.resolvedContract].filter(Boolean) }
-      : { state: 'unmet', summary: resolved.length === 1 ? 'The resolved contract still contains unresolved claims.' : `Expected one resolved contract candidate but found ${resolved.length}.`, references: operation.artifacts.resolvedContractCandidates ?? [operation.artifacts.resolvedContract].filter(Boolean) },
+      ? { state: 'met', summary: 'One resolved publication candidate is available.', references: [operation.artifacts.resolvedContract].filter((reference): reference is string => Boolean(reference)) }
+      : { state: 'unmet', summary: resolved.length === 1 ? 'The resolved contract still contains unresolved claims.' : `Expected one resolved contract candidate but found ${resolved.length}.`, references: operation.artifacts.resolvedContractCandidates ?? [operation.artifacts.resolvedContract].filter((reference): reference is string => Boolean(reference)) },
     'runtime-validation': validation === 'pass'
       ? { state: 'met', summary: 'Collected runtime validation passed.', references: report }
       : { state: validation === 'fail' || validation === 'execution-error' ? 'unmet' : 'soft', summary: `Runtime validation outcome is ${validation}.`, references: report },
@@ -110,7 +110,7 @@ function evaluateGates(
   };
   const baseline = baselines?.get(operation.operationId);
   if (baseline !== undefined) {
-    const plan = [operation.artifacts.probePlan].filter(Boolean);
+    const plan = [operation.artifacts.probePlan].filter((reference): reference is string => Boolean(reference));
     gates['reproducible-baseline'] = baseline
       ? { state: 'met', summary: 'A reproducible baseline request is available.', references: plan }
       : { state: 'unmet', summary: 'No reproducible baseline request could be constructed from documented evidence.', references: plan };
@@ -121,7 +121,7 @@ function evaluateGates(
 function exceptionMatches(exception: ReadinessException, operation: InventoryEntry): boolean {
   if (exception.operation === operation.operationId) return true;
   const match = exception.operation.match(/^([A-Za-z]+)\s+(\/\S*)$/);
-  return Boolean(match) && toOperationId(match[1], match[2]) === operation.operationId;
+  return match !== null && toOperationId(match[1], match[2]) === operation.operationId;
 }
 
 function aggregate(outcomes: readonly ReadinessGateOutcome[]): Exclude<InventoryReadiness, 'not-evaluated'> {

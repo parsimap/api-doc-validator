@@ -1,0 +1,11 @@
+{
+  "directories": {
+    "src": 150,
+    "src/configuration": 4,
+    "src/contracts": 1,
+    "src/extension": 2,
+    "src/openapi": 6,
+    "src/reconciliation": 5,
+    "test": 232
+  }
+}

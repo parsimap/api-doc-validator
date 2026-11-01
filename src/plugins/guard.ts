@@ -32,7 +32,7 @@ function confidenceIssue(value: unknown): string | undefined {
  * A plugin's compatibility check runs with failure isolation: a throwing or malformed check counts
  * as "cannot handle" and is recorded, so one plugin never stops handler selection.
  */
-function guardedCanHandle<Input>(
+function guardedCanHandle(
   plugin: PluginIdentity,
   extension: { kind: ExtensionKind; name: string },
   diagnostics: PluginDiagnostics | undefined,
@@ -74,8 +74,8 @@ export function guardedDocumentationAdapter(entry: Registered<DocumentationAdapt
     async extract(page, context) {
       const result = await invokePluginAsync(plugin, extension, 'extract', () => definition.extract(frozenCopy(page), frozenCopy(context)));
       const issues = validateProviderResult(result, { provider: context.provider, adapter: definition.name, kind: 'documentation/html' });
-      const lineage = issues.length ? undefined : requireConfiguredLineage(result, context.configuredSource);
-      if (issues.length || lineage) throw invalidOutput(plugin, extension, 'extract', issues.length ? formatIssues(issues) : lineage);
+      const invalid = issues.length ? formatIssues(issues) : requireConfiguredLineage(result, context.configuredSource);
+      if (invalid) throw invalidOutput(plugin, extension, 'extract', invalid);
       return stamp(structuredClone(result), plugin);
     },
   };
@@ -98,8 +98,8 @@ export function guardedEvidenceProvider(entry: Registered<EvidenceProviderDefini
     async extract(input, context) {
       const result = await invokePluginAsync(plugin, extension, 'extract', () => definition.extract(frozenCopy(input), frozenCopy(context)));
       const issues = validateProviderResult(result, { provider: { name: definition.name, version: definition.version }, kind: input.kind });
-      const lineage = issues.length ? undefined : requireConfiguredLineage(result, input.configuredSource);
-      if (issues.length || lineage) throw invalidOutput(plugin, extension, 'extract', issues.length ? formatIssues(issues) : lineage);
+      const invalid = issues.length ? formatIssues(issues) : requireConfiguredLineage(result, input.configuredSource);
+      if (invalid) throw invalidOutput(plugin, extension, 'extract', invalid);
       return stamp(structuredClone(result), plugin);
     },
   };

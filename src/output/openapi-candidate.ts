@@ -8,7 +8,7 @@ import { encodePointer } from '../openapi/references.js';
 import { CIRCULAR_REF } from '../openapi/schema.js';
 import { collectSecrets } from '../redact.js';
 import type { JsonValue, ResolvedValidatorConfig, SecurityRequirement } from '../types.js';
-import { ensureDir, writeJson, writeText } from '../util.js';
+import { definedOnly, ensureDir, writeJson, writeText } from '../util.js';
 import { OPENAPI_PROVENANCE_SCHEMA_PATH, OPENAPI_PROVENANCE_SCHEMA_VERSION, OPENAPI_UNRESOLVED_SCHEMA_PATH, OPENAPI_UNRESOLVED_SCHEMA_VERSION } from './artifact-schemas.js';
 import { assertValidArtifact } from './artifact-validation.js';
 import type { ResponseCatalogArtifact } from './response-catalog.js';
@@ -79,10 +79,6 @@ export interface CandidateInput {
   runId: string;
 }
 
-function defined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
-}
-
 function sortedUnique(values: Iterable<string>): string[] {
   return [...new Set(values)].sort();
 }
@@ -110,7 +106,7 @@ function incompatibleEnumValues(parameter: ContractParameter): JsonValue[] {
 }
 
 function parameterSchema(parameter: ContractParameter, includeEnum: boolean): JsonObject {
-  return defined({
+  return definedOnly({
     ...scalarSchema(parameter.type, parameter.nullable),
     format: parameter.format,
     items: parameter.type === 'array' && parameter.itemsType ? { type: parameter.itemsType } : undefined,
@@ -156,7 +152,7 @@ export function schemaFromFields(fields: readonly ContractResponseField[]): Json
     if (field.enum) node.enum = field.enum;
     if (field.required === true && segments.length) {
       const parent = nodeAt(segments.slice(0, -1));
-      const name = segments.at(-1);
+      const name = segments[segments.length - 1];
       if (name !== '[]') parent.required = sortedUnique([...((parent.required as string[]) ?? []), name]);
     }
   }
@@ -268,7 +264,7 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
       const isPath = parameter.location === 'path';
       // A partial enum would reject documented values, so an enum with any incompatible value is omitted whole.
       const incompatible = incompatibleEnumValues(parameter);
-      parameters.push(defined({
+      parameters.push(definedOnly({
         name: parameter.name,
         in: parameter.location,
         required: isPath ? true : parameter.required === true ? true : undefined,
@@ -293,10 +289,10 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
     if (contract.requestBody) {
       const content: JsonObject = {};
       for (const entry of contract.requestBody.content) {
-        content[entry.mediaType] = defined({ schema: entry.schema ?? {}, example: entry.example }) as JsonObject;
+        content[entry.mediaType] = definedOnly({ schema: entry.schema ?? {}, example: entry.example }) as JsonObject;
         if (hasCircularMarker(entry.schema)) flag(contract, 'circular-schema', `The ${entry.mediaType} request schema contains a circular reference that was not expanded.`, { pointer: `${base}/requestBody` });
       }
-      operation.requestBody = defined({ description: contract.requestBody.description, required: contract.requestBody.required === true ? true : undefined, content }) as JsonObject;
+      operation.requestBody = definedOnly({ description: contract.requestBody.description, required: contract.requestBody.required === true ? true : undefined, content }) as JsonObject;
       record(`${base}/requestBody`, contract, [contract.requestBody]);
     }
 
@@ -304,10 +300,10 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
     for (const variant of contract.response.variants ?? []) {
       const content: JsonObject = {};
       for (const entry of variant.content) {
-        content[entry.mediaType] = defined({ schema: entry.schema ?? {}, example: entry.example }) as JsonObject;
+        content[entry.mediaType] = definedOnly({ schema: entry.schema ?? {}, example: entry.example }) as JsonObject;
         if (hasCircularMarker(entry.schema)) flag(contract, 'circular-schema', `The ${variant.status} ${entry.mediaType} response schema contains a circular reference that was not expanded.`, { pointer: encodePointer(['paths', contract.operation.path, method, 'responses', variant.status]) });
       }
-      responses[variant.status] = defined({ description: variant.description ?? 'Documented response.', content: variant.content.length ? content : undefined }) as JsonObject;
+      responses[variant.status] = definedOnly({ description: variant.description ?? 'Documented response.', content: variant.content.length ? content : undefined }) as JsonObject;
       record(`${base}/responses/${variant.status}`, contract, [variant]);
     }
     if (!contract.response.variants?.length && (contract.response.fields.length || contract.response.binary || contract.response.examples.length)) {
@@ -316,7 +312,7 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
       const schema = contract.response.binary ? { type: 'string', format: 'binary' } : schemaFromFields(contract.response.fields);
       responses['2XX'] = {
         description: 'Successful response described by documentation without a status code.',
-        content: Object.fromEntries(mediaTypes.map((mediaType) => [mediaType, defined({ schema, example: contract.response.examples[0]?.value }) as JsonObject])),
+        content: Object.fromEntries(mediaTypes.map((mediaType) => [mediaType, definedOnly({ schema, example: contract.response.examples[0]?.value }) as JsonObject])),
       };
       record(`${base}/responses/2XX`, contract, [...contract.response.fields, ...contract.response.examples, ...(contract.response.binary ? [contract.response.binary] : [])], [PROJECTION_RULES.unspecifiedSuccess, PROJECTION_RULES.fieldSchema]);
     }
@@ -361,7 +357,7 @@ export function buildOpenApiCandidate(input: CandidateInput): OpenApiCandidatePa
     paths[contract.operation.path] = pathItem;
   }
 
-  const document: JsonObject = defined({
+  const document: JsonObject = definedOnly({
     openapi: '3.1.0',
     info: {
       title: input.title ?? 'API candidate specification',

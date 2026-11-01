@@ -9,10 +9,10 @@ import type {
 } from '../extension/model.js';
 import type { LoadedPlugin, PluginIdentity } from './load.js';
 
-/** An extension together with the plugin that contributed it; built-ins have no plugin. */
+/** A plugin extension together with the plugin that contributed it. Built-ins are never registered. */
 export interface Registered<T> {
   definition: T;
-  plugin?: PluginIdentity;
+  plugin: PluginIdentity;
 }
 
 export type ExtensionKind = 'documentation-adapter' | 'evidence-provider' | 'request-builder' | 'authentication-provider' | 'acceptance-classifier' | 'probe-provider';
@@ -97,7 +97,7 @@ export function createExtensionRegistry(plugins: readonly LoadedPlugin[]): { reg
     const registered: Array<Registered<T>> = [];
     for (const plugin of plugins) {
       for (const definition of select(plugin)) {
-        const owner = registered.find((entry) => entry.definition.name === definition.name)?.plugin?.name;
+        const owner = registered.find((entry) => entry.definition.name === definition.name)?.plugin.name;
         if (BUILT_IN_EXTENSION_NAMES[kind].includes(definition.name) || owner) {
           issues.push({
             path: `plugins.${plugin.configIndex}`,
@@ -117,8 +117,8 @@ export function createExtensionRegistry(plugins: readonly LoadedPlugin[]): { reg
     for (const kind of definition.sourceKinds) {
       const owner = claimed.get(kind);
       if (owner) {
-        const index = plugins.find((entry) => entry.name === plugin?.name)?.configIndex;
-        issues.push({ path: `plugins.${index}`, message: `Plugin "${plugin?.name}" provider "${definition.name}" claims source kind "${kind}", which "${owner}" already provides.`, suggestion: 'Use a vendor-specific source kind such as "acme/catalog"' });
+        const index = plugins.find((entry) => entry.name === plugin.name)?.configIndex;
+        issues.push({ path: `plugins.${index}`, message: `Plugin "${plugin.name}" provider "${definition.name}" claims source kind "${kind}", which "${owner}" already provides.`, suggestion: 'Use a vendor-specific source kind such as "acme/catalog"' });
       } else {
         claimed.set(kind, definition.name);
       }

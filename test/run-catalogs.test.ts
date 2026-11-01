@@ -29,10 +29,12 @@ test('projects findings and decisions with operation context, report links, and 
   assert.deepEqual(catalogs.findings.findings.map((finding) => finding.id), ['get-items/response-type', 'get-users/response-type']);
   assert.deepEqual(catalogs.findings.findings.map((finding) => finding.reportId), ['response-type', 'response-type']);
   assert.deepEqual(catalogs.decisions.decisions.map((decision) => decision.id), ['get-items/choose-enum', 'get-users/choose-enum']);
-  assert.equal(entries[0].report.findings[0].id, 'response-type');
+  const [reportFinding] = entries[0].report.findings ?? [];
+  assert.ok(reportFinding);
+  assert.equal(reportFinding.id, 'response-type');
   assert.equal(catalogs.findings.findings[0].endpointReport, 'endpoints/get-items/report.json');
   assert.equal(catalogs.decisions.decisions[1].endpointReport, 'endpoints/get-users/report.json');
-  assert.equal('operationId' in entries[0].report.findings[0], false);
+  assert.equal('operationId' in reportFinding, false);
 });
 
 test('writes structurally valid empty catalogs', () => {

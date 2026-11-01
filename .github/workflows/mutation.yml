@@ -1,4 +1,4 @@
-name: Scheduled mutation pilot
+name: Scheduled mutation testing
 
 on:
   schedule:
@@ -10,9 +10,23 @@ permissions:
 
 jobs:
   mutation:
-    name: redaction and redirect mutation gate
+    name: mutation (${{ matrix.scope }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Each scope runs one Stryker worker per CPU; the largest has finished in under an hour serially.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: redaction and redirects
+            id: redaction
+            script: test:mutation
+          - scope: evaluation
+            id: evaluation
+            script: test:mutation:evaluation
+          - scope: reconciliation
+            id: reconciliation
+            script: test:mutation:reconciliation
 
     steps:
       - name: Check out repository
@@ -27,5 +41,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run targeted mutation gate
-        run: npm run test:mutation
+      - name: Run mutation testing
+        run: npm run ${{ matrix.script }}
+
+      # The JSON report lists every surviving mutant, which is the work list for raising the score.
+      - name: Upload the mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.id }}
+          path: reports/mutation/*.json
+          if-no-files-found: ignore

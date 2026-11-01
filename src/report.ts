@@ -1,13 +1,12 @@
 import path from 'node:path';
-import { ensureDir, escapeMarkdown, slugify, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
+import { ensureDir, escapeMarkdown, writeCompactJson, writeJson, writeText, nowIso } from './util.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import { buildEvidenceIndex, executionEvidenceArtifact } from './output/evidence-index.js';
 import { ENDPOINT_REPORT_SCHEMA_PATH, EVIDENCE_INDEX_SCHEMA_PATH, EXECUTION_EVIDENCE_SCHEMA_PATH } from './output/artifact-schemas.js';
 import { assertValidArtifact } from './output/artifact-validation.js';
-import { writeCompatibilityIndex } from './output/run-artifacts.js';
-import type { CrawlResult, Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, ReportIndex, UnknownRecord, ValidatorConfig, WriteEndpointReportInput } from './types.js';
+import type { Decision, DocumentationContract, JsonValue, OptionalScalar, ReportEntry, UnknownRecord, WriteEndpointReportInput } from './types.js';
 
 interface ResponseVariant extends UnknownRecord {
   httpStatus?: number;
@@ -293,8 +292,4 @@ export async function writeEndpointReport({ config, contract, postmanMatches, po
   }
 
   return { slug, dir, report, openapiInput: models.openapiInput };
-}
-
-export async function writeIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
-  return writeCompatibilityIndex(config, entries, crawl);
 }

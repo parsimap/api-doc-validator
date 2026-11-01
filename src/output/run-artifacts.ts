@@ -323,7 +323,7 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
   };
 }
 
-export async function writeCompatibilityIndex(config: ValidatorConfig, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
+export async function writeCompatibilityIndex(config: ValidatorConfig & { outputDir: string }, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
   const inventory = buildInventory(entries);
   const index = buildCompatibilityIndex(config, inventory, crawl);
   await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));

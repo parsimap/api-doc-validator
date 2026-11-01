@@ -31,19 +31,24 @@
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
     "check": "tsc --noEmit",
+    "lint": "oxlint src test scripts e2e-independent",
+    "quality:strict": "node scripts/strict-ratchet.mjs",
+    "quality:lint": "node scripts/lint-ratchet.mjs",
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",
     "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",
-    "test:coverage": "npm run build && c8 --all --include=dist/src/**/*.js --exclude=dist/src/types.js --exclude=dist/src/sources/contracts.js --check-coverage --lines=95 --branches=80 --functions=90 --reporter=text --reporter=lcov node scripts/run-tests.mjs --test-concurrency=1",
+    "test:coverage": "npm run build && c8 --all --include=dist/src/**/*.js --exclude=dist/src/types.js --exclude=dist/src/sources/contracts.js --check-coverage --lines=97 --branches=84 --functions=97 --reporter=text --reporter=lcov node scripts/run-tests.mjs --test-concurrency=1",
     "test:repeat": "npm run build && node scripts/repeat-tests.mjs",
     "test:package": "npm run build && node --test dist/test/package-consumer.integration.js",
     "test:leaks": "npm run build && node scripts/repeat-tests.mjs --file test/network-leaks.integration.ts --count 20",
-    "test:mutation": "npm run build && stryker run stryker.config.mjs"
+    "test:mutation": "npm run build && stryker run stryker.config.mjs",
+    "test:mutation:evaluation": "npm run build && stryker run stryker.evaluation.config.mjs",
+    "test:mutation:reconciliation": "npm run build && stryker run stryker.reconciliation.config.mjs"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.0.5",
     "@seriousme/openapi-schema-validator": "^2.11.0",
-    "@types/node": "^20.19.43",
+    "@types/node": "^22.20.5",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
@@ -55,6 +60,8 @@
     "@commitlint/config-conventional": "^21.2.4",
     "@stryker-mutator/core": "^10.1.1",
     "c8": "^12.0.0",
+    "fast-check": "4.10.2",
+    "oxlint": "1.88.0",
     "typescript": "^7.0.2"
   },
   "overrides": {

@@ -361,6 +361,8 @@ Any number of sources of the same kind may be configured, for example two collec
 
 `sources` cannot be combined with `docsRoot`, `pages`, or `postmanCollection`, nor with `--docs` or `--postman`; the validator stops with a migration message instead of guessing. Top-level `maxPages`, `allow`, and `deny` act as defaults for documentation sources.
 
+Each `allow` and `deny` entry matches a crawled URL as plain text, unless it is written between slashes (`"/\\/v[12]\\//"`), in which case it is a case-insensitive regular expression. An invalid regular expression stops the run with a configuration error.
+
 Configuration is layered deterministically:
 
 ```text
@@ -738,15 +740,16 @@ Use `r.outcome !== 'candidate-ready'` instead to also fail on `review-required`.
 ## Safety
 
 - GET/read-oriented requests remain the default execution boundary.
-- Write methods are blocked unless explicitly enabled.
+- Only the safe methods `GET`, `HEAD`, `OPTIONS`, and `TRACE` run by default. Every other method, including ones the validator does not recognize (a manual contract may name any method), is treated as a write and blocked unless `allowWriteMethods` is set.
 - Probes are deterministic and bounded.
 - No authentication-bypass testing is generated.
 - No broad fuzzing or random high-volume combinations are generated.
 - Per-host pacing and low default concurrency limit accidental load.
+- Documentation pages are read only from the documentation origin: a page that redirects to another origin is recorded as a fetch failure and the target is never contacted. Runtime requests and OpenAPI documents follow the same rule for their own boundaries.
 - Unresolved credentials cause execution to be skipped, including `${VAR}` references to unset environment variables.
 - Probes never remove or alter a configured or documented credential parameter.
-- API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`.
-- Redaction depends on context. Captured content (request and response bodies, headers, examples, observed values, and URLs or timestamps an API returns), messages, and report text lose every known secret wherever it appears, even inside other text, in any URL encoding (percent escapes in any letter case). Validator metadata outside captured content (timestamps, run and evidence IDs, versions, content hashes, artifact references, pointers, and vocabulary such as readiness states), the scheme and host of URLs the validator builds, and relative artifact links in its reports keep their form when they merely contain a secret shorter than six characters, so a credential such as `7` cannot rewrite dates or break references. A value that equals a secret, or contains one of six or more characters, is redacted everywhere.
+- API keys, tokens, authorization values, cookies, and configured secrets are redacted. Every configured `auth.headers` and `auth.query` value counts as a credential at any length, whatever its name; only `Accept`, `Content-Type`, `Content-Length`, and `User-Agent` are not. Known secrets are also redacted in their URL-encoded forms, such as `%2B` for `+`, and in the escaped forms JSON encoders write inside strings (`\"`, `\\`, `\/`, and `ä`-style escapes), which matters when a body is not parseable JSON, for example after truncation. A credential an authentication plugin returns as `Bearer <token>` is known by its token alone too.
+- Redaction depends on context. Captured content (request and response bodies, headers, examples, observed values, and URLs or timestamps an API returns), messages, and report text lose every known secret wherever it appears, even inside other text, in any URL encoding (percent escapes in any letter case). Validator metadata outside captured content (timestamps, run and evidence IDs, versions, content hashes, artifact references, pointers, and vocabulary such as readiness states), the scheme and host of URLs the validator builds, and relative artifact links in its reports keep their form when they merely contain a secret shorter than six characters, so a credential such as `7` cannot rewrite dates or break references. A value that equals a secret, or contains one of six or more characters, is redacted everywhere. Object keys follow the metadata rule: a key loses secrets of six or more characters anywhere, and inside captured content a key that equals a secret is replaced too, so a response that keys a map by a token does not keep it.
 - JSON and text output is recursively sanitized at the shared serialization boundary, including credentials embedded in nested URLs, structured evidence entries, and serialized request bodies.
 - Plugins load only from explicitly configured local files. Their requests and probes pass the same safety decision as built-in ones, and credentials they receive or acquire are redacted.
 

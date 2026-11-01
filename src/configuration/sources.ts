@@ -6,6 +6,8 @@ import { closestName } from './schema.js';
 import { mergeHtmlSettings, resolveProfile, validateHtmlSettings, type ProfileRegistry } from './profiles.js';
 import type { ConfigurationIssue, ResolvedSourceConfig, SourceConfig } from './model.js';
 import type { CliArgs, ValidatorConfig } from '../types.js';
+import { regexPatternBody } from '../util.js';
+import { postmanCollectionIssues } from '../postman.js';
 import { BUILT_IN_EXTENSION_NAMES, BUILT_IN_SOURCE_KIND_PROVIDERS, EMPTY_EXTENSION_REGISTRY, type ExtensionRegistry } from '../plugins/registry.js';
 
 /** Built-in providers by source kind. Kinds are namespaced strings, not a closed core enum. */
@@ -35,6 +37,24 @@ export function isPluginSource(source: Pick<SourceConfig, 'kind'>): boolean {
   return !Object.hasOwn(BUILT_IN_SOURCE_KIND_PROVIDERS, source.kind);
 }
 
+/** An invalid `/…/` crawl filter would otherwise fall back to a plain-text match that never matches. */
+function crawlPatternIssues(patterns: readonly string[] | undefined, at: string): ConfigurationIssue[] {
+  return (patterns ?? []).flatMap((pattern, index) => {
+    const body = regexPatternBody(pattern);
+    if (body === undefined) return [];
+    try {
+      new RegExp(body, 'i');
+      return [];
+    } catch (error) {
+      return [{
+        path: `${at}.${index}`,
+        message: `Invalid regular expression ${pattern}: ${error instanceof Error ? error.message : String(error)}`,
+        suggestion: 'Fix the expression, or remove the surrounding slashes to match the text literally',
+      }];
+    }
+  });
+}
+
 /** Synthesizes sources from the pre-Phase 2 top-level fields so simple configurations keep working. */
 export function legacySources(config: ValidatorConfig): SourceConfig[] {
   const sources: SourceConfig[] = [];
@@ -52,15 +72,21 @@ export function legacySources(config: ValidatorConfig): SourceConfig[] {
   return sources;
 }
 
-async function manualContractIssues(file: string): Promise<string[]> {
+async function jsonFileIssues(file: string, check: (document: unknown) => string[]): Promise<string[]> {
   let document: unknown;
   try {
     document = JSON.parse(await fs.readFile(file, 'utf8'));
   } catch (error) {
     return [`not readable JSON (${error instanceof Error ? error.message : String(error)})`];
   }
-  return validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, document);
+  return check(document);
 }
+
+/** File sources whose content is checked with configuration, before any network activity. */
+const FILE_SOURCE_CHECKS: Readonly<Record<string, { label: string; check: (document: unknown) => string[] }>> = {
+  'manual/contract': { label: 'Contract file', check: (document) => validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, document) },
+  'collection/postman': { label: 'Postman collection', check: postmanCollectionIssues },
+};
 
 export interface SourceResolutionInput {
   /** Configuration after defaults, profiles, file values, command-line overrides, and interpolation. */
@@ -111,7 +137,7 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
   const extensions = input.extensions ?? EMPTY_EXTENSION_REGISTRY;
   const kindProviders = extensions.sourceKindProviders();
   const adapters = extensions.documentationAdapterNames();
-  const issues: ConfigurationIssue[] = [];
+  const issues: ConfigurationIssue[] = [...crawlPatternIssues(config.allow, 'allow'), ...crawlPatternIssues(config.deny, 'deny')];
   const configured = Array.isArray(config.sources) ? config.sources as SourceConfig[] : undefined;
 
   if (configured) {
@@ -202,6 +228,7 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
         }
       }
       issues.push(...validateHtmlSettings(source.html, `${at}.html`));
+      issues.push(...crawlPatternIssues(source.allow, `${at}.allow`), ...crawlPatternIssues(source.deny, `${at}.deny`));
       htmlSettings = mergeHtmlSettings(htmlSettings, source.html);
       const pages = (source.pages ?? []).flatMap((page) => {
         try {
@@ -235,11 +262,11 @@ export async function resolveSources(input: SourceResolutionInput): Promise<Sour
         issues.push({ path: `${at}${legacy ? '' : '.location'}`, message: `Source file does not exist or is not a file: ${source.location}` });
         continue;
       }
-      if (source.kind === 'manual/contract') {
-        // Contract files are validated with configuration, before any network activity.
-        const contractIssues = await manualContractIssues(location);
-        if (contractIssues.length) {
-          issues.push(...contractIssues.map((message) => ({ path: `${at}.location`, message: `Contract file ${source.location} is invalid: ${message}` })));
+      const fileCheck = Object.hasOwn(FILE_SOURCE_CHECKS, source.kind) ? FILE_SOURCE_CHECKS[source.kind] : undefined;
+      if (fileCheck) {
+        const fileIssues = await jsonFileIssues(location, fileCheck.check);
+        if (fileIssues.length) {
+          issues.push(...fileIssues.map((message) => ({ path: `${at}.location`, message: `${fileCheck.label} ${source.location} is invalid: ${message}` })));
           continue;
         }
       }

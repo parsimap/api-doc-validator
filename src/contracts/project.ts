@@ -2,12 +2,10 @@ import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { operationId } from '../evidence/identity.js';
 import { impliedContainerType } from '../path-model.js';
+import { definedOnly } from '../util.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { BodyContent, DocumentationContract, JsonValue, ResponseField, SecurityRequirement } from '../types.js';
 
-function definedOnly<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
-}
 import {
   ENDPOINT_CONTRACT_SCHEMA_VERSION,
   type CompletenessStatus,
