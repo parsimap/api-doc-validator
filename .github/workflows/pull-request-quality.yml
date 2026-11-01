@@ -184,6 +184,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check formatting
+        run: npm run format:check
+
       # Fails on any runtime import cycle; size, complexity, and correctness rules only warn.
       - name: Lint (cycles enforced, size and complexity reported)
         run: npm run lint

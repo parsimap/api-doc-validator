@@ -4,6 +4,7 @@ reports/
 .stryker-tmp/
 .worktrees/
 .agents/
+*.md
 validation-output*/
 inspection-fixtures-*/
 inspection-*.json

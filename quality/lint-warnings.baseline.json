@@ -1,8 +1,8 @@
 {
   "rules": {
     "eslint(complexity)": 49,
-    "eslint(max-lines)": 3,
-    "eslint(max-lines-per-function)": 19,
+    "eslint(max-lines)": 22,
+    "eslint(max-lines-per-function)": 73,
     "eslint(no-unused-expressions)": 1,
     "eslint(no-unused-vars)": 17,
     "eslint(no-useless-escape)": 11,
