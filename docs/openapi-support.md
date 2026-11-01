@@ -43,7 +43,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 | `security` (root and operation), empty `security: []` | Supported | Alternative requirement sets; `[]` records anonymous access |
 | `apiKey`, `http` security schemes | Supported | Type, location, name, HTTP scheme |
 | `oauth2`, `openIdConnect`, `mutualTLS` schemes | Partial | Scheme name, type, and scopes; flows are not normalized |
-| `servers` (root, path, operation) with variables | Supported | Variables use their defaults; relative URLs resolve against a remote specification |
+| `servers` (root, path, operation) with variables | Supported | Variables use their defaults; relative URLs resolve against a remote specification; an effective origin different from `apiBaseUrl` is diagnosed and blocked as `server-origin-mismatch` |
 | `operationId`, `summary`, `description`, `tags`, `deprecated` | Supported | Operation metadata |
 | `callbacks`, `links` | Not validated | `OPENAPI_UNSUPPORTED_FEATURE` (info) |
 | `webhooks` (3.1) | Not validated | `OPENAPI_UNSUPPORTED_FEATURE` (info) |

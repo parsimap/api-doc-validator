@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  executionSafety,
+  verificationCaseSafety,
   type ExecutionBlockCode,
 } from '../execution-safety.js';
 import { collectSecrets, redactUrl } from '../redact.js';
@@ -106,7 +106,7 @@ function plannedCase(
   config: ResolvedValidatorConfig,
   secrets: string[],
 ): PlannedCase {
-  const safety = executionSafety(testCase.request, config);
+  const safety = verificationCaseSafety(testCase, config);
   const parameter =
     typeof testCase.probe?.parameter === 'string'
       ? testCase.probe.parameter

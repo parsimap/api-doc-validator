@@ -20,6 +20,16 @@ export function stableId(prefix: string, value: JsonValue): string {
   return `${prefix}:${sha256(canonicalJson(value)).slice(0, 24)}`;
 }
 
+/** Canonicalizes route-template syntax without changing literal colons inside a path segment. */
+export function canonicalOperationPath(path: string): string {
+  return path
+    .trim()
+    .replace(
+      /(^|\/):([A-Za-z_][A-Za-z0-9_]*)(?=\/|$)/g,
+      (_match, prefix: string, name: string) => `${prefix}{${name}}`,
+    );
+}
+
 export function operationId(method: string, path: string): string {
-  return `operation:${method.trim().toLowerCase()}:${path.trim()}`;
+  return `operation:${method.trim().toLowerCase()}:${canonicalOperationPath(path)}`;
 }

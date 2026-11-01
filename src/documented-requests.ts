@@ -1,4 +1,5 @@
-import type { DocumentationContract } from './types.js';
+import { canonicalOperationPath } from './evidence/identity.js';
+import type { DocumentationContract, Endpoint, RequestInput } from './types.js';
 
 /** A code block an extractor recorded in `contract.source.codeBlocks`. */
 export interface RecordedCodeBlock {
@@ -12,6 +13,54 @@ type ContractEvidenceView = Pick<
   DocumentationContract,
   'endpoint' | 'sampleRequests' | 'sampleResponses' | 'source'
 >;
+
+function normalizedPath(rawUrlOrPath: string): string {
+  let path: string;
+  try {
+    path = new URL(rawUrlOrPath, 'http://relative.invalid').pathname;
+  } catch {
+    path = rawUrlOrPath.split('?')[0].split('#')[0];
+  }
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    /* keep the encoded path */
+  }
+  path = canonicalOperationPath(path.replace(/\/{2,}/g, '/'));
+  if (!path.startsWith('/')) path = `/${path}`;
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+}
+
+function templateSegment(segment: string): boolean {
+  return /^\{[A-Za-z_][A-Za-z0-9_.-]*\}$/.test(segment);
+}
+
+/** Matches concrete documented examples to route templates without conflating unrelated paths. */
+export function operationPathsMatch(left: string, right: string): boolean {
+  const a = normalizedPath(left).split('/');
+  const b = normalizedPath(right).split('/');
+  return (
+    a.length === b.length &&
+    a.every(
+      (segment, index) =>
+        segment === b[index] ||
+        templateSegment(segment) ||
+        templateSegment(b[index]),
+    )
+  );
+}
+
+/** Whether a parsed request example belongs to the selected operation. */
+export function requestMatchesEndpoint(
+  request: RequestInput,
+  endpoint: Endpoint,
+): boolean {
+  return (
+    String(request.method ?? 'GET').toUpperCase() ===
+      endpoint.method.toUpperCase() &&
+    operationPathsMatch(request.url ?? '', endpoint.path)
+  );
+}
 
 function codeReferences(items: readonly object[] | undefined): Set<string> {
   return new Set(
@@ -59,16 +108,14 @@ export function endpointIdentityCandidates(
       contract.endpoint as
         { alternatives?: Array<{ method?: string; raw?: string }> } | undefined
     )?.alternatives ?? [];
-  const requestIdentities = (contract.sampleRequests ?? []).map((request) => {
-    try {
-      return `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
-    } catch {
-      return `${request.method ?? 'GET'} ${request.url.split('?')[0]}`;
-    }
-  });
+  const requestIdentities = (contract.sampleRequests ?? []).map(
+    (request) =>
+      `${String(request.method ?? 'GET').toUpperCase()} ${normalizedPath(request.url ?? '')}`,
+  );
   return new Set([
     ...alternatives.map(
-      (candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`,
+      (candidate) =>
+        `${String(candidate.method ?? '?').toUpperCase()} ${normalizedPath(candidate.raw ?? '?')}`,
     ),
     ...requestIdentities,
   ]);

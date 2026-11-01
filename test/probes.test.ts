@@ -668,6 +668,68 @@ test('still synthesizes a baseline from documented parameters when nothing contr
   );
 });
 
+test('does not synthesize a baseline when any required parameter has no reproducible value', () => {
+  for (const location of ['path', 'query', 'header', 'cookie'] as const) {
+    const plan = generateVerificationCases(
+      {
+        endpoint: {
+          method: 'GET',
+          path: location === 'path' ? '/items/{value}' : '/items',
+        },
+        sampleRequests: [],
+        parameters: [{ name: 'value', location, required: true }],
+      },
+      config,
+    );
+    assert.equal(plan.baseline, null, location);
+    assert.match(plan.blockedReason ?? '', /reproducible baseline/, location);
+  }
+
+  const optional = generateVerificationCases(
+    {
+      endpoint: { method: 'GET', path: '/items' },
+      sampleRequests: [],
+      parameters: [{ name: 'q', location: 'query', required: false }],
+    },
+    config,
+  );
+  assert.equal(optional.baseline?.url, 'https://api.example.test/items');
+});
+
+test('synthesizes documented required query, header, and cookie values', () => {
+  const plan = generateVerificationCases(
+    {
+      endpoint: { method: 'GET', path: '/items' },
+      sampleRequests: [],
+      parameters: [
+        {
+          name: 'q',
+          location: 'query',
+          required: true,
+          allowedValues: ['term'],
+        },
+        {
+          name: 'X-Tenant',
+          location: 'header',
+          required: true,
+          example: 'acme',
+        },
+        {
+          name: 'session',
+          location: 'cookie',
+          required: true,
+          default: 'abc',
+        },
+      ],
+    },
+    config,
+  );
+
+  assert.equal(new URL(plan.baseline!.url).searchParams.get('q'), 'term');
+  assert.equal(plan.baseline?.headers['X-Tenant'], 'acme');
+  assert.equal(plan.baseline?.headers.Cookie, 'session=abc');
+});
+
 test('only safe HTTP methods run by default; any other method, standard or not, is a write', () => {
   const request = (method: string) => ({
     method,

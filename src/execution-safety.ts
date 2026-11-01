@@ -1,8 +1,15 @@
 import { isLikelyWriteMethod } from './util.js';
-import type { MaterializedRequest, ValidatorConfig } from './types.js';
+import type {
+  MaterializedRequest,
+  ValidatorConfig,
+  VerificationCase,
+} from './types.js';
 
 export type ExecutionBlockCode =
-  'dry-run' | 'unresolved-placeholder' | 'write-method-blocked';
+  | 'dry-run'
+  | 'unresolved-placeholder'
+  | 'server-origin-mismatch'
+  | 'write-method-blocked';
 
 export interface ExecutionSafety {
   executable: boolean;
@@ -21,9 +28,41 @@ export function hasUnresolvedPlaceholder(
     /* keep the encoded URL */
   }
   const text = `${request.url}\n${decodedUrl}\n${JSON.stringify(request.headers ?? {})}\n${request.body ?? ''}`;
-  return /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i.test(
-    text,
+  const credentialOrEnvironmentPlaceholder =
+    /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i;
+  // Route/value templates are URL syntax, not arbitrary punctuation in prose or JSON bodies.
+  const urlTemplate =
+    /(?:^|[/?&=])(?:\{[A-Za-z_][A-Za-z0-9_.-]*\}|<[A-Za-z_][A-Za-z0-9_.-]*>)(?=$|[/&#])|(?:^|\/):[A-Za-z_][A-Za-z0-9_]*(?=$|[/?#])/;
+  return (
+    credentialOrEnvironmentPlaceholder.test(text) ||
+    urlTemplate.test(decodedUrl)
   );
+}
+
+/** Absolute documented server origins that fall outside the configured runtime safety boundary. */
+export function mismatchedServerOrigins(
+  servers: readonly string[] | undefined,
+  apiBaseUrl: string | null | undefined,
+): string[] {
+  if (!apiBaseUrl) return [];
+  let admittedOrigin: string;
+  try {
+    admittedOrigin = new URL(apiBaseUrl).origin;
+  } catch {
+    return [];
+  }
+  return [
+    ...new Set(
+      (servers ?? []).flatMap((server) => {
+        try {
+          const origin = new URL(server).origin;
+          return origin === admittedOrigin ? [] : [origin];
+        } catch {
+          return [];
+        }
+      }),
+    ),
+  ].sort();
 }
 
 /**
@@ -60,4 +99,22 @@ export function executionSafety(
     };
   }
   return { executable: true };
+}
+
+/** Applies request-level safety first, then any contract-level refusal recorded during planning. */
+export function verificationCaseSafety(
+  testCase: VerificationCase,
+  config: Pick<
+    ValidatorConfig,
+    'dryRun' | 'allowWriteMethods' | 'unresolvedCredentials'
+  >,
+): ExecutionSafety {
+  const requestSafety = executionSafety(testCase.request, config);
+  if (!requestSafety.executable || !testCase.executionBlock)
+    return requestSafety;
+  return {
+    executable: false,
+    code: testCase.executionBlock.code,
+    reason: testCase.executionBlock.reason,
+  };
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateVerificationCases } from '../src/probes.js';
+import { hasUnresolvedPlaceholder } from '../src/execution-safety.js';
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import { PROBE_PLAN_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
@@ -195,4 +196,45 @@ test('percent-encoded template placeholders are still treated as unresolved', ()
       (testCase) => testCase.safety.code === 'unresolved-placeholder',
     ),
   );
+});
+
+test('route and value templates are blocked without overmatching literal punctuation', () => {
+  for (const url of [
+    'https://api.example.test/orders/%7BorderId%7D',
+    'https://api.example.test/reverse?lat=%3Cvalue%3E&lon=%3Cvalue%3E',
+    'https://api.example.test/postcodes/:postcode',
+  ]) {
+    assert.equal(
+      hasUnresolvedPlaceholder({ method: 'GET', url, headers: {} }),
+      true,
+      url,
+    );
+  }
+  for (const url of [
+    'https://api.example.test/times/12:30',
+    'https://api.example.test/literal/foo{bar}',
+    'https://api.example.test/search?q=price%20%3C%2010',
+  ]) {
+    assert.equal(
+      hasUnresolvedPlaceholder({ method: 'GET', url, headers: {} }),
+      false,
+      url,
+    );
+  }
+});
+
+test('server-origin mismatches stay visible and are blocked in the probe plan', () => {
+  const live = config();
+  const mismatched: DocumentationContract = {
+    endpoint: { method: 'GET', path: '/lookup' },
+    parameters: [],
+    servers: ['https://tablebase.example.test'],
+  };
+  const plan = generateVerificationCases(mismatched, live);
+  const artifact = buildProbePlanArtifact('operation:get:/lookup', plan, live);
+
+  assert.equal(artifact.cases.length, 1);
+  assert.equal(artifact.cases[0].safety.code, 'server-origin-mismatch');
+  assert.deepEqual(artifact.counts, { planned: 1, executable: 0, blocked: 1 });
+  assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, artifact), []);
 });

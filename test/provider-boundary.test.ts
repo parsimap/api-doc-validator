@@ -171,6 +171,53 @@ test('reports multiple endpoint identities instead of silently hiding selection'
   assert.equal(diagnostic?.operationId, 'operation:get:/items');
 });
 
+test('excludes parsed examples that belong to another operation', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://docs.example.test/users',
+      contentType: 'text/html',
+      html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+      <h2>Request examples</h2>
+      <pre><code>GET https://api.example.test/users/123</code></pre>
+      <pre><code>POST https://api.example.test/users/123</code></pre>
+      <pre><code>GET https://api.example.test/teams/123</code></pre>
+      <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+    }),
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  const candidate = result.operationCandidates[0];
+  assert.equal(candidate.id, 'operation:get:/users/{id}');
+  assert.deepEqual(
+    candidate.contract.sampleRequests?.map((request) => [
+      request.method,
+      request.url,
+    ]),
+    [['GET', 'https://api.example.test/users/123']],
+  );
+  const diagnostic = result.diagnostics.find(
+    (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+  );
+  assert.equal(diagnostic?.details?.count, 2);
+});
+
+test('normalizes Express path parameters to the canonical operation identity', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://docs.example.test/postcodes',
+      contentType: 'text/html',
+      html: `<main><h1>Postcode</h1><pre><code>GET https://api.example.test/postcodes/:postcode</code></pre>
+      <h2>Response Structure</h2><ul><li><code>result</code><code>object</code></li></ul></main>`,
+    }),
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  assert.equal(
+    result.operationCandidates[0]?.id,
+    'operation:get:/postcodes/{postcode}',
+  );
+});
+
 test('extracts explicit operation containers as independent candidates from one source', async () => {
   const result = await createDefaultProviderRegistry().extract(
     htmlDocumentationSource({

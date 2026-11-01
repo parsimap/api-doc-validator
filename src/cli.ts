@@ -27,7 +27,10 @@ import { compareEvidence } from './compare.js';
 import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
-import { executionSafety } from './execution-safety.js';
+import {
+  mismatchedServerOrigins,
+  verificationCaseSafety,
+} from './execution-safety.js';
 import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
 import { PluginDiagnostics } from './plugins/diagnostics.js';
 import { extractPluginSource } from './plugins/sources.js';
@@ -238,7 +241,7 @@ async function executeCases(
   authenticator?: Authenticator,
 ): Promise<Execution[]> {
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
-    const safety = executionSafety(testCase.request, config);
+    const safety = verificationCaseSafety(testCase, config);
     if (!safety.executable)
       return skippedExecution(testCase, config, safety.reason ?? 'blocked');
     // Plugin credentials are acquired only for requests that passed the shared safety decision.
@@ -461,6 +464,26 @@ async function main(): Promise<void> {
     openApiResults.push({ configuredSourceId: source.id, result });
   }
   for (const entry of openApiResults) {
+    for (const candidate of entry.result.operationCandidates) {
+      const mismatches = mismatchedServerOrigins(
+        candidate.contract.servers,
+        config.apiBaseUrl,
+      );
+      if (!mismatches.length) continue;
+      entry.result.diagnostics.push({
+        code: 'SERVER_ORIGIN_MISMATCH',
+        severity: 'warning',
+        message: `Operation server origin ${mismatches.join(', ')} differs from the configured apiBaseUrl origin, so its probe cases will be blocked.`,
+        sourceId: entry.result.source.id,
+        operationId: candidate.id,
+        suggestion:
+          'Validate this operation in a separate source or run whose apiBaseUrl uses the documented server origin.',
+        details: {
+          documentedOrigins: mismatches,
+          apiBaseUrl: config.apiBaseUrl,
+        },
+      });
+    }
     evidenceLedger.addProviderResult(entry.result);
     providerResults.push(entry);
   }

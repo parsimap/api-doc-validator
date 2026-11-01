@@ -1421,6 +1421,7 @@ export const probePlanSchema: JsonSchema = {
                 enum: [
                   'dry-run',
                   'unresolved-placeholder',
+                  'server-origin-mismatch',
                   'write-method-blocked',
                 ],
               },

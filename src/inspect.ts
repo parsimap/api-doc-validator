@@ -150,6 +150,8 @@ export const SUGGESTED_ACTIONS: Readonly<Record<string, string>> = {
     'Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.',
   MULTIPLE_ENDPOINT_CANDIDATES:
     'Split the page with html.endpointSelector and method/path attributes, or add an explicit contract file.',
+  REQUEST_EXAMPLE_OPERATION_MISMATCH:
+    'Split the page into explicit endpoint blocks or configure html.endpointSelector so each request example has one operation owner.',
   STATIC_HTML_LIKELY_INCOMPLETE:
     'The page may be rendered client-side; check the static HTML or register another source such as an explicit contract.',
   CONTENT_SELECTOR_NOT_MATCHED:

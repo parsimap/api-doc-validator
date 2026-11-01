@@ -19,6 +19,7 @@ import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
 import {
   endpointIdentityCandidates,
+  requestMatchesEndpoint,
   unparsedRequestCodeBlocks,
 } from '../../documented-requests.js';
 import type {
@@ -474,6 +475,30 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     }
 
     for (const contract of contracts) {
+      const contractDiagnostics = structuredDiagnostics(contract, source.id);
+      if (contract.endpoint && contract.sampleRequests?.length) {
+        const mismatched = contract.sampleRequests.filter(
+          (request) => !requestMatchesEndpoint(request, contract.endpoint!),
+        );
+        if (mismatched.length) {
+          contract.sampleRequests = contract.sampleRequests.filter((request) =>
+            requestMatchesEndpoint(request, contract.endpoint!),
+          );
+          diagnostics.push({
+            code: 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+            severity: 'warning',
+            message: `${mismatched.length} parsed request example(s) were excluded because their method or path did not match the selected operation.`,
+            sourceId: source.id,
+            operationId: operationId(
+              contract.endpoint.method,
+              contract.endpoint.path,
+            ),
+            suggestion:
+              'Split the page into explicit endpoint blocks or configure html.endpointSelector so each request example has one operation owner.',
+            details: { count: mismatched.length },
+          });
+        }
+      }
       if (!contract.endpoint) {
         diagnostics.push({
           code: 'NO_ENDPOINT_IDENTITY',
@@ -571,7 +596,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
           confidence: 'high',
         });
       }
-      diagnostics.push(...structuredDiagnostics(contract, source.id));
+      diagnostics.push(...contractDiagnostics);
     }
 
     if (wholeContract.source?.staticContentLikelyIncomplete) {

@@ -47,13 +47,15 @@ Likely profile: generic
 Extraction completeness: partial
 Operation: GET /v1/reports
   Endpoint identity: detected
-  Request examples: 2 detected, 2 parsed
+  Request examples: 2 detected, 1 parsed
   Parameters: 1 detected (partial)
   Response schema: unavailable
 Diagnostics:
+  - [warning] REQUEST_EXAMPLE_OPERATION_MISMATCH: 1 parsed request example(s) were excluded because their method or path did not match the selected operation.
   - [warning] MULTIPLE_ENDPOINT_CANDIDATES: Multiple endpoint identities were detected; one candidate was selected deterministically.
 Suggested actions:
   - MULTIPLE_ENDPOINT_CANDIDATES: Split the page with html.endpointSelector and method/path attributes, or add an explicit contract file.
+  - REQUEST_EXAMPLE_OPERATION_MISMATCH: Split the page into explicit endpoint blocks or configure html.endpointSelector so each request example has one operation owner.
   - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
 
 Source ID: docs

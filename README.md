@@ -454,6 +454,8 @@ An `openapi/document` source imports an OpenAPI 3.0 or 3.1 document as declared 
 
 The provider maps operations, path/query/header/cookie parameters (type, format, requiredness, examples, defaults, enums, bounds, nullability), request bodies per media type, documented responses per status and media type, security requirement sets and schemes, servers, tags, summaries, descriptions, deprecation, and operation IDs. Every evidence item points into the specification (`#/paths/~1items/get/parameters/0`); facts reached through `$ref` keep their references in `openapi:refs` metadata, and resolved schemas keep them in `x-source-ref`. Imported documents are checked with [`@seriousme/openapi-schema-validator`](https://github.com/seriousme/openapi-schema-validator). Violations, unsupported versions (including Swagger 2.0), and constructs the mapper cannot normalize become diagnostics instead of guesses. See the [format support matrix](docs/openapi-support.md).
 
+`apiBaseUrl` is the runtime origin safety boundary. If an operation's effective OpenAPI server uses another origin, the run emits `SERVER_ORIGIN_MISMATCH`, keeps the proposed cases visible in `probe-plan.json`, and blocks them as `server-origin-mismatch`; validate that service in a separate source or run with its own `apiBaseUrl`.
+
 A machine-readable source is not an authority. Its claims join the same claim groups as documentation pages, collections, contract files, and runtime observations; disagreements stay in `source-conflicts.json` until an explicit reconciliation policy or a human decision resolves them.
 
 | `openapi` setting | Purpose |
