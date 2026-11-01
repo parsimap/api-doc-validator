@@ -149,7 +149,7 @@ test('the runtime refuses an initial request outside the configured API origin',
   });
 
   assert.equal(calls.length, 0);
-  assert.equal(execution.response?.networkError, false);
+  assert.equal(execution.response?.networkError, true);
   assert.match(execution.response?.error ?? '', /configured API origin/);
 });
 

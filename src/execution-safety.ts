@@ -8,6 +8,7 @@ import type {
 export type ExecutionBlockCode =
   | 'dry-run'
   | 'unresolved-placeholder'
+  | 'request-origin-outside-api-base'
   | 'server-origin-mismatch'
   | 'write-method-blocked';
 
@@ -94,7 +95,8 @@ export function executionSafety(
   config: Pick<
     ValidatorConfig,
     'dryRun' | 'allowWriteMethods' | 'unresolvedCredentials'
-  >,
+  > &
+    Partial<Pick<ValidatorConfig, 'apiBaseUrl'>>,
 ): ExecutionSafety {
   if (config.dryRun)
     return { executable: false, code: 'dry-run', reason: 'dry-run' };
@@ -111,6 +113,28 @@ export function executionSafety(
       code: 'unresolved-placeholder',
       reason: 'unresolved credential or environment placeholder',
     };
+  if (config.apiBaseUrl) {
+    let admittedOrigin: string;
+    let requestOrigin: string;
+    try {
+      admittedOrigin = new URL(config.apiBaseUrl).origin;
+      requestOrigin = new URL(request.url).origin;
+    } catch {
+      return {
+        executable: false,
+        code: 'request-origin-outside-api-base',
+        reason:
+          'request URL could not be verified against the configured API origin',
+      };
+    }
+    if (requestOrigin !== admittedOrigin) {
+      return {
+        executable: false,
+        code: 'request-origin-outside-api-base',
+        reason: `request origin ${requestOrigin} differs from the configured API origin ${admittedOrigin}`,
+      };
+    }
+  }
   if (isLikelyWriteMethod(request.method) && !config.allowWriteMethods) {
     return {
       executable: false,
@@ -126,7 +150,7 @@ export function verificationCaseSafety(
   testCase: VerificationCase,
   config: Pick<
     ValidatorConfig,
-    'dryRun' | 'allowWriteMethods' | 'unresolvedCredentials'
+    'dryRun' | 'allowWriteMethods' | 'unresolvedCredentials' | 'apiBaseUrl'
   >,
 ): ExecutionSafety {
   const requestSafety = executionSafety(testCase.request, config);

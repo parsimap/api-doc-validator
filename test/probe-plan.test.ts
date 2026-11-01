@@ -240,3 +240,18 @@ test('server-origin mismatches stay visible and are blocked in the probe plan', 
   assert.deepEqual(artifact.counts, { planned: 1, executable: 0, blocked: 1 });
   assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, artifact), []);
 });
+
+test('foreign-origin requests are blocked in the probe plan', () => {
+  const live = config();
+  const plan = generateVerificationCases(contract, live);
+  plan.cases.splice(1);
+  plan.cases[0].request.url = 'https://production.example.test/lookup';
+  const artifact = buildProbePlanArtifact('operation:get:/lookup', plan, live);
+
+  assert.equal(
+    artifact.cases[0].safety.code,
+    'request-origin-outside-api-base',
+  );
+  assert.deepEqual(artifact.counts, { planned: 1, executable: 0, blocked: 1 });
+  assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, artifact), []);
+});

@@ -35,6 +35,7 @@ class RuntimeRedirectError extends Error {
     readonly status: number,
     readonly finalUrl: string,
     message: string,
+    readonly networkError = false,
   ) {
     super(message);
     // Stryker disable next-line StringLiteral: the executor recognizes these errors by class, never by name.
@@ -85,6 +86,7 @@ async function fetchWithRedirectPolicy(
       0,
       request.url,
       'Request boundary refused an initial target outside the configured API origin.',
+      true,
     );
   }
   // Stryker disable next-line StringLiteral: execute always passes an upper-cased method, so this default is unreachable.
@@ -354,7 +356,7 @@ export function createHttpExecutor(
           status: redirectFailure?.status ?? 0,
           ok: false,
           finalUrl: redirectFailure?.finalUrl,
-          networkError: !redirectFailure,
+          networkError: redirectFailure?.networkError ?? true,
           error:
             error instanceof Error && error.name === 'AbortError'
               ? `Timeout after ${config.request.timeoutMs}ms`

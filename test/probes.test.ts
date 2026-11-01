@@ -828,3 +828,22 @@ test('only safe HTTP methods run by default; any other method, standard or not, 
     );
   }
 });
+
+test('requests outside the configured API origin are blocked by the shared safety policy', () => {
+  const safety = executionSafety(
+    {
+      method: 'GET',
+      url: 'https://production.example.test/items',
+      headers: {},
+    },
+    {
+      apiBaseUrl: 'https://api.example.test/v1',
+      dryRun: false,
+      allowWriteMethods: false,
+    },
+  );
+
+  assert.equal(safety.executable, false);
+  assert.equal(safety.code, 'request-origin-outside-api-base');
+  assert.match(safety.reason ?? '', /configured API origin/);
+});
