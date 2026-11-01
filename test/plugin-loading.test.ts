@@ -254,6 +254,27 @@ test('incompatible, invalid, and unloadable plugins are rejected with clear mess
   );
 });
 
+test('plugin module checks report permission errors distinctly', async (t) => {
+  const dir = await tempDir();
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const blocked = path.join(dir, 'blocked.mjs');
+  const stat = fs.stat.bind(fs);
+  t.mock.method(fs, 'stat', async (file: Parameters<typeof fs.stat>[0]) => {
+    if (String(file) === blocked) {
+      throw Object.assign(new Error('operation not permitted'), {
+        code: 'EPERM',
+      });
+    }
+    return stat(file);
+  });
+
+  const message = await configurationIssues(
+    await configFile(dir, { plugins: [{ module: blocked }] }),
+  );
+  assert.match(message, /Plugin module could not be read \(EPERM\)/);
+  assert.doesNotMatch(message, /does not exist or is not a file/);
+});
+
 test('options, network access, and secrets must be granted explicitly', async () => {
   const dir = await tempDir();
   const schema = {

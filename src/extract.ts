@@ -281,7 +281,7 @@ function inferLocation(
     try {
       if (new URL(ex.url).searchParams.has(name)) return 'query';
     } catch {
-      /* noop */
+      /* keep the default query location for an unparseable example */
     }
   }
   return 'query';
@@ -1149,29 +1149,31 @@ export function extractPreparedDocumentationPage(
   // Documented executable examples are strong evidence for example values, but do not override
   // explicitly documented examples/defaults/requiredness.
   for (const ex of examples.requests) {
+    let url: URL;
     try {
-      const u = new URL(ex.url);
-      for (const [name, value] of u.searchParams.entries()) {
-        const existing = parameters.find((p) => p.name === name);
-        if (existing) {
-          existing.location ??= 'query';
-          existing.example ??= value;
-        } else {
-          parameters.push({
-            name,
-            location: 'query',
-            example: value,
-            required: undefined,
-            evidence: {
-              class: 'documented',
-              source: ex.evidence.source,
-              note: 'Observed in documented request example',
-            },
-          });
-        }
-      }
+      url = new URL(ex.url);
     } catch {
-      /* ignore relative/unparseable sample */
+      /* skip query evidence from a relative or unparseable sample */
+      continue;
+    }
+    for (const [name, value] of url.searchParams.entries()) {
+      const existing = parameters.find((p) => p.name === name);
+      if (existing) {
+        existing.location ??= 'query';
+        existing.example ??= value;
+      } else {
+        parameters.push({
+          name,
+          location: 'query',
+          example: value,
+          required: undefined,
+          evidence: {
+            class: 'documented',
+            source: ex.evidence.source,
+            note: 'Observed in documented request example',
+          },
+        });
+      }
     }
   }
 

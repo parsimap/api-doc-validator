@@ -408,11 +408,11 @@ export function materializeRequest(
   let url;
   try {
     url = new URL(input.url);
-    if (config.apiBaseUrl) {
-      url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
-    }
   } catch {
     url = new URL(input.url ?? endpoint?.path ?? '/', config.apiBaseUrl);
+  }
+  if (config.apiBaseUrl && input.url != null) {
+    url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
   }
 
   if (config.apiBaseUrl && endpoint?.path && input.url == null) {

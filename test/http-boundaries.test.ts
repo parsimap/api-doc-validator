@@ -138,6 +138,35 @@ test('materialization moves every absolute example onto the configured API origi
   );
 });
 
+test('materialization does not hide failures after an absolute URL is parsed', (t) => {
+  const NativeURL = globalThis.URL;
+  class ThrowingRewriteURL extends NativeURL {
+    constructor(input: string | URL, base?: string | URL) {
+      if (
+        String(input) === '/widgets?limit=2' &&
+        String(base) === 'https://api.example.test/v1/'
+      ) {
+        throw new Error('origin rewrite failed');
+      }
+      super(input, base);
+    }
+  }
+  globalThis.URL = ThrowingRewriteURL;
+  t.after(() => {
+    globalThis.URL = NativeURL;
+  });
+
+  assert.throws(
+    () =>
+      materializeRequest(
+        { url: 'https://docs.example.test/widgets?limit=2' },
+        null,
+        materializeConfig(),
+      ),
+    /origin rewrite failed/,
+  );
+});
+
 test('the runtime refuses an initial request outside the configured API origin', async () => {
   const { fetch, calls } = recordingFetch(() => new Response('unexpected'));
   const execution = await createHttpExecutor(await executorConfig(), {

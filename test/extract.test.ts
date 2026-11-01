@@ -192,6 +192,40 @@ test('decodes path templates discovered from request examples', () => {
   );
 });
 
+test('does not hide failures after a documented request URL is parsed', (t) => {
+  const NativeURL = globalThis.URL;
+  class ThrowingSearchParamsURL extends NativeURL {
+    override get searchParams(): URLSearchParams {
+      const params = super.searchParams;
+      if (!this.href.includes('/post-parse-failure')) return params;
+      return new Proxy(params, {
+        get(target, property) {
+          if (property === 'entries') {
+            return () => {
+              throw new Error('post-parse query merge failed');
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    }
+  }
+  globalThis.URL = ThrowingSearchParamsURL;
+  t.after(() => {
+    globalThis.URL = NativeURL;
+  });
+
+  assert.throws(
+    () =>
+      extractDocumentationPage({
+        url: 'https://docs.example.test/failure',
+        html: `<main><h1>Failure</h1><pre>GET https://api.example.test/post-parse-failure?limit=2</pre></main>`,
+      }),
+    /post-parse query merge failed/,
+  );
+});
+
 test('reads Minimum/Maximum table columns as typed bounds and plans boundary probes for them', async () => {
   const { generateVerificationCases } = await import('../src/probes.js');
   const contract = extractDocumentationPage({

@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
@@ -23,6 +22,7 @@ import {
   checkApiCompatibility,
 } from '../extension/version.js';
 import type { JsonValue } from '../types.js';
+import { fileStatus, fileStatusMessage } from '../file-status.js';
 
 /** One `plugins[]` configuration entry. Loading a plugin always requires one. */
 export interface PluginConfig {
@@ -229,12 +229,11 @@ export async function loadPlugins(
       continue;
     }
     const file = path.resolve(entry.module);
-    try {
-      if (!(await fs.stat(file)).isFile()) throw new Error('not a file');
-    } catch {
+    const status = await fileStatus(file);
+    if (status.kind !== 'file') {
       issues.push({
         path: `${at}.module`,
-        message: `Plugin module does not exist or is not a file: ${entry.module}`,
+        message: `Plugin module ${fileStatusMessage(status)}: ${entry.module}`,
       });
       continue;
     }

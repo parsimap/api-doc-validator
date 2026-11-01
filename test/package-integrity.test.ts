@@ -161,6 +161,31 @@ test('reports missing and escaping references across endpoint evidence', async (
   );
 });
 
+test('reports unreadable references with their filesystem error code', async (t) => {
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-package-unreadable-'),
+  );
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await packageFixture(root);
+  const blocked = path.join(root, 'endpoints/get-items/evidence/baseline.json');
+  const stat = fs.stat.bind(fs);
+  t.mock.method(fs, 'stat', async (file: Parameters<typeof fs.stat>[0]) => {
+    if (String(file) === blocked) {
+      throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+    }
+    return stat(file);
+  });
+
+  const issues = await validateOutputPackageReferences(root);
+  assert.ok(
+    issues.some(
+      (issue) =>
+        issue.reference === 'evidence/baseline.json' &&
+        issue.message === 'Referenced artifact could not be read (EACCES)',
+    ),
+  );
+});
+
 test('reports catalog items whose run-level ID is not unique', async (t) => {
   const root = await fs.mkdtemp(
     path.join(os.tmpdir(), 'doc-validator-package-duplicate-'),

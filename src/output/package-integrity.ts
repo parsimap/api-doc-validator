@@ -1,6 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { operationId } from '../evidence/identity.js';
+import {
+  fileStatus,
+  fileStatusMessage,
+  type FileStatus,
+} from '../file-status.js';
 
 export interface PackageReferenceIssue {
   artifact: string;
@@ -45,7 +50,7 @@ export async function validateOutputPackageReferences(
 ): Promise<PackageReferenceIssue[]> {
   const root = path.resolve(outputDir);
   const issues: PackageReferenceIssue[] = [];
-  const checked = new Map<string, boolean>();
+  const checked = new Map<string, FileStatus>();
 
   const check = async (
     owner: string,
@@ -67,17 +72,14 @@ export async function validateOutputPackageReferences(
       return undefined;
     }
     if (!checked.has(target)) {
-      try {
-        checked.set(target, (await fs.stat(target)).isFile());
-      } catch {
-        checked.set(target, false);
-      }
+      checked.set(target, await fileStatus(target));
     }
-    if (!checked.get(target)) {
+    const status = checked.get(target)!;
+    if (status.kind !== 'file') {
       issues.push({
         artifact: owner,
         reference,
-        message: 'Referenced artifact does not exist',
+        message: `Referenced artifact ${fileStatusMessage(status)}`,
       });
       return undefined;
     }
