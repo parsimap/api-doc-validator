@@ -13,6 +13,8 @@ const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 interface CliResult {
   code: number | string | null;
+  /** Set when the child was killed, for example by the timeout, rather than exiting on its own. */
+  signal: NodeJS.Signals | null;
   stderr: string;
   stdout: string;
 }
@@ -29,6 +31,7 @@ function runCli(
       (error, stdout, stderr) => {
         resolve({
           code: error && 'code' in error ? (error.code ?? 1) : 0,
+          signal: error && 'signal' in error ? (error.signal ?? null) : null,
           stdout,
           stderr,
         });
@@ -137,13 +140,20 @@ async function fatalEventFixture(
   const result = await runCli(['--config', configPath], {
     cwd: root,
     env: { ...process.env, FATAL_MODE: mode, FATAL_SECRET: secret },
-    timeout: 5_000,
+    // Generous: on a slow machine starting the CLI alone can take several seconds. The fatal
+    // event ends the run long before this; the hanging docs server only keeps it busy.
+    timeout: 30_000,
   });
   return { result, secret };
 }
 
 test('an unhandled rejection uses the redacting fatal reporter', async (t) => {
   const { result, secret } = await fatalEventFixture(t, 'rejection');
+  assert.equal(
+    result.signal,
+    null,
+    'the CLI was killed instead of exiting on the fatal event',
+  );
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.stderr, new RegExp(secret));
   assert.match(result.stderr, /fatal fixture \[REDACTED\]/);
@@ -152,6 +162,11 @@ test('an unhandled rejection uses the redacting fatal reporter', async (t) => {
 
 test('an uncaught asynchronous exception uses the redacting fatal reporter', async (t) => {
   const { result, secret } = await fatalEventFixture(t, 'exception');
+  assert.equal(
+    result.signal,
+    null,
+    'the CLI was killed instead of exiting on the fatal event',
+  );
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.stderr, new RegExp(secret));
   assert.match(result.stderr, /fatal fixture \[REDACTED\]/);
