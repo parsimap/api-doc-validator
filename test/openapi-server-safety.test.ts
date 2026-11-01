@@ -56,6 +56,15 @@ test('blocks OpenAPI operations whose effective server is outside apiBaseUrl', a
       servers: [{ url: origin }],
       paths: {
         '/main': { get: { responses: response } },
+        '/fallback': {
+          get: {
+            servers: [
+              { url: 'https://tablebase.example.test' },
+              { url: origin },
+            ],
+            responses: response,
+          },
+        },
         '/lookup': {
           get: {
             servers: [{ url: 'https://tablebase.example.test' }],
@@ -81,7 +90,7 @@ test('blocks OpenAPI operations whose effective server is outside apiBaseUrl', a
     timeout: 60_000,
   });
 
-  assert.deepEqual(requests, ['/main']);
+  assert.deepEqual(new Set(requests), new Set(['/main', '/fallback']));
   const discovery = JSON.parse(
     await fs.readFile(path.join(outputDir, 'discovery.json'), 'utf8'),
   );
@@ -91,6 +100,14 @@ test('blocks OpenAPI operations whose effective server is outside apiBaseUrl', a
       diagnostic.operationId === 'operation:get:/lookup',
   );
   assert.equal(mismatchDiagnostics.length, 1);
+  assert.equal(
+    discovery.specifications[0].diagnostics.some(
+      (diagnostic: { code: string; operationId?: string }) =>
+        diagnostic.code === 'SERVER_ORIGIN_MISMATCH' &&
+        diagnostic.operationId === 'operation:get:/fallback',
+    ),
+    false,
+  );
   const plan = JSON.parse(
     await fs.readFile(
       path.join(outputDir, 'endpoints', 'get-lookup', 'probe-plan.json'),

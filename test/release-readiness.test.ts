@@ -326,6 +326,38 @@ test('approved exceptions stay explicit, attributed, and evidence-linked', () =>
   );
 });
 
+test('legacy Express-style operation IDs still apply readiness exceptions', () => {
+  const exception = {
+    operation: 'operation:get:/users/:id',
+    gate: 'response-extraction' as const,
+    reason: 'Binary schema documented elsewhere.',
+    approvedBy: 'api-review-board',
+    references: ['https://tracker.example.test/API-12'],
+  };
+  const readiness = buildReleaseReadiness(
+    inventory(
+      operation({
+        operationId: 'operation:get:/users/{id}',
+        slug: 'get-users-id',
+        method: 'GET',
+        path: '/users/{id}',
+        responseExtractionCompleteness: 'partial',
+      }),
+    ),
+    [],
+    [],
+    { configuration: { exceptions: [exception] } },
+  );
+
+  assert.equal(
+    readiness.operations[0].gates.find(
+      (gate) => gate.id === 'response-extraction',
+    )?.outcome,
+    'excepted',
+  );
+  assert.deepEqual(readiness.unusedExceptions, []);
+});
+
 test('the reproducible-baseline gate uses probe-plan evidence when it is available', () => {
   const withPlan = operation({
     artifacts: {

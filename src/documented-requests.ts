@@ -35,19 +35,37 @@ function templateSegment(segment: string): boolean {
   return /^\{[A-Za-z_][A-Za-z0-9_.-]*\}$/.test(segment);
 }
 
-/** Matches concrete documented examples to route templates without conflating unrelated paths. */
-export function operationPathsMatch(left: string, right: string): boolean {
-  const a = normalizedPath(left).split('/');
-  const b = normalizedPath(right).split('/');
+function segmentsMatch(left: string[], right: string[]): boolean {
   return (
-    a.length === b.length &&
-    a.every(
+    left.length === right.length &&
+    left.every(
       (segment, index) =>
-        segment === b[index] ||
+        segment === right[index] ||
         templateSegment(segment) ||
-        templateSegment(b[index]),
+        templateSegment(right[index]),
     )
   );
+}
+
+function absoluteUrl(value: string): boolean {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Matches concrete documented examples to route templates without conflating unrelated paths. */
+export function operationPathsMatch(left: string, right: string): boolean {
+  const a = normalizedPath(left).split('/').filter(Boolean);
+  const b = normalizedPath(right).split('/').filter(Boolean);
+  if (segmentsMatch(a, b)) return true;
+  if (absoluteUrl(left) && a.length > b.length)
+    return segmentsMatch(a.slice(-b.length), b);
+  if (absoluteUrl(right) && b.length > a.length)
+    return segmentsMatch(a, b.slice(-a.length));
+  return false;
 }
 
 /** Whether a parsed request example belongs to the selected operation. */

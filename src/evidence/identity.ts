@@ -30,6 +30,18 @@ export function canonicalOperationPath(path: string): string {
     );
 }
 
+/** Canonicalizes an operation ID or subject reference while preserving its subject suffix. */
+export function canonicalOperationReference(reference: string): string {
+  const trimmed = reference.trim();
+  const subjectAt = trimmed.indexOf('#');
+  const operation = subjectAt === -1 ? trimmed : trimmed.slice(0, subjectAt);
+  const subject = subjectAt === -1 ? '' : trimmed.slice(subjectAt);
+  const match = operation.match(/^(operation:[^:]+:)(\/.*)$/);
+  return match
+    ? `${match[1]}${canonicalOperationPath(match[2])}${subject}`
+    : trimmed;
+}
+
 export function operationId(method: string, path: string): string {
   return `operation:${method.trim().toLowerCase()}:${canonicalOperationPath(path)}`;
 }

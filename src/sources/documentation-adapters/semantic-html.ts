@@ -24,12 +24,27 @@ import {
 } from '../../documented-requests.js';
 import type {
   DocumentationPage,
+  Endpoint,
   JsonValue,
   ParameterContract,
+  RequestInput,
   ResponseField,
 } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 import { applyConfiguredSource } from '../configured.js';
+
+function partitionRequests(
+  requests: RequestInput[],
+  endpoint: Endpoint,
+): { matching: RequestInput[]; mismatched: RequestInput[] } {
+  const matching: RequestInput[] = [];
+  const mismatched: RequestInput[] = [];
+  for (const request of requests)
+    (requestMatchesEndpoint(request, endpoint) ? matching : mismatched).push(
+      request,
+    );
+  return { matching, mismatched };
+}
 
 function evidenceItem(
   source: SourceDescriptor,
@@ -477,13 +492,12 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     for (const contract of contracts) {
       const contractDiagnostics = structuredDiagnostics(contract, source.id);
       if (contract.endpoint && contract.sampleRequests?.length) {
-        const mismatched = contract.sampleRequests.filter(
-          (request) => !requestMatchesEndpoint(request, contract.endpoint!),
+        const { matching, mismatched } = partitionRequests(
+          contract.sampleRequests,
+          contract.endpoint,
         );
         if (mismatched.length) {
-          contract.sampleRequests = contract.sampleRequests.filter((request) =>
-            requestMatchesEndpoint(request, contract.endpoint!),
-          );
+          contract.sampleRequests = matching;
           diagnostics.push({
             code: 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
             severity: 'warning',

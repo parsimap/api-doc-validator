@@ -8,7 +8,7 @@ import {
 import type { CredentialNames } from './plugins/requests.js';
 import {
   hasUnresolvedPlaceholder,
-  mismatchedServerOrigins,
+  serverOriginMismatch,
 } from './execution-safety.js';
 import { synthesizedBaselineBlocker } from './documented-requests.js';
 import { isCredentialPlaceholder } from './redact.js';
@@ -165,8 +165,7 @@ function synthesizedBaseline(
   config: ProbeConfig,
 ): MaterializedRequest | null {
   if (!contract.endpoint) return null;
-  const parameters = contract.parameters;
-  if (!parameters) return null;
+  const parameters = contract.parameters ?? [];
 
   const selected = synthesizedParameterValues(parameters);
   if (!selected) return null;
@@ -194,7 +193,11 @@ function synthesizedBaseline(
   }
   for (const p of parameters.filter((p) => p.location === 'header')) {
     const value = selected.get(p);
-    if (value != null && (p.required || p.example != null || p.default != null))
+    if (
+      value != null &&
+      (p.required || p.example != null || p.default != null) &&
+      !hasHeader(base.headers, p.name)
+    )
       base.headers[p.name] = String(value);
   }
   const cookies = parameters
@@ -206,8 +209,14 @@ function synthesizedBaseline(
         ? [`${p.name}=${String(value)}`]
         : [];
     });
-  if (cookies.length) base.headers.Cookie = cookies.join('; ');
+  if (cookies.length && !hasHeader(base.headers, 'cookie'))
+    base.headers.Cookie = cookies.join('; ');
   return base;
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const normalized = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === normalized);
 }
 
 function synthesizedParameterValues(
@@ -518,7 +527,9 @@ function planVerificationCases(
   }));
 
   const generated: VerificationCase[] = [];
-  const queryParams = contract.parameters.filter((p) => p.location === 'query');
+  const queryParams = (contract.parameters ?? []).filter(
+    (p) => p.location === 'query',
+  );
 
   if (config.probe.testOptionalOmission) {
     for (const p of queryParams.filter((p) => p.required === false)) {
@@ -713,14 +724,14 @@ function planVerificationCases(
     credentials.kept,
     config.probe.maxGeneratedPerEndpoint,
   );
-  const serverOrigins = mismatchedServerOrigins(
+  const originMismatch = serverOriginMismatch(
     contract.servers,
     config.apiBaseUrl,
   );
-  const executionBlock = serverOrigins.length
+  const executionBlock = originMismatch
     ? {
-        code: 'server-origin-mismatch' as const,
-        reason: `documented server origin ${serverOrigins.join(', ')} differs from the configured apiBaseUrl origin; use a separate source or run with that apiBaseUrl`,
+        code: originMismatch.code,
+        reason: originMismatch.reason,
       }
     : undefined;
   return {

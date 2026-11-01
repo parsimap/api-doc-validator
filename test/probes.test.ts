@@ -696,6 +696,18 @@ test('does not synthesize a baseline when any required parameter has no reproduc
   assert.equal(optional.baseline?.url, 'https://api.example.test/items');
 });
 
+test('synthesizes a baseline for an endpoint with no parameter list', () => {
+  const plan = generateVerificationCases(
+    {
+      endpoint: { method: 'GET', path: '/health' },
+      sampleRequests: [],
+    },
+    config,
+  );
+
+  assert.equal(plan.baseline?.url, 'https://api.example.test/health');
+});
+
 test('synthesizes documented required query, header, and cookie values', () => {
   const plan = generateVerificationCases(
     {
@@ -728,6 +740,51 @@ test('synthesizes documented required query, header, and cookie values', () => {
   assert.equal(new URL(plan.baseline!.url).searchParams.get('q'), 'term');
   assert.equal(plan.baseline?.headers['X-Tenant'], 'acme');
   assert.equal(plan.baseline?.headers.Cookie, 'session=abc');
+});
+
+test('documented header and cookie values never replace configured authentication', () => {
+  const authenticated = structuredClone(config);
+  authenticated.auth.headers = {
+    authorization: 'Bearer configured',
+    Cookie: 'session=configured',
+  };
+  const plan = generateVerificationCases(
+    {
+      endpoint: { method: 'GET', path: '/items' },
+      sampleRequests: [],
+      parameters: [
+        {
+          name: 'Authorization',
+          location: 'header',
+          required: true,
+          example: 'Bearer documented',
+        },
+        {
+          name: 'X-Tenant',
+          location: 'header',
+          required: true,
+          example: 'acme',
+        },
+        {
+          name: 'session',
+          location: 'cookie',
+          required: true,
+          example: 'documented',
+        },
+      ],
+    },
+    authenticated,
+  );
+
+  assert.equal(plan.baseline?.headers.authorization, 'Bearer configured');
+  assert.equal(plan.baseline?.headers.Cookie, 'session=configured');
+  assert.equal(plan.baseline?.headers['X-Tenant'], 'acme');
+  assert.equal(
+    Object.keys(plan.baseline?.headers ?? {}).filter(
+      (name) => name.toLowerCase() === 'authorization',
+    ).length,
+    1,
+  );
 });
 
 test('only safe HTTP methods run by default; any other method, standard or not, is a write', () => {

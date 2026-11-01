@@ -1,5 +1,8 @@
 import type { SourceConflict } from '../evidence/claim-groups.js';
-import { operationId as toOperationId } from '../evidence/identity.js';
+import {
+  canonicalOperationReference,
+  operationId as toOperationId,
+} from '../evidence/identity.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import {
   READINESS_GATE_IDS,
@@ -231,7 +234,11 @@ function exceptionMatches(
   exception: ReadinessException,
   operation: InventoryEntry,
 ): boolean {
-  if (exception.operation === operation.operationId) return true;
+  if (
+    canonicalOperationReference(exception.operation) ===
+    canonicalOperationReference(operation.operationId)
+  )
+    return true;
   const match = exception.operation.match(/^([A-Za-z]+)\s+(\/\S*)$/);
   return (
     match !== null &&

@@ -28,7 +28,7 @@ import { writeEndpointReport } from './report.js';
 import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import {
-  mismatchedServerOrigins,
+  serverOriginMismatch,
   verificationCaseSafety,
 } from './execution-safety.js';
 import { isOpenApiSource, isPluginSource } from './configuration/sources.js';
@@ -465,21 +465,21 @@ async function main(): Promise<void> {
   }
   for (const entry of openApiResults) {
     for (const candidate of entry.result.operationCandidates) {
-      const mismatches = mismatchedServerOrigins(
+      const mismatch = serverOriginMismatch(
         candidate.contract.servers,
         config.apiBaseUrl,
       );
-      if (!mismatches.length) continue;
+      if (!mismatch) continue;
       entry.result.diagnostics.push({
         code: 'SERVER_ORIGIN_MISMATCH',
         severity: 'warning',
-        message: `Operation server origin ${mismatches.join(', ')} differs from the configured apiBaseUrl origin, so its probe cases will be blocked.`,
+        message: `${mismatch.reason}; probe cases will be blocked.`,
         sourceId: entry.result.source.id,
         operationId: candidate.id,
         suggestion:
           'Validate this operation in a separate source or run whose apiBaseUrl uses the documented server origin.',
         details: {
-          documentedOrigins: mismatches,
+          documentedOrigins: mismatch.documentedOrigins,
           apiBaseUrl: config.apiBaseUrl,
         },
       });

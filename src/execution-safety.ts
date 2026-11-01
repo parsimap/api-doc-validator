@@ -17,6 +17,12 @@ export interface ExecutionSafety {
   reason?: string;
 }
 
+export interface ServerOriginMismatch {
+  code: 'server-origin-mismatch';
+  reason: string;
+  documentedOrigins: string[];
+}
+
 export function hasUnresolvedPlaceholder(
   request: MaterializedRequest,
 ): boolean {
@@ -32,7 +38,7 @@ export function hasUnresolvedPlaceholder(
     /{{[^}]+}}|\$\{[^}]+}|YOUR[_ -]?(?:API|TOKEN|KEY)|<[^>]*(?:token|key|credential)[^>]*>/i;
   // Route/value templates are URL syntax, not arbitrary punctuation in prose or JSON bodies.
   const urlTemplate =
-    /(?:^|[/?&=])(?:\{[A-Za-z_][A-Za-z0-9_.-]*\}|<[A-Za-z_][A-Za-z0-9_.-]*>)(?=$|[/&#])|(?:^|\/):[A-Za-z_][A-Za-z0-9_]*(?=$|[/?#])/;
+    /(?:^|[/?&=])(?:\{[A-Za-z_][A-Za-z0-9_.-]*\}|<[A-Za-z_][A-Za-z0-9_.-]*>)(?=$|[/?&#.])|(?:^|\/):[A-Za-z_][A-Za-z0-9_]*(?=$|[/?#])/;
   return (
     credentialOrEnvironmentPlaceholder.test(text) ||
     urlTemplate.test(decodedUrl)
@@ -51,18 +57,32 @@ export function mismatchedServerOrigins(
   } catch {
     return [];
   }
-  return [
+  const documentedOrigins = [
     ...new Set(
       (servers ?? []).flatMap((server) => {
         try {
-          const origin = new URL(server).origin;
-          return origin === admittedOrigin ? [] : [origin];
+          return [new URL(server).origin];
         } catch {
           return [];
         }
       }),
     ),
   ].sort();
+  return documentedOrigins.includes(admittedOrigin) ? [] : documentedOrigins;
+}
+
+/** One shared contract-level refusal for both diagnostics and probe planning. */
+export function serverOriginMismatch(
+  servers: readonly string[] | undefined,
+  apiBaseUrl: string | null | undefined,
+): ServerOriginMismatch | undefined {
+  const documentedOrigins = mismatchedServerOrigins(servers, apiBaseUrl);
+  if (!documentedOrigins.length) return undefined;
+  return {
+    code: 'server-origin-mismatch',
+    reason: `documented server origin ${documentedOrigins.join(', ')} differs from the configured apiBaseUrl origin; use a separate source or run with that apiBaseUrl`,
+    documentedOrigins,
+  };
 }
 
 /**

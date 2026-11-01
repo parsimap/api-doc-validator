@@ -201,6 +201,8 @@ test('percent-encoded template placeholders are still treated as unresolved', ()
 test('route and value templates are blocked without overmatching literal punctuation', () => {
   for (const url of [
     'https://api.example.test/orders/%7BorderId%7D',
+    'https://api.example.test/orders/%7BorderId%7D?expand=true',
+    'https://api.example.test/files/%7BfileId%7D.json',
     'https://api.example.test/reverse?lat=%3Cvalue%3E&lon=%3Cvalue%3E',
     'https://api.example.test/postcodes/:postcode',
   ]) {
