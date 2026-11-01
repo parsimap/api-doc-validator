@@ -19,16 +19,35 @@ import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
 import {
   endpointIdentityCandidates,
+  requestMatchesEndpoint,
   unparsedRequestCodeBlocks,
 } from '../../documented-requests.js';
 import type {
   DocumentationPage,
+  Endpoint,
   JsonValue,
   ParameterContract,
+  RequestInput,
   ResponseField,
 } from '../../types.js';
 import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
 import { applyConfiguredSource } from '../configured.js';
+
+function partitionRequests(
+  requests: RequestInput[],
+  endpoint: Endpoint,
+  servers: readonly string[] | undefined,
+  apiBaseUrl?: string | null,
+): { matching: RequestInput[]; mismatched: RequestInput[] } {
+  const matching: RequestInput[] = [];
+  const mismatched: RequestInput[] = [];
+  for (const request of requests)
+    (requestMatchesEndpoint(request, endpoint, servers, apiBaseUrl)
+      ? matching
+      : mismatched
+    ).push(request);
+  return { matching, mismatched };
+}
 
 function evidenceItem(
   source: SourceDescriptor,
@@ -474,6 +493,31 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     }
 
     for (const contract of contracts) {
+      const contractDiagnostics = structuredDiagnostics(contract, source.id);
+      if (contract.endpoint && contract.sampleRequests?.length) {
+        const { matching, mismatched } = partitionRequests(
+          contract.sampleRequests,
+          contract.endpoint,
+          contract.servers,
+          context.apiBaseUrl,
+        );
+        if (mismatched.length) {
+          contract.sampleRequests = matching;
+          diagnostics.push({
+            code: 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+            severity: 'warning',
+            message: `${mismatched.length} parsed request example(s) were excluded because their method or path did not match the selected operation.`,
+            sourceId: source.id,
+            operationId: operationId(
+              contract.endpoint.method,
+              contract.endpoint.path,
+            ),
+            suggestion:
+              'Split the page into explicit endpoint blocks or configure html.endpointSelector so each request example has one operation owner.',
+            details: { count: mismatched.length },
+          });
+        }
+      }
       if (!contract.endpoint) {
         diagnostics.push({
           code: 'NO_ENDPOINT_IDENTITY',
@@ -571,7 +615,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
           confidence: 'high',
         });
       }
-      diagnostics.push(...structuredDiagnostics(contract, source.id));
+      diagnostics.push(...contractDiagnostics);
     }
 
     if (wholeContract.source?.staticContentLikelyIncomplete) {

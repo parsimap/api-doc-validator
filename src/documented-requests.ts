@@ -1,4 +1,5 @@
-import type { DocumentationContract } from './types.js';
+import { canonicalOperationPath } from './evidence/identity.js';
+import type { DocumentationContract, Endpoint, RequestInput } from './types.js';
 
 /** A code block an extractor recorded in `contract.source.codeBlocks`. */
 export interface RecordedCodeBlock {
@@ -12,6 +13,110 @@ type ContractEvidenceView = Pick<
   DocumentationContract,
   'endpoint' | 'sampleRequests' | 'sampleResponses' | 'source'
 >;
+
+function normalizedPath(rawUrlOrPath: string): string {
+  let path: string;
+  try {
+    path = new URL(rawUrlOrPath, 'http://relative.invalid').pathname;
+  } catch {
+    path = rawUrlOrPath.split('?')[0].split('#')[0];
+  }
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    /* keep the encoded path */
+  }
+  path = canonicalOperationPath(path.replace(/\/{2,}/g, '/'));
+  if (!path.startsWith('/')) path = `/${path}`;
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+}
+
+function templateSegment(segment: string): boolean {
+  return /^\{[A-Za-z_][A-Za-z0-9_.-]*\}$/.test(segment);
+}
+
+function segmentsMatch(left: string[], right: string[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      (segment, index) =>
+        segment === right[index] ||
+        templateSegment(segment) ||
+        templateSegment(right[index]),
+    )
+  );
+}
+
+function absoluteUrl(value: string): URL | undefined {
+  try {
+    return new URL(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function pathSegments(value: string): string[] {
+  return normalizedPath(value).split('/').filter(Boolean);
+}
+
+function matchesKnownServerBase(
+  requestUrl: string,
+  endpointPath: string,
+  servers: readonly string[],
+  requireSameOrigin: boolean,
+): boolean {
+  const request = absoluteUrl(requestUrl);
+  if (!request) return false;
+  const requestSegments = pathSegments(requestUrl);
+  const endpointSegments = pathSegments(endpointPath);
+  return servers.some((serverValue) => {
+    const server = absoluteUrl(serverValue);
+    if (!server || (requireSameOrigin && server.origin !== request.origin))
+      return false;
+    const baseSegments = pathSegments(server.pathname);
+    if (
+      baseSegments.some(templateSegment) ||
+      requestSegments.length !== baseSegments.length + endpointSegments.length
+    )
+      return false;
+    return (
+      baseSegments.every(
+        (segment, index) => requestSegments[index] === segment,
+      ) &&
+      segmentsMatch(
+        requestSegments.slice(baseSegments.length),
+        endpointSegments,
+      )
+    );
+  });
+}
+
+/** Matches concrete documented examples to route templates without conflating unrelated paths. */
+export function operationPathsMatch(left: string, right: string): boolean {
+  return segmentsMatch(pathSegments(left), pathSegments(right));
+}
+
+/** Whether a parsed request example belongs to the selected operation. */
+export function requestMatchesEndpoint(
+  request: RequestInput,
+  endpoint: Endpoint,
+  servers: readonly string[] = [],
+  apiBaseUrl?: string | null,
+): boolean {
+  if (
+    String(request.method ?? 'GET').toUpperCase() !==
+    endpoint.method.toUpperCase()
+  )
+    return false;
+  const requestUrl = request.url ?? '';
+  return (
+    operationPathsMatch(requestUrl, endpoint.path) ||
+    matchesKnownServerBase(requestUrl, endpoint.path, servers, true) ||
+    (apiBaseUrl
+      ? matchesKnownServerBase(requestUrl, endpoint.path, [apiBaseUrl], false)
+      : false)
+  );
+}
 
 function codeReferences(items: readonly object[] | undefined): Set<string> {
   return new Set(
@@ -59,16 +164,14 @@ export function endpointIdentityCandidates(
       contract.endpoint as
         { alternatives?: Array<{ method?: string; raw?: string }> } | undefined
     )?.alternatives ?? [];
-  const requestIdentities = (contract.sampleRequests ?? []).map((request) => {
-    try {
-      return `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
-    } catch {
-      return `${request.method ?? 'GET'} ${request.url.split('?')[0]}`;
-    }
-  });
+  const requestIdentities = (contract.sampleRequests ?? []).map(
+    (request) =>
+      `${String(request.method ?? 'GET').toUpperCase()} ${normalizedPath(request.url ?? '')}`,
+  );
   return new Set([
     ...alternatives.map(
-      (candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`,
+      (candidate) =>
+        `${String(candidate.method ?? '?').toUpperCase()} ${normalizedPath(candidate.raw ?? '?')}`,
     ),
     ...requestIdentities,
   ]);

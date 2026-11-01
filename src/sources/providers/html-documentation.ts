@@ -35,6 +35,7 @@ export function createHtmlDocumentationProvider(
         provider: { name: this.name, version: this.version },
         htmlSettings: input.htmlSettings,
         configuredSource: input.configuredSource,
+        ...(input.apiBaseUrl ? { apiBaseUrl: input.apiBaseUrl } : {}),
       };
       const failed = new Set<string>();
       const recovered: ExtractionResult['diagnostics'] = [];

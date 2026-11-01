@@ -35,6 +35,7 @@ class RuntimeRedirectError extends Error {
     readonly status: number,
     readonly finalUrl: string,
     message: string,
+    readonly networkError = false,
   ) {
     super(message);
     // Stryker disable next-line StringLiteral: the executor recognizes these errors by class, never by name.
@@ -80,6 +81,14 @@ async function fetchWithRedirectPolicy(
     },
 ): Promise<{ response: Response; finalUrl: string }> {
   const admittedOrigin = new URL(config.apiBaseUrl ?? request.url).origin;
+  if (new URL(request.url).origin !== admittedOrigin) {
+    throw new RuntimeRedirectError(
+      0,
+      request.url,
+      'Request boundary refused an initial target outside the configured API origin.',
+      true,
+    );
+  }
   // Stryker disable next-line StringLiteral: execute always passes an upper-cased method, so this default is unreachable.
   let current = {
     ...request,
@@ -347,7 +356,7 @@ export function createHttpExecutor(
           status: redirectFailure?.status ?? 0,
           ok: false,
           finalUrl: redirectFailure?.finalUrl,
-          networkError: !redirectFailure,
+          networkError: redirectFailure?.networkError ?? true,
           error:
             error instanceof Error && error.name === 'AbortError'
               ? `Timeout after ${config.request.timeoutMs}ms`
@@ -399,10 +408,7 @@ export function materializeRequest(
   let url;
   try {
     url = new URL(input.url);
-    const docsOrigin = config.docsRoot
-      ? new URL(config.docsRoot).origin
-      : undefined;
-    if (config.apiBaseUrl && url.origin === docsOrigin) {
+    if (config.apiBaseUrl) {
       url = new URL(`${url.pathname}${url.search}`, config.apiBaseUrl);
     }
   } catch {

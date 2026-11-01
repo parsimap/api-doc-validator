@@ -200,6 +200,41 @@ function bySubject(groups: ClaimGroup[], suffix: string): ClaimGroup {
   return group;
 }
 
+test('legacy Express-style operation references match canonical subjects', () => {
+  const canonicalOperation = 'operation:get:/users/{id}';
+  const canonicalEvidence = structuredClone(evidence[0]);
+  canonicalEvidence.id = 'e:legacy-operation-reference';
+  canonicalEvidence.subject = {
+    ...canonicalEvidence.subject,
+    id: `${canonicalOperation}#parameter:query:limit:description`,
+    operationId: canonicalOperation,
+  };
+  const [group] = buildClaimGroups([canonicalEvidence]);
+
+  for (const match of [
+    { operation: 'operation:get:/users/:id' },
+    {
+      subject: 'operation:get:/users/:id#parameter:query:limit:description',
+    },
+  ]) {
+    const resolve = configuredPolicyResolver(
+      {
+        policies: [
+          {
+            id: 'legacy-operation-reference',
+            match,
+            prefer: { sources: ['docs'] },
+          },
+        ],
+      },
+      'planning',
+      [canonicalEvidence],
+      sources,
+    );
+    assert.equal(resolve(group)?.status, 'selected');
+  }
+});
+
 test('subject-sensitive policies resolve different subjects differently and keep every conflict visible', () => {
   const groups = buildClaimGroups(evidence);
   const resolve = configuredPolicyResolver(

@@ -353,6 +353,11 @@ export interface VerificationCase {
   expectedAcceptance: string;
   expectation: JsonRecord;
   request: MaterializedRequest;
+  /** A contract-level safety refusal that applies even when the materialized request itself is valid. */
+  executionBlock?: {
+    code: 'server-origin-mismatch';
+    reason: string;
+  };
 }
 
 export interface ProbePlan {

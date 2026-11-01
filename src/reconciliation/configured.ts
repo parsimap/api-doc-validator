@@ -1,4 +1,7 @@
-import { canonicalJson } from '../evidence/identity.js';
+import {
+  canonicalJson,
+  canonicalOperationReference,
+} from '../evidence/identity.js';
 import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type {
   EvidenceItem,
@@ -51,12 +54,16 @@ function matches(
   const subject = group.subject;
   if (
     policy.match.subject &&
-    !globPattern(policy.match.subject).test(subject.id)
+    !globPattern(canonicalOperationReference(policy.match.subject)).test(
+      canonicalOperationReference(subject.id),
+    )
   )
     return false;
   if (
     policy.match.operation &&
-    !globPattern(policy.match.operation).test(subject.operationId ?? '')
+    !globPattern(canonicalOperationReference(policy.match.operation)).test(
+      canonicalOperationReference(subject.operationId ?? ''),
+    )
   )
     return false;
   if (policy.match.kind && policy.match.kind !== subject.kind) return false;

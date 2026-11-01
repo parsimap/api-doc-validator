@@ -6,7 +6,10 @@ import {
   type PluginProbeGenerator,
 } from './plugins/probes.js';
 import type { CredentialNames } from './plugins/requests.js';
-import { hasUnresolvedPlaceholder } from './execution-safety.js';
+import {
+  hasUnresolvedPlaceholder,
+  serverOriginMismatch,
+} from './execution-safety.js';
 import { synthesizedBaselineBlocker } from './documented-requests.js';
 import { isCredentialPlaceholder } from './redact.js';
 import type {
@@ -162,11 +165,14 @@ function synthesizedBaseline(
   config: ProbeConfig,
 ): MaterializedRequest | null {
   if (!contract.endpoint) return null;
+  const parameters = contract.parameters ?? [];
+
+  const selected = synthesizedParameterValues(parameters);
+  if (!selected) return null;
 
   let endpointPath = contract.endpoint.path;
-  for (const p of contract.parameters.filter((p) => p.location === 'path')) {
-    const value = p.example ?? p.default;
-    if (value == null && p.required) return null;
+  for (const p of parameters.filter((p) => p.location === 'path')) {
+    const value = selected.get(p);
     if (value != null)
       endpointPath = replacePathParam(endpointPath, p.name, value);
   }
@@ -176,8 +182,8 @@ function synthesizedBaseline(
     contract.endpoint,
     config,
   );
-  for (const p of contract.parameters.filter((p) => p.location === 'query')) {
-    const value = p.example ?? p.default ?? p.allowedValues?.[0];
+  for (const p of parameters.filter((p) => p.location === 'query')) {
+    const value = selected.get(p);
     if (
       value != null &&
       (p.required || p.example != null || p.default != null)
@@ -185,7 +191,53 @@ function synthesizedBaseline(
       base.url = setQuery(base.url, p.name, value);
     }
   }
+  for (const p of parameters.filter((p) => p.location === 'header')) {
+    const value = selected.get(p);
+    if (
+      value != null &&
+      (p.required || p.example != null || p.default != null) &&
+      !hasHeader(base.headers, p.name)
+    )
+      base.headers[p.name] = String(value);
+  }
+  const cookies = parameters
+    .filter((p) => p.location === 'cookie')
+    .flatMap((p) => {
+      const value = selected.get(p);
+      return value != null &&
+        (p.required || p.example != null || p.default != null)
+        ? [`${p.name}=${String(value)}`]
+        : [];
+    });
+  if (cookies.length && !hasHeader(base.headers, 'cookie'))
+    base.headers.Cookie = cookies.join('; ');
   return base;
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const normalized = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === normalized);
+}
+
+function synthesizedParameterValues(
+  parameters: ParameterContract[],
+): Map<ParameterContract, JsonValue> | null {
+  const selected = new Map<ParameterContract, JsonValue>();
+  for (const parameter of parameters) {
+    const value =
+      parameter.example ?? parameter.default ?? parameter.allowedValues?.[0];
+    if (value == null) {
+      if (parameter.required) return null;
+      continue;
+    }
+    if (
+      parameter.required &&
+      !['path', 'query', 'header', 'cookie'].includes(parameter.location ?? '')
+    )
+      return null;
+    selected.set(parameter, value);
+  }
+  return selected;
 }
 
 /** A bound a boundary probe can send: a finite number, or text that is exactly a decimal number. */
@@ -475,7 +527,9 @@ function planVerificationCases(
   }));
 
   const generated: VerificationCase[] = [];
-  const queryParams = contract.parameters.filter((p) => p.location === 'query');
+  const queryParams = (contract.parameters ?? []).filter(
+    (p) => p.location === 'query',
+  );
 
   if (config.probe.testOptionalOmission) {
     for (const p of queryParams.filter((p) => p.required === false)) {
@@ -670,9 +724,21 @@ function planVerificationCases(
     credentials.kept,
     config.probe.maxGeneratedPerEndpoint,
   );
+  const originMismatch = serverOriginMismatch(
+    contract.servers,
+    config.apiBaseUrl,
+  );
+  const executionBlock = originMismatch
+    ? {
+        code: originMismatch.code,
+        reason: originMismatch.reason,
+      }
+    : undefined;
   return {
     baseline,
-    cases: [...documentedCases, ...limited],
+    cases: [...documentedCases, ...limited].map((testCase) =>
+      executionBlock ? { ...testCase, executionBlock } : testCase,
+    ),
     blockedReason: null,
     generatedTotal:
       generated.length + pluginOmitted.length + unplannedBounds.length,

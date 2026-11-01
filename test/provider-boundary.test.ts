@@ -5,6 +5,7 @@ import {
   htmlDocumentationSource,
   postmanCollectionSource,
 } from '../src/sources/default-registry.js';
+import { requestMatchesEndpoint } from '../src/documented-requests.js';
 import { DeterministicHandlerRegistry } from '../src/sources/registry.js';
 
 interface TestHandler {
@@ -169,6 +170,137 @@ test('reports multiple endpoint identities instead of silently hiding selection'
   );
   assert.equal(diagnostic?.details?.candidateCount, 2);
   assert.equal(diagnostic?.operationId, 'operation:get:/items');
+});
+
+test('excludes parsed examples that belong to another operation', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://docs.example.test/users',
+      contentType: 'text/html',
+      html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+      <h2>Request examples</h2>
+      <pre><code>GET https://api.example.test/users/123</code></pre>
+      <pre><code>POST https://api.example.test/users/123</code></pre>
+      <pre><code>GET https://api.example.test/teams/123</code></pre>
+      <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+    }),
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  const candidate = result.operationCandidates[0];
+  assert.equal(candidate.id, 'operation:get:/users/{id}');
+  assert.deepEqual(
+    candidate.contract.sampleRequests?.map((request) => [
+      request.method,
+      request.url,
+    ]),
+    [['GET', 'https://api.example.test/users/123']],
+  );
+  const diagnostic = result.diagnostics.find(
+    (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+  );
+  assert.equal(diagnostic?.details?.count, 2);
+});
+
+test('excludes an absolute request whose extra path prefix is not declared', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    {
+      ...htmlDocumentationSource({
+        url: 'https://docs.example.test/users',
+        contentType: 'text/html',
+        html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+        <h2>Request examples</h2>
+        <pre><code>GET https://api.example.test/v1/orgs/acme/users/123</code></pre>
+        <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+      }),
+      apiBaseUrl: 'https://api.example.test/v1/',
+    },
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  assert.deepEqual(result.operationCandidates[0]?.contract.sampleRequests, []);
+  assert.equal(
+    result.diagnostics.some(
+      (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+    ),
+    true,
+  );
+});
+
+test('keeps an HTML request example through the configured API base path on any runtime origin', async () => {
+  for (const apiBaseUrl of [
+    'https://api.example.test/v1/',
+    'https://staging.example.test/v1/',
+    'http://localhost:8080/v1/',
+  ]) {
+    const result = await createDefaultProviderRegistry().extract(
+      {
+        ...htmlDocumentationSource({
+          url: 'https://docs.example.test/users',
+          contentType: 'text/html',
+          html: `<main><h1>Users</h1><p><code>GET https://api.example.test/users/{id}</code></p>
+          <h2>Request examples</h2>
+          <pre><code>GET https://api.example.test/v1/users/123</code></pre>
+          <h2>Response Structure</h2><ul><li><code>id</code><code>integer</code></li></ul></main>`,
+        }),
+        apiBaseUrl,
+      },
+      '2026-10-24T10:00:00.000Z',
+    );
+
+    assert.deepEqual(
+      result.operationCandidates[0]?.contract.sampleRequests?.map(
+        (request) => request.url,
+      ),
+      ['https://api.example.test/v1/users/123'],
+      apiBaseUrl,
+    );
+    assert.equal(
+      result.diagnostics.some(
+        (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
+      ),
+      false,
+      apiBaseUrl,
+    );
+  }
+});
+
+test('matches an absolute request through a declared same-origin server base path', () => {
+  const endpoint = { method: 'GET', path: '/users/{id}' };
+
+  assert.equal(
+    requestMatchesEndpoint(
+      { method: 'GET', url: 'https://api.example.test/v1/users/123' },
+      endpoint,
+      ['https://api.example.test/v1'],
+    ),
+    true,
+  );
+  assert.equal(
+    requestMatchesEndpoint(
+      { method: 'GET', url: 'https://other.example.test/v1/users/123' },
+      endpoint,
+      ['https://api.example.test/v1'],
+    ),
+    false,
+  );
+});
+
+test('normalizes Express path parameters to the canonical operation identity', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://docs.example.test/postcodes',
+      contentType: 'text/html',
+      html: `<main><h1>Postcode</h1><pre><code>GET https://api.example.test/postcodes/:postcode</code></pre>
+      <h2>Response Structure</h2><ul><li><code>result</code><code>object</code></li></ul></main>`,
+    }),
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  assert.equal(
+    result.operationCandidates[0]?.id,
+    'operation:get:/postcodes/{postcode}',
+  );
 });
 
 test('extracts explicit operation containers as independent candidates from one source', async () => {

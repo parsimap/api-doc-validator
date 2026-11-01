@@ -87,12 +87,14 @@ export function combineCrawls(
 export function documentationSourceInput(
   source: ResolvedSourceConfig,
   page: DocumentationPage,
+  apiBaseUrl?: string | null,
 ): SourceInput {
   return {
     ...htmlDocumentationSource(page),
     selectedAdapter: source.adapter,
     htmlSettings: source.htmlSettings,
     configuredSource: configuredSourceReference(source),
+    ...(apiBaseUrl ? { apiBaseUrl } : {}),
   };
 }
 
