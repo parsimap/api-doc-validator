@@ -3,7 +3,12 @@
  * any release; see docs/extension-api.md.
  */
 
-export { EXTENSION_API_VERSION, checkApiCompatibility, isSemanticVersion, type ApiCompatibility } from './extension/version.js';
+export {
+  EXTENSION_API_VERSION,
+  checkApiCompatibility,
+  isSemanticVersion,
+  type ApiCompatibility,
+} from './extension/version.js';
 export {
   ExtensionDefinitionError,
   defineAcceptanceClassifier,
@@ -50,7 +55,11 @@ export {
   type EvidenceItemInput,
   type SourceDescriptorInput,
 } from './extension/evidence.js';
-export { plainDataIssues, validateProviderResult, type ProviderResultExpectations } from './extension/validate.js';
+export {
+  plainDataIssues,
+  validateProviderResult,
+  type ProviderResultExpectations,
+} from './extension/validate.js';
 export { extractionDiagnosticSchema } from './extension/schemas.js';
 export {
   assertConformance,
@@ -68,9 +77,21 @@ export {
   type RequestBuilderCase,
 } from './extension/conformance.js';
 
-export { canonicalJson, operationId, sha256, stableId } from './evidence/identity.js';
-export { validateEvidenceItem, validateSourceDescriptor, type ValidationIssue } from './evidence/validate.js';
-export { validateEndpointContract, type ContractValidationIssue } from './contracts/validate.js';
+export {
+  canonicalJson,
+  operationId,
+  sha256,
+  stableId,
+} from './evidence/identity.js';
+export {
+  validateEvidenceItem,
+  validateSourceDescriptor,
+  type ValidationIssue,
+} from './evidence/validate.js';
+export {
+  validateEndpointContract,
+  type ContractValidationIssue,
+} from './contracts/validate.js';
 export {
   claimGroupSchema,
   endpointContractSchema,
@@ -97,9 +118,22 @@ export {
   type SourceLineage,
   type SourceScope,
 } from './evidence/model.js';
-export type { ClaimGroup, ClaimGroupStatus, ClaimValue } from './evidence/claim-groups.js';
-export { ENDPOINT_CONTRACT_SCHEMA_VERSION, type EndpointContractProjection } from './contracts/model.js';
-export type { AdapterContext, Confidence, EvidenceProviderContext, SourceDocument, SourceInput } from './sources/contracts.js';
+export type {
+  ClaimGroup,
+  ClaimGroupStatus,
+  ClaimValue,
+} from './evidence/claim-groups.js';
+export {
+  ENDPOINT_CONTRACT_SCHEMA_VERSION,
+  type EndpointContractProjection,
+} from './contracts/model.js';
+export type {
+  AdapterContext,
+  Confidence,
+  EvidenceProviderContext,
+  SourceDocument,
+  SourceInput,
+} from './sources/contracts.js';
 export type { ConfiguredSourceReference } from './sources/configured.js';
 export type {
   DocumentationContract,

@@ -1,4 +1,8 @@
-import type { ProfileDefinition, ResolvedSourceConfig, SourceConfig } from './configuration/model.js';
+import type {
+  ProfileDefinition,
+  ResolvedSourceConfig,
+  SourceConfig,
+} from './configuration/model.js';
 import type { ReconciliationConfiguration } from './reconciliation/configured.js';
 import type { ReadinessConfiguration } from './output/release-readiness.js';
 import type { PluginConfig } from './plugins/load.js';
@@ -9,7 +13,8 @@ export type Scalar = string | number | boolean | null;
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue };
 export type OptionalScalar = Scalar | undefined;
 export type OptionalJsonValue = JsonValue | undefined;
-export type ConfigValue = OptionalScalar | ConfigValue[] | { [key: string]: ConfigValue };
+export type ConfigValue =
+  OptionalScalar | ConfigValue[] | { [key: string]: ConfigValue };
 export type UnknownRecord = Record<string, unknown>;
 export type JsonRecord = { [key: string]: OptionalJsonValue };
 
@@ -124,14 +129,32 @@ export interface DocumentationContract {
   semanticAssertions?: SemanticAssertion[];
   sampleRequests?: RequestInput[];
   sampleResponses?: DocumentedResponseSample[];
-  sourceCompleteness?: { responses?: { status?: string; [key: string]: unknown }; [key: string]: unknown };
-  successCriteria?: { applicationStatus?: ApplicationStatusPolicy; [key: string]: unknown };
-  documentedResponse?: { kind?: string; type?: string; format?: string; mediaTypes?: string[]; evidence?: Evidence; [key: string]: unknown };
+  sourceCompleteness?: {
+    responses?: { status?: string; [key: string]: unknown };
+    [key: string]: unknown;
+  };
+  successCriteria?: {
+    applicationStatus?: ApplicationStatusPolicy;
+    [key: string]: unknown;
+  };
+  documentedResponse?: {
+    kind?: string;
+    type?: string;
+    format?: string;
+    mediaTypes?: string[];
+    evidence?: Evidence;
+    [key: string]: unknown;
+  };
   source?: { staticContentLikelyIncomplete?: boolean; [key: string]: unknown };
   humanDecisions?: Decision[];
   decisions?: Decision[];
   operationMetadata?: OperationMetadata;
-  requestBody?: { required?: boolean; description?: string; content: BodyContent[]; evidence?: Evidence };
+  requestBody?: {
+    required?: boolean;
+    description?: string;
+    content: BodyContent[];
+    evidence?: Evidence;
+  };
   documentedResponses?: DocumentedResponse[];
   /** Alternative requirement sets; an empty set means the operation may be called anonymously. */
   security?: SecurityRequirement[][];
@@ -280,7 +303,12 @@ export interface ValidationResult {
   result?: string;
   reason?: string;
   execution?: UnknownRecord;
-  acceptance?: { result?: string; classification?: string; reason?: string; evidence?: UnknownRecord };
+  acceptance?: {
+    result?: string;
+    classification?: string;
+    reason?: string;
+    evidence?: UnknownRecord;
+  };
   expectation?: { result?: string; [key: string]: unknown };
   basicContract?: { result?: string; [key: string]: unknown };
 }
@@ -410,7 +438,12 @@ export interface CrawlResult {
   failures: UnknownRecord[];
   truncated: boolean;
   mode: string;
-  stats: { visited?: number; fetched?: number; failed?: number; remaining?: number };
+  stats: {
+    visited?: number;
+    fetched?: number;
+    failed?: number;
+    remaining?: number;
+  };
 }
 
 export interface SemanticToken {
@@ -472,7 +505,11 @@ export interface StructuralComparison extends UnknownRecord {
   removedPaths?: string[];
   typeChanges?: UnknownRecord[];
   arrayLengthChanges?: UnknownRecord[];
-  changedValuePaths?: Array<{ path: string; baseline: OptionalJsonValue[]; probe: OptionalJsonValue[] }>;
+  changedValuePaths?: Array<{
+    path: string;
+    baseline: OptionalJsonValue[];
+    probe: OptionalJsonValue[];
+  }>;
 }
 
 export interface ResponseComparison extends StructuralComparison {
@@ -482,7 +519,11 @@ export interface ResponseComparison extends StructuralComparison {
 export interface OpenApiInputModel extends UnknownRecord {
   schemaVersion?: number;
   operation?: { service?: string; method?: string; path?: string };
-  authentication?: { scheme?: string | { type?: string; in?: string; name?: string }; required?: string[] | boolean; [key: string]: unknown };
+  authentication?: {
+    scheme?: string | { type?: string; in?: string; name?: string };
+    required?: string[] | boolean;
+    [key: string]: unknown;
+  };
   parameters?: UnknownRecord[];
   responseSchema?: { fields?: ResponseField[]; body?: UnknownRecord };
   responseObservations?: {
@@ -505,7 +546,9 @@ export interface ReportModel extends UnknownRecord {
   documentationUrl?: string;
   operation?: { method?: string; path?: string };
   sourceCompleteness?: DocumentationContract['sourceCompleteness'];
-  executions?: Array<UnknownRecord & { structuralChanges?: { removedSubtrees?: string[] } }>;
+  executions?: Array<
+    UnknownRecord & { structuralChanges?: { removedSubtrees?: string[] } }
+  >;
   findings?: CompactFinding[];
   decisions?: Decision[];
 }
@@ -527,7 +570,11 @@ export interface BuildOutputModelsInput {
     generatedTotal?: number;
     generatedSelected?: number;
     blockedReason?: string;
-    plannedCases?: Array<{ id: string; rule: string; expectation?: UnknownRecord }>;
+    plannedCases?: Array<{
+      id: string;
+      rule: string;
+      expectation?: UnknownRecord;
+    }>;
   };
 }
 

@@ -1,11 +1,23 @@
-import type { BodyContent, JsonValue, OperationMetadata, PathSegment, SecurityRequirement } from '../types.js';
+import type {
+  BodyContent,
+  JsonValue,
+  OperationMetadata,
+  PathSegment,
+  SecurityRequirement,
+} from '../types.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 
 export const ENDPOINT_CONTRACT_SCHEMA_VERSION = '1.1.0' as const;
 
 export type ContractStage = 'planning' | 'resolved';
-export type ParameterLocation = 'path' | 'query' | 'header' | 'cookie' | 'body' | 'unknown';
-export type PathConfidence = 'explicit' | 'structural-root' | 'structural-parent' | 'synthetic-array-item' | 'unresolved';
+export type ParameterLocation =
+  'path' | 'query' | 'header' | 'cookie' | 'body' | 'unknown';
+export type PathConfidence =
+  | 'explicit'
+  | 'structural-root'
+  | 'structural-parent'
+  | 'synthetic-array-item'
+  | 'unresolved';
 export type CompletenessStatus = 'complete' | 'partial' | 'unavailable';
 
 export interface EvidenceBacked {
@@ -71,12 +83,27 @@ export interface EndpointContractProjection {
   response: {
     examples: Array<EvidenceBacked & { value: JsonValue }>;
     fields: ContractResponseField[];
-    binary?: EvidenceBacked & { kind: string; type?: string; format?: string; mediaTypes?: string[] };
+    binary?: EvidenceBacked & {
+      kind: string;
+      type?: string;
+      format?: string;
+      mediaTypes?: string[];
+    };
     /** Documented response statuses and media types; runtime observations live in the response catalog. */
-    variants?: Array<EvidenceBacked & { status: string; description?: string; content: BodyContent[] }>;
+    variants?: Array<
+      EvidenceBacked & {
+        status: string;
+        description?: string;
+        content: BodyContent[];
+      }
+    >;
   };
   metadata?: EvidenceBacked & OperationMetadata;
-  requestBody?: EvidenceBacked & { required?: boolean; description?: string; content: BodyContent[] };
+  requestBody?: EvidenceBacked & {
+    required?: boolean;
+    description?: string;
+    content: BodyContent[];
+  };
   security?: EvidenceBacked & { alternatives: SecurityRequirement[][] };
   servers?: EvidenceBacked & { urls: string[] };
   applicationStatus?: EvidenceBacked & {
@@ -86,12 +113,14 @@ export interface EndpointContractProjection {
     successValues?: JsonValue[];
     failureValues?: JsonValue[];
   };
-  semanticAssertions: Array<EvidenceBacked & {
-    id?: string;
-    when?: { parameter: string; equals?: JsonValue; notEquals?: JsonValue };
-    assert?: { operation: string; path: string; value?: JsonValue };
-    confidence?: string;
-  }>;
+  semanticAssertions: Array<
+    EvidenceBacked & {
+      id?: string;
+      when?: { parameter: string; equals?: JsonValue; notEquals?: JsonValue };
+      assert?: { operation: string; path: string; value?: JsonValue };
+      confidence?: string;
+    }
+  >;
   completeness: {
     parameters: ContractCompleteness;
     responses: ContractCompleteness;

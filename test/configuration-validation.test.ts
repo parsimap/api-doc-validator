@@ -10,70 +10,144 @@ import { validateConfigurationShape } from '../src/configuration/schema.js';
 import { MANUAL_CONTRACT_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
 
-async function writeConfig(t: { after: (fn: () => Promise<void>) => void }, value: unknown): Promise<string> {
+async function writeConfig(
+  t: { after: (fn: () => Promise<void>) => void },
+  value: unknown,
+): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-config-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'validator.config.json');
-  await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));
+  await fs.writeFile(
+    file,
+    typeof value === 'string' ? value : JSON.stringify(value),
+  );
   return file;
 }
 
 test('the published example configuration is valid', async () => {
-  const example = JSON.parse(await fs.readFile('validator.config.example.json', 'utf8'));
+  const example = JSON.parse(
+    await fs.readFile('validator.config.example.json', 'utf8'),
+  );
   assert.deepEqual(validateConfigurationShape(example), []);
 });
 
 test('unknown fields fail with a closest-name suggestion', () => {
-  const issues = validateConfigurationShape({ docsRoot: 'https://docs.example.test/', dryrun: true, request: { timeoutMS: 10 } });
-  assert.deepEqual(issues.map((issue) => issue.path).sort(), ['dryrun', 'request.timeoutMS']);
-  assert.match(issues.find((issue) => issue.path === 'dryrun')?.suggestion ?? '', /dryRun/);
-  assert.match(issues.find((issue) => issue.path === 'request.timeoutMS')?.suggestion ?? '', /timeoutMs/);
+  const issues = validateConfigurationShape({
+    docsRoot: 'https://docs.example.test/',
+    dryrun: true,
+    request: { timeoutMS: 10 },
+  });
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), [
+    'dryrun',
+    'request.timeoutMS',
+  ]);
+  assert.match(
+    issues.find((issue) => issue.path === 'dryrun')?.suggestion ?? '',
+    /dryRun/,
+  );
+  assert.match(
+    issues.find((issue) => issue.path === 'request.timeoutMS')?.suggestion ??
+      '',
+    /timeoutMs/,
+  );
 });
 
 test('renamed fields fail with migration guidance instead of being ignored', () => {
-  const issues = validateConfigurationShape({ docsRoot: 'https://docs.example.test/', postman: './collection.json', overrides: {} });
+  const issues = validateConfigurationShape({
+    docsRoot: 'https://docs.example.test/',
+    postman: './collection.json',
+    overrides: {},
+  });
   const postman = issues.find((issue) => issue.path === 'postman');
   assert.match(postman?.message ?? '', /renamed to "postmanCollection"/);
   assert.equal(postman?.suggestion, 'Rename "postman" to "postmanCollection"');
-  assert.match(issues.find((issue) => issue.path === 'overrides')?.message ?? '', /manualOverrides/);
+  assert.match(
+    issues.find((issue) => issue.path === 'overrides')?.message ?? '',
+    /manualOverrides/,
+  );
 });
 
 test('type errors identify the offending configuration path', () => {
-  const issues = validateConfigurationShape({ maxPages: 0, probe: { testEnums: 'yes' }, auth: { query: { key: 5 } } });
-  assert.deepEqual(issues.map((issue) => issue.path).sort(), ['auth.query.key', 'maxPages', 'probe.testEnums']);
+  const issues = validateConfigurationShape({
+    maxPages: 0,
+    probe: { testEnums: 'yes' },
+    auth: { query: { key: 5 } },
+  });
+  assert.deepEqual(issues.map((issue) => issue.path).sort(), [
+    'auth.query.key',
+    'maxPages',
+    'probe.testEnums',
+  ]);
 });
 
 test('loadConfig rejects invalid files before any acquisition with every issue listed', async (t) => {
-  const file = await writeConfig(t, { docsRoot: 'https://docs.example.test/', dryRun: true, postman: 'x.json', maxPage: 3 });
-  await assert.rejects(loadConfig(file, { envFile: path.join(path.dirname(file), 'missing.env') }), (error: unknown) => {
-    assert.ok(error instanceof ConfigurationError);
-    assert.deepEqual(error.issues.map((issue) => issue.path).sort(), ['maxPage', 'postman']);
-    assert.match(error.message, /Did you mean "maxPages"\?/);
-    return true;
+  const file = await writeConfig(t, {
+    docsRoot: 'https://docs.example.test/',
+    dryRun: true,
+    postman: 'x.json',
+    maxPage: 3,
   });
+  await assert.rejects(
+    loadConfig(file, { envFile: path.join(path.dirname(file), 'missing.env') }),
+    (error: unknown) => {
+      assert.ok(error instanceof ConfigurationError);
+      assert.deepEqual(error.issues.map((issue) => issue.path).sort(), [
+        'maxPage',
+        'postman',
+      ]);
+      assert.match(error.message, /Did you mean "maxPages"\?/);
+      return true;
+    },
+  );
 });
 
 test('loadConfig reports unreadable JSON and invalid command-line values clearly', async (t) => {
   const broken = await writeConfig(t, '{ "docsRoot": ');
-  await assert.rejects(loadConfig(broken, { envFile: 'missing.env' }), /could not be read as JSON/);
-  await assert.rejects(loadConfig(undefined, { envFile: 'missing.env', docsRoot: 'docs.example.test', dryRun: true, maxPages: Number('x') }), (error: unknown) => {
-    assert.ok(error instanceof ConfigurationError);
-    assert.deepEqual(error.issues.map((issue) => issue.path).sort(), ['--docs', '--max-pages']);
-    return true;
-  });
+  await assert.rejects(
+    loadConfig(broken, { envFile: 'missing.env' }),
+    /could not be read as JSON/,
+  );
+  await assert.rejects(
+    loadConfig(undefined, {
+      envFile: 'missing.env',
+      docsRoot: 'docs.example.test',
+      dryRun: true,
+      maxPages: Number('x'),
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof ConfigurationError);
+      assert.deepEqual(error.issues.map((issue) => issue.path).sort(), [
+        '--docs',
+        '--max-pages',
+      ]);
+      return true;
+    },
+  );
 });
 
 test('existing simple configuration files keep loading unchanged', async (t) => {
-  const file = await writeConfig(t, { docsRoot: 'https://docs.example.test/', dryRun: true, pages: ['/a'], manualOverrides: { 'GET /a': { parameters: [] } } });
+  const file = await writeConfig(t, {
+    docsRoot: 'https://docs.example.test/',
+    dryRun: true,
+    pages: ['/a'],
+    manualOverrides: { 'GET /a': { parameters: [] } },
+  });
   const config = await loadConfig(file, { envFile: 'missing.env' });
   assert.equal(config.docsRoot, 'https://docs.example.test/');
   assert.deepEqual(config.pages, ['https://docs.example.test/a']);
 });
 
 test('the published multi-source example configuration and contract file are valid', async () => {
-  const example = JSON.parse(await fs.readFile('validator.config.sources.example.json', 'utf8'));
+  const example = JSON.parse(
+    await fs.readFile('validator.config.sources.example.json', 'utf8'),
+  );
   assert.deepEqual(validateConfigurationShape(example), []);
-  const contract = JSON.parse(await fs.readFile(path.join('examples', 'manual-contract.example.json'), 'utf8'));
+  const contract = JSON.parse(
+    await fs.readFile(
+      path.join('examples', 'manual-contract.example.json'),
+      'utf8',
+    ),
+  );
   assert.deepEqual(validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, contract), []);
 });
 
@@ -82,28 +156,60 @@ test('an unset ${VAR} credential blocks execution while an explicitly empty one 
   const emptyName = 'DOC_VALIDATOR_TEST_EMPTY_CREDENTIAL';
   delete process.env[name];
   process.env[emptyName] = '';
-  t.after(() => { delete process.env[emptyName]; });
-  const request = { method: 'GET', url: 'https://api.example.test/widgets', headers: {} };
+  t.after(() => {
+    delete process.env[emptyName];
+  });
+  const request = {
+    method: 'GET',
+    url: 'https://api.example.test/widgets',
+    headers: {},
+  };
 
   for (const auth of [
     { type: 'bearer', token: `\${${name}}` },
     { type: 'api-key', in: 'query', name: 'key', value: `\${${name}}` },
     { headers: { 'X-Api-Key': `prefix-\${${name}}` }, query: {} },
   ]) {
-    const unset = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth }), { envFile: 'missing.env' });
+    const unset = await loadConfig(
+      await writeConfig(t, {
+        docsRoot: 'https://docs.example.test/',
+        apiBaseUrl: 'https://api.example.test/',
+        auth,
+      }),
+      { envFile: 'missing.env' },
+    );
     assert.equal(unset.unresolvedCredentials?.length, 1, JSON.stringify(auth));
-    assert.match(unset.unresolvedCredentials?.[0] ?? '', new RegExp(String.raw`^auth\.\S+ references unset environment variable ${name}$`));
+    assert.match(
+      unset.unresolvedCredentials?.[0] ?? '',
+      new RegExp(
+        String.raw`^auth\.\S+ references unset environment variable ${name}$`,
+      ),
+    );
     const safety = executionSafety(request, unset);
     assert.equal(safety.executable, false);
     assert.equal(safety.code, 'unresolved-placeholder');
   }
 
-  const empty = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', auth: { type: 'bearer', token: `\${${emptyName}}` } }), { envFile: 'missing.env' });
+  const empty = await loadConfig(
+    await writeConfig(t, {
+      docsRoot: 'https://docs.example.test/',
+      apiBaseUrl: 'https://api.example.test/',
+      auth: { type: 'bearer', token: `\${${emptyName}}` },
+    }),
+    { envFile: 'missing.env' },
+  );
   assert.equal(empty.unresolvedCredentials, undefined);
   assert.deepEqual(empty.auth.headers, {});
   assert.equal(executionSafety(request, empty).executable, true);
 
   // Unset variables outside authentication are not credentials.
-  const other = await loadConfig(await writeConfig(t, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', request: { userAgent: `agent-\${${name}}` } }), { envFile: 'missing.env' });
+  const other = await loadConfig(
+    await writeConfig(t, {
+      docsRoot: 'https://docs.example.test/',
+      apiBaseUrl: 'https://api.example.test/',
+      request: { userAgent: `agent-\${${name}}` },
+    }),
+    { envFile: 'missing.env' },
+  );
   assert.equal(other.unresolvedCredentials, undefined);
 });

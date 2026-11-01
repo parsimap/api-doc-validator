@@ -43,10 +43,15 @@ function shellSplit(input: string): string[] | null {
   return out;
 }
 
-function validAbsoluteHttpUrl(value: string | null | undefined): value is string {
+function validAbsoluteHttpUrl(
+  value: string | null | undefined,
+): value is string {
   if (!value) return false;
-  try { return ['http:', 'https:'].includes(new URL(value).protocol); }
-  catch { return false; }
+  try {
+    return ['http:', 'https:'].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
 }
 
 function appendEncodedPair(url: string, pair: string): string {
@@ -72,9 +77,16 @@ export function parseCurl(code: string): RequestInput | null {
   const dataUrlEncoded: string[] = [];
   let malformed = false;
 
-  const takeAttachedOrNext = (arg: string, longName: string, shortName: string | null, index: number): { value: string | undefined; next: number } | null => {
-    if (arg.startsWith(`${longName}=`)) return { value: arg.slice(longName.length + 1), next: index };
-    if (arg === longName || arg === shortName) return { value: args[index + 1], next: index + 1 };
+  const takeAttachedOrNext = (
+    arg: string,
+    longName: string,
+    shortName: string | null,
+    index: number,
+  ): { value: string | undefined; next: number } | null => {
+    if (arg.startsWith(`${longName}=`))
+      return { value: arg.slice(longName.length + 1), next: index };
+    if (arg === longName || arg === shortName)
+      return { value: args[index + 1], next: index + 1 };
     return null;
   };
 
@@ -102,7 +114,10 @@ export function parseCurl(code: string): RequestInput | null {
     const header = takeAttachedOrNext(arg, '--header', '-H', i);
     if (header) {
       const idx = String(header.value ?? '').indexOf(':');
-      if (idx > 0) headers[header.value.slice(0, idx).trim()] = header.value.slice(idx + 1).trim();
+      if (idx > 0)
+        headers[header.value.slice(0, idx).trim()] = header.value
+          .slice(idx + 1)
+          .trim();
       else malformed = true;
       i = header.next;
       continue;
@@ -115,8 +130,13 @@ export function parseCurl(code: string): RequestInput | null {
       continue;
     }
 
-    if (/^(?:--data(?:-raw|-binary)?|-d)$/.test(arg) || /^(?:--data(?:-raw|-binary)?)=/.test(arg)) {
-      const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : args[++i];
+    if (
+      /^(?:--data(?:-raw|-binary)?|-d)$/.test(arg) ||
+      /^(?:--data(?:-raw|-binary)?)=/.test(arg)
+    ) {
+      const value = arg.includes('=')
+        ? arg.slice(arg.indexOf('=') + 1)
+        : args[++i];
       if (value != null) data.push(value);
       continue;
     }
@@ -125,31 +145,52 @@ export function parseCurl(code: string): RequestInput | null {
   }
 
   if (malformed || !validAbsoluteHttpUrl(url)) return null;
-  method = method ?? (forceGet ? 'GET' : (data.length || dataUrlEncoded.length ? 'POST' : 'GET'));
+  method =
+    method ??
+    (forceGet ? 'GET' : data.length || dataUrlEncoded.length ? 'POST' : 'GET');
   if (forceGet) method = 'GET';
   if (!METHODS.includes(method)) return null;
 
   if (method === 'GET' || method === 'HEAD') {
-    for (const pair of [...data, ...dataUrlEncoded]) url = appendEncodedPair(url, pair);
+    for (const pair of [...data, ...dataUrlEncoded])
+      url = appendEncodedPair(url, pair);
     return { method, url, headers, source: 'curl' };
   }
 
   const bodyParts = [...data, ...dataUrlEncoded];
   const body = bodyParts.length ? bodyParts.join('&') : undefined;
-  return { method, url, headers, ...(body === undefined ? {} : { body }), source: 'curl' };
+  return {
+    method,
+    url,
+    headers,
+    ...(body === undefined ? {} : { body }),
+    source: 'curl',
+  };
 }
 
 export function parseRequestCode(code: string): RequestInput | null {
   const curl = parseCurl(code);
   if (curl) return curl;
 
-  const direct = String(code).match(new RegExp(`^\\s*(${METHODS.join('|')})\\s+(https?:\\/\\/[^\\s]+|\\/[^\\s]+)`, 'i'));
-  if (direct) return { method: direct[1].toUpperCase(), url: direct[2], headers: {}, source: 'method-url' };
+  const direct = String(code).match(
+    new RegExp(
+      `^\\s*(${METHODS.join('|')})\\s+(https?:\\/\\/[^\\s]+|\\/[^\\s]+)`,
+      'i',
+    ),
+  );
+  if (direct)
+    return {
+      method: direct[1].toUpperCase(),
+      url: direct[2],
+      headers: {},
+      source: 'method-url',
+    };
 
   if (/^\s*https?:\/\//i.test(String(code).trim())) {
     const url = String(code).trim().split(/\s/)[0];
-    return validAbsoluteHttpUrl(url) ? { method: 'GET', url, headers: {}, source: 'url' } : null;
+    return validAbsoluteHttpUrl(url)
+      ? { method: 'GET', url, headers: {}, source: 'url' }
+      : null;
   }
   return null;
 }
-

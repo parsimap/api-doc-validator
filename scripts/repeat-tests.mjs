@@ -6,10 +6,14 @@ function option(name) {
   const exact = process.argv.indexOf(name);
   if (exact >= 0) return process.argv[exact + 1];
   const prefix = `${name}=`;
-  return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length);
+  return process.argv
+    .find((argument) => argument.startsWith(prefix))
+    ?.slice(prefix.length);
 }
 
-const requestedFile = option('--file') ?? process.argv.slice(2).find((argument) => !argument.startsWith('-'));
+const requestedFile =
+  option('--file') ??
+  process.argv.slice(2).find((argument) => !argument.startsWith('-'));
 const rawCount = option('--count') ?? '1';
 const namePattern = option('--test-name-pattern');
 const count = Number(rawCount);
@@ -26,8 +30,13 @@ if (!Number.isSafeInteger(count) || count <= 0) {
 function compiledTestPath(file) {
   const absolute = isAbsolute(file) ? file : resolve(file);
   const sourceRoot = resolve('test');
-  if (absolute.startsWith(`${sourceRoot}\\`) || absolute.startsWith(`${sourceRoot}/`)) {
-    const relative = absolute.slice(sourceRoot.length + 1).replace(/\.ts$/, '.js');
+  if (
+    absolute.startsWith(`${sourceRoot}\\`) ||
+    absolute.startsWith(`${sourceRoot}/`)
+  ) {
+    const relative = absolute
+      .slice(sourceRoot.length + 1)
+      .replace(/\.ts$/, '.js');
     return resolve('dist', 'test', relative);
   }
   return absolute;
@@ -35,7 +44,9 @@ function compiledTestPath(file) {
 
 const testFile = compiledTestPath(requestedFile);
 if (!existsSync(testFile)) {
-  console.error(`Compiled test file not found: ${testFile}. Run the build first.`);
+  console.error(
+    `Compiled test file not found: ${testFile}. Run the build first.`,
+  );
   process.exit(2);
 }
 

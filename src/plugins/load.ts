@@ -13,8 +13,15 @@ import {
   defineProbeProvider,
   defineRequestBuilder,
 } from '../extension/define.js';
-import type { PluginCapability, PluginContributions, ValidatorPlugin } from '../extension/model.js';
-import { EXTENSION_API_VERSION, checkApiCompatibility } from '../extension/version.js';
+import type {
+  PluginCapability,
+  PluginContributions,
+  ValidatorPlugin,
+} from '../extension/model.js';
+import {
+  EXTENSION_API_VERSION,
+  checkApiCompatibility,
+} from '../extension/version.js';
 import type { JsonValue } from '../types.js';
 
 /** One `plugins[]` configuration entry. Loading a plugin always requires one. */
@@ -46,13 +53,41 @@ export interface LoadedPlugin extends PluginIdentity {
   secretValues: string[];
 }
 
-const CONTRIBUTIONS: ReadonlyArray<{ key: keyof PluginContributions; capability: PluginCapability; define: (definition: never) => unknown }> = [
-  { key: 'documentationAdapters', capability: 'documentation-adapter', define: defineDocumentationAdapter },
-  { key: 'evidenceProviders', capability: 'evidence-provider', define: defineEvidenceProvider },
-  { key: 'requestBuilders', capability: 'request-builder', define: defineRequestBuilder },
-  { key: 'authenticationProviders', capability: 'authentication-provider', define: defineAuthenticationProvider },
-  { key: 'acceptanceClassifiers', capability: 'acceptance-classifier', define: defineAcceptanceClassifier },
-  { key: 'probeProviders', capability: 'probe-provider', define: defineProbeProvider },
+const CONTRIBUTIONS: ReadonlyArray<{
+  key: keyof PluginContributions;
+  capability: PluginCapability;
+  define: (definition: never) => unknown;
+}> = [
+  {
+    key: 'documentationAdapters',
+    capability: 'documentation-adapter',
+    define: defineDocumentationAdapter,
+  },
+  {
+    key: 'evidenceProviders',
+    capability: 'evidence-provider',
+    define: defineEvidenceProvider,
+  },
+  {
+    key: 'requestBuilders',
+    capability: 'request-builder',
+    define: defineRequestBuilder,
+  },
+  {
+    key: 'authenticationProviders',
+    capability: 'authentication-provider',
+    define: defineAuthenticationProvider,
+  },
+  {
+    key: 'acceptanceClassifiers',
+    capability: 'acceptance-classifier',
+    define: defineAcceptanceClassifier,
+  },
+  {
+    key: 'probeProviders',
+    capability: 'probe-provider',
+    define: defineProbeProvider,
+  },
 ];
 
 /**
@@ -60,7 +95,8 @@ const CONTRIBUTIONS: ReadonlyArray<{ key: keyof PluginContributions; capability:
  * loaded. URLs, `data:` modules, and package names are refused rather than resolved.
  */
 export function pluginModuleIssue(specifier: string): string | undefined {
-  if (/^[a-z][a-z0-9+.-]+:/i.test(specifier)) return 'Plugins are loaded only from local files; URL and data: modules are never downloaded or executed';
+  if (/^[a-z][a-z0-9+.-]+:/i.test(specifier))
+    return 'Plugins are loaded only from local files; URL and data: modules are never downloaded or executed';
   if (!path.isAbsolute(specifier) && !/^\.\.?[\\/]/.test(specifier)) {
     return 'Plugin modules must be a relative (./ or ../) or absolute file path; package names are not resolved implicitly';
   }
@@ -76,7 +112,12 @@ function deepFreeze<T>(value: T): T {
 }
 
 function schemaMessages(errors: ErrorObject[] | null | undefined): string {
-  return (errors ?? []).map((error) => `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`).join('; ');
+  return (errors ?? [])
+    .map(
+      (error) =>
+        `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
+    )
+    .join('; ');
 }
 
 function failure(error: unknown): string {
@@ -85,90 +126,151 @@ function failure(error: unknown): string {
 }
 
 async function importPlugin(file: string): Promise<unknown> {
-  const module = await import(pathToFileURL(file).href) as { default?: unknown; plugin?: unknown };
+  const module = (await import(pathToFileURL(file).href)) as {
+    default?: unknown;
+    plugin?: unknown;
+  };
   return module.default ?? module.plugin;
 }
 
-function validateContributions(plugin: ValidatorPlugin, contributions: unknown, at: string, issues: ConfigurationIssue[]): Required<PluginContributions> | undefined {
-  if (!contributions || typeof contributions !== 'object' || Array.isArray(contributions)) {
-    issues.push({ path: at, message: `Plugin "${plugin.name}" setup must return an object of contributions.` });
+function validateContributions(
+  plugin: ValidatorPlugin,
+  contributions: unknown,
+  at: string,
+  issues: ConfigurationIssue[],
+): Required<PluginContributions> | undefined {
+  if (
+    !contributions ||
+    typeof contributions !== 'object' ||
+    Array.isArray(contributions)
+  ) {
+    issues.push({
+      path: at,
+      message: `Plugin "${plugin.name}" setup must return an object of contributions.`,
+    });
     return undefined;
   }
   const record = contributions as Record<string, unknown>;
-  const unknown = Object.keys(record).filter((key) => !CONTRIBUTIONS.some((entry) => entry.key === key));
-  if (unknown.length) issues.push({ path: at, message: `Plugin "${plugin.name}" returned unknown contribution fields: ${unknown.join(', ')}.` });
+  const unknown = Object.keys(record).filter(
+    (key) => !CONTRIBUTIONS.some((entry) => entry.key === key),
+  );
+  if (unknown.length)
+    issues.push({
+      path: at,
+      message: `Plugin "${plugin.name}" returned unknown contribution fields: ${unknown.join(', ')}.`,
+    });
   const output: Partial<Record<keyof PluginContributions, unknown[]>> = {};
   const before = issues.length;
   for (const { key, capability, define } of CONTRIBUTIONS) {
     const list = record[key];
     if (list !== undefined && !Array.isArray(list)) {
-      issues.push({ path: at, message: `Plugin "${plugin.name}" ${key} must be an array.` });
+      issues.push({
+        path: at,
+        message: `Plugin "${plugin.name}" ${key} must be an array.`,
+      });
       continue;
     }
     const definitions = (list ?? []) as unknown[];
     if (definitions.length && !plugin.provides.includes(capability)) {
-      issues.push({ path: at, message: `Plugin "${plugin.name}" contributes ${key} but does not declare the "${capability}" capability.`, suggestion: `Add "${capability}" to provides` });
+      issues.push({
+        path: at,
+        message: `Plugin "${plugin.name}" contributes ${key} but does not declare the "${capability}" capability.`,
+        suggestion: `Add "${capability}" to provides`,
+      });
     }
     if (!definitions.length && plugin.provides.includes(capability)) {
-      issues.push({ path: at, message: `Plugin "${plugin.name}" declares the "${capability}" capability but contributes no ${key}.` });
+      issues.push({
+        path: at,
+        message: `Plugin "${plugin.name}" declares the "${capability}" capability but contributes no ${key}.`,
+      });
     }
     output[key] = definitions.flatMap((definition) => {
       try {
         return [define(definition as never)];
       } catch (error) {
-        issues.push({ path: at, message: `Plugin "${plugin.name}" contributes an invalid ${capability}: ${failure(error)}` });
+        issues.push({
+          path: at,
+          message: `Plugin "${plugin.name}" contributes an invalid ${capability}: ${failure(error)}`,
+        });
         return [];
       }
     });
   }
-  return issues.length === before ? output as Required<PluginContributions> : undefined;
+  return issues.length === before
+    ? (output as Required<PluginContributions>)
+    : undefined;
 }
 
 /**
  * Loads configured plugins and checks compatibility, options, network and secret grants, and
  * contributions. Every problem is a configuration issue, reported before any acquisition.
  */
-export async function loadPlugins(entries: readonly PluginConfig[] = []): Promise<{ plugins: LoadedPlugin[]; issues: ConfigurationIssue[] }> {
+export async function loadPlugins(
+  entries: readonly PluginConfig[] = [],
+): Promise<{ plugins: LoadedPlugin[]; issues: ConfigurationIssue[] }> {
   const issues: ConfigurationIssue[] = [];
   const plugins: LoadedPlugin[] = [];
   const names = new Set<string>();
-  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true });
+  const ajv = new Ajv2020({
+    allErrors: true,
+    strict: false,
+    allowUnionTypes: true,
+  });
   for (const [index, entry] of entries.entries()) {
     const at = `plugins.${index}`;
     const moduleIssue = pluginModuleIssue(entry.module);
     if (moduleIssue) {
-      issues.push({ path: `${at}.module`, message: moduleIssue, suggestion: 'Reference the plugin entry file, for example "./plugins/acme/index.js"' });
+      issues.push({
+        path: `${at}.module`,
+        message: moduleIssue,
+        suggestion:
+          'Reference the plugin entry file, for example "./plugins/acme/index.js"',
+      });
       continue;
     }
     const file = path.resolve(entry.module);
     try {
       if (!(await fs.stat(file)).isFile()) throw new Error('not a file');
     } catch {
-      issues.push({ path: `${at}.module`, message: `Plugin module does not exist or is not a file: ${entry.module}` });
+      issues.push({
+        path: `${at}.module`,
+        message: `Plugin module does not exist or is not a file: ${entry.module}`,
+      });
       continue;
     }
 
     let plugin: ValidatorPlugin;
     try {
-      plugin = definePlugin(await importPlugin(file) as ValidatorPlugin);
+      plugin = definePlugin((await importPlugin(file)) as ValidatorPlugin);
     } catch (error) {
       issues.push({
         path: `${at}.module`,
-        message: error instanceof ExtensionDefinitionError
-          ? `Module ${entry.module} does not export a valid plugin: ${failure(error)}`
-          : `Plugin module ${entry.module} could not be loaded: ${failure(error)}`,
-        suggestion: error instanceof ExtensionDefinitionError ? 'Export the result of definePlugin() as the default export' : undefined,
+        message:
+          error instanceof ExtensionDefinitionError
+            ? `Module ${entry.module} does not export a valid plugin: ${failure(error)}`
+            : `Plugin module ${entry.module} could not be loaded: ${failure(error)}`,
+        suggestion:
+          error instanceof ExtensionDefinitionError
+            ? 'Export the result of definePlugin() as the default export'
+            : undefined,
       });
       continue;
     }
     const label = `Plugin "${plugin.name}"`;
     const compatibility = checkApiCompatibility(plugin.apiVersion);
     if (compatibility.compatible === false) {
-      issues.push({ path: `${at}.module`, message: `${label} ${plugin.version} is incompatible: ${compatibility.reason}.`, suggestion: compatibility.suggestion });
+      issues.push({
+        path: `${at}.module`,
+        message: `${label} ${plugin.version} is incompatible: ${compatibility.reason}.`,
+        suggestion: compatibility.suggestion,
+      });
       continue;
     }
     if (names.has(plugin.name)) {
-      issues.push({ path: `${at}.module`, message: `${label} is configured more than once.` });
+      issues.push({
+        path: `${at}.module`,
+        message: `${label} is configured more than once.`,
+      });
       continue;
     }
     names.add(plugin.name);
@@ -178,33 +280,69 @@ export async function loadPlugins(entries: readonly PluginConfig[] = []): Promis
     if (plugin.configSchema) {
       try {
         const validate = ajv.compile(plugin.configSchema);
-        if (!validate(options)) issues.push({ path: `${at}.options`, message: `${label} options are invalid: ${schemaMessages(validate.errors)}` });
+        if (!validate(options))
+          issues.push({
+            path: `${at}.options`,
+            message: `${label} options are invalid: ${schemaMessages(validate.errors)}`,
+          });
       } catch (error) {
-        issues.push({ path: `${at}.module`, message: `${label} declares an invalid configSchema: ${failure(error)}` });
+        issues.push({
+          path: `${at}.module`,
+          message: `${label} declares an invalid configSchema: ${failure(error)}`,
+        });
       }
     } else if (Object.keys(options).length) {
-      issues.push({ path: `${at}.options`, message: `${label} does not accept options.` });
+      issues.push({
+        path: `${at}.options`,
+        message: `${label} does not accept options.`,
+      });
     }
 
-    const requires = { network: plugin.requires?.network === true, secrets: [...(plugin.requires?.secrets ?? [])] };
+    const requires = {
+      network: plugin.requires?.network === true,
+      secrets: [...(plugin.requires?.secrets ?? [])],
+    };
     if (requires.network && entry.allowNetwork !== true) {
-      issues.push({ path: `${at}.allowNetwork`, message: `${label} performs its own network requests and must be allowed explicitly.`, suggestion: 'Set "allowNetwork": true on this plugin entry after reviewing the plugin' });
+      issues.push({
+        path: `${at}.allowNetwork`,
+        message: `${label} performs its own network requests and must be allowed explicitly.`,
+        suggestion:
+          'Set "allowNetwork": true on this plugin entry after reviewing the plugin',
+      });
     }
     const granted = entry.secrets ?? {};
     for (const name of requires.secrets) {
-      if (!granted[name]?.trim()) issues.push({ path: `${at}.secrets.${name}`, message: `${label} requires secret "${name}", which is not set.`, suggestion: `Set "secrets": { "${name}": "\${${name}}" } and provide the environment variable` });
+      if (!granted[name]?.trim())
+        issues.push({
+          path: `${at}.secrets.${name}`,
+          message: `${label} requires secret "${name}", which is not set.`,
+          suggestion: `Set "secrets": { "${name}": "\${${name}}" } and provide the environment variable`,
+        });
     }
     for (const name of Object.keys(granted)) {
-      if (!requires.secrets.includes(name)) issues.push({ path: `${at}.secrets.${name}`, message: `${label} does not declare secret "${name}"; undeclared secrets are never passed to plugins.` });
+      if (!requires.secrets.includes(name))
+        issues.push({
+          path: `${at}.secrets.${name}`,
+          message: `${label} does not declare secret "${name}"; undeclared secrets are never passed to plugins.`,
+        });
     }
     if (issues.length > before) continue;
 
-    const secrets = Object.fromEntries(requires.secrets.map((name) => [name, granted[name]]));
+    const secrets = Object.fromEntries(
+      requires.secrets.map((name) => [name, granted[name]]),
+    );
     let contributions: unknown;
     try {
-      contributions = await plugin.setup({ apiVersion: EXTENSION_API_VERSION, options: deepFreeze(options), secrets: Object.freeze(secrets) });
+      contributions = await plugin.setup({
+        apiVersion: EXTENSION_API_VERSION,
+        options: deepFreeze(options),
+        secrets: Object.freeze(secrets),
+      });
     } catch (error) {
-      issues.push({ path: at, message: `${label} setup failed: ${failure(error)}` });
+      issues.push({
+        path: at,
+        message: `${label} setup failed: ${failure(error)}`,
+      });
       continue;
     }
     const validated = validateContributions(plugin, contributions, at, issues);

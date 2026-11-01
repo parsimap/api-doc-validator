@@ -11,7 +11,10 @@ import {
   type SourceDescriptor,
   type SourceScope,
 } from '../evidence/model.js';
-import { applyConfiguredSource, type ConfiguredSourceReference } from '../sources/configured.js';
+import {
+  applyConfiguredSource,
+  type ConfiguredSourceReference,
+} from '../sources/configured.js';
 import type { DocumentationContract, JsonValue } from '../types.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
 
@@ -32,12 +35,22 @@ export interface SourceDescriptorInput {
  * Builds one immutable source snapshot. Its identity covers kind, locator, revision, and configured
  * source, so the same document under two configured sources stays two sources.
  */
-export function createSourceDescriptor(input: SourceDescriptorInput): SourceDescriptor {
-  const revision = 'text' in input.revision ? { kind: 'sha256', value: sha256(input.revision.text) } : { ...input.revision };
+export function createSourceDescriptor(
+  input: SourceDescriptorInput,
+): SourceDescriptor {
+  const revision =
+    'text' in input.revision
+      ? { kind: 'sha256', value: sha256(input.revision.text) }
+      : { ...input.revision };
   const configuredSourceId = input.configuredSource?.id;
   const descriptor: SourceDescriptor = {
     schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-    id: stableId('source', { kind: input.kind, locator: input.locator, revision, ...(configuredSourceId ? { configuredSourceId } : {}) }),
+    id: stableId('source', {
+      kind: input.kind,
+      locator: input.locator,
+      revision,
+      ...(configuredSourceId ? { configuredSourceId } : {}),
+    }),
     kind: input.kind,
     locator: input.locator,
     revision,
@@ -68,12 +81,24 @@ export function createEvidenceItem(input: EvidenceItemInput): EvidenceItem {
   const modality = input.modality ?? 'declared';
   const item: EvidenceItem = {
     schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
-    id: stableId('evidence', { sourceId: input.source.id, subjectId: input.subject.id, modality, value: input.value ?? null }),
+    id: stableId('evidence', {
+      sourceId: input.source.id,
+      subjectId: input.subject.id,
+      modality,
+      value: input.value ?? null,
+    }),
     subject: structuredClone(input.subject),
     modality,
     state: input.state ?? 'supports',
-    source: { sourceId: input.source.id, locator: input.source.locator, pointer: input.pointer },
-    provenance: { provider: input.source.provider.name, capturedAt: input.source.capturedAt },
+    source: {
+      sourceId: input.source.id,
+      locator: input.source.locator,
+      pointer: input.pointer,
+    },
+    provenance: {
+      provider: input.source.provider.name,
+      capturedAt: input.source.capturedAt,
+    },
   };
   if (input.value !== undefined) item.value = structuredClone(input.value);
   if (input.adapter) item.provenance.adapter = input.adapter;
@@ -84,17 +109,49 @@ export function createEvidenceItem(input: EvidenceItemInput): EvidenceItem {
 
 /** Subject helpers that match the identities built-in providers use, so claims group across sources. */
 export const subjects = {
-  operation(method: string, path: string, property: 'method' | 'path' | 'service'): EvidenceSubject {
+  operation(
+    method: string,
+    path: string,
+    property: 'method' | 'path' | 'service',
+  ): EvidenceSubject {
     const operation = operationId(method, path);
-    return { id: `${operation}#${property}`, kind: 'operation', operationId: operation, property };
+    return {
+      id: `${operation}#${property}`,
+      kind: 'operation',
+      operationId: operation,
+      property,
+    };
   },
-  parameter(method: string, path: string, location: string, name: string, property: string): EvidenceSubject {
+  parameter(
+    method: string,
+    path: string,
+    location: string,
+    name: string,
+    property: string,
+  ): EvidenceSubject {
     const operation = operationId(method, path);
-    return { id: `${operation}#parameter:${location}:${name}:${property}`, kind: 'operation-parameter', operationId: operation, property, path: [location, name] };
+    return {
+      id: `${operation}#parameter:${location}:${name}:${property}`,
+      kind: 'operation-parameter',
+      operationId: operation,
+      property,
+      path: [location, name],
+    };
   },
-  responseField(method: string, path: string, fieldPath: string, property: string): EvidenceSubject {
+  responseField(
+    method: string,
+    path: string,
+    fieldPath: string,
+    property: string,
+  ): EvidenceSubject {
     const operation = operationId(method, path);
-    return { id: `${operation}#response-field:${fieldPath}:${property}`, kind: 'operation-response-field', operationId: operation, property, path: [fieldPath] };
+    return {
+      id: `${operation}#response-field:${fieldPath}:${property}`,
+      kind: 'operation-response-field',
+      operationId: operation,
+      property,
+      path: [fieldPath],
+    };
   },
 };
 
@@ -113,22 +170,32 @@ export function declaredContractEvidence(input: {
   adapter?: string;
   confidence?: OperationCandidate['confidence'];
 }): DeclaredContract {
-  if (!input.contract.endpoint?.method || !input.contract.endpoint.path) throw new TypeError('A declared contract needs endpoint.method and endpoint.path');
-  const contract = normalizeDocumentedContractValues(structuredClone({
-    parameters: [],
-    documentedResponseFields: [],
-    sampleRequests: [],
-    sampleResponses: [],
-    ...input.contract,
-    endpoint: { ...input.contract.endpoint, method: input.contract.endpoint.method.toUpperCase() },
-  }));
-  const evidence = [...contractFacts(contract).values()].map((fact) => createEvidenceItem({
-    source: input.source,
-    subject: fact.subject,
-    value: fact.value,
-    pointer: fact.pointer,
-    adapter: input.adapter,
-  }));
+  if (!input.contract.endpoint?.method || !input.contract.endpoint.path)
+    throw new TypeError(
+      'A declared contract needs endpoint.method and endpoint.path',
+    );
+  const contract = normalizeDocumentedContractValues(
+    structuredClone({
+      parameters: [],
+      documentedResponseFields: [],
+      sampleRequests: [],
+      sampleResponses: [],
+      ...input.contract,
+      endpoint: {
+        ...input.contract.endpoint,
+        method: input.contract.endpoint.method.toUpperCase(),
+      },
+    }),
+  );
+  const evidence = [...contractFacts(contract).values()].map((fact) =>
+    createEvidenceItem({
+      source: input.source,
+      subject: fact.subject,
+      value: fact.value,
+      pointer: fact.pointer,
+      adapter: input.adapter,
+    }),
+  );
   return {
     candidate: {
       id: operationId(contract.endpoint.method, contract.endpoint.path),

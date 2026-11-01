@@ -7,10 +7,25 @@
       "service": "List widgets",
       "endpoint": { "method": "GET", "path": "/v1/widgets" },
       "parameters": [
-        { "name": "limit", "location": "query", "type": "integer", "required": false, "default": 20, "minimum": 1, "maximum": 100 },
-        { "name": "sort", "location": "query", "type": "string", "enum": ["name", "created"] }
+        {
+          "name": "limit",
+          "location": "query",
+          "type": "integer",
+          "required": false,
+          "default": 20,
+          "minimum": 1,
+          "maximum": 100
+        },
+        {
+          "name": "sort",
+          "location": "query",
+          "type": "string",
+          "enum": ["name", "created"]
+        }
       ],
-      "requestExamples": [{ "url": "https://api.example.test/v1/widgets?limit=10" }],
+      "requestExamples": [
+        { "url": "https://api.example.test/v1/widgets?limit=10" }
+      ],
       "responseFields": [
         { "path": "status", "type": "string", "required": true },
         { "path": "widgets", "type": "array", "required": true },

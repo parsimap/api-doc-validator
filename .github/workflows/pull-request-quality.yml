@@ -197,7 +197,15 @@ jobs:
   tests:
     name: tests
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
-    needs: [test-matrix, serialized, coverage, windows-smoke, resource-leaks, quality-ratchets]
+    needs:
+      [
+        test-matrix,
+        serialized,
+        coverage,
+        windows-smoke,
+        resource-leaks,
+        quality-ratchets,
+      ]
     runs-on: ubuntu-latest
 
     steps:

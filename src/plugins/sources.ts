@@ -6,8 +6,15 @@ import type { ResolvedSourceConfig } from '../configuration/model.js';
 import type { TextFetcher } from '../openapi/references.js';
 import { configuredSourceReference } from '../sources/configured.js';
 import type { SourceDocument } from '../sources/contracts.js';
-import { ProviderSelectionError, type EvidenceProviderRegistry } from '../sources/default-registry.js';
-import { PluginExtensionError, type PluginDiagnostic, type PluginDiagnostics } from './diagnostics.js';
+import {
+  ProviderSelectionError,
+  type EvidenceProviderRegistry,
+} from '../sources/default-registry.js';
+import {
+  PluginExtensionError,
+  type PluginDiagnostic,
+  type PluginDiagnostics,
+} from './diagnostics.js';
 
 /** Largest document the core reads on behalf of a plugin evidence provider. */
 export const PLUGIN_SOURCE_MAX_BYTES = 10_000_000;
@@ -27,20 +34,37 @@ function mediaType(location: string): string | undefined {
   return match ? MEDIA_TYPES[match[0].toLowerCase()] : undefined;
 }
 
-async function readDocument(source: ResolvedSourceConfig, fetchText: TextFetcher): Promise<{ document?: SourceDocument; error?: string }> {
+async function readDocument(
+  source: ResolvedSourceConfig,
+  fetchText: TextFetcher,
+): Promise<{ document?: SourceDocument; error?: string }> {
   let text: string;
   if (/^https?:\/\//.test(source.location)) {
     // The core fetches remote plugin sources with GET, a timeout, a size bound, and same-origin redirects.
     const origin = new URL(source.location).origin;
-    const fetched = await fetchText(source.location, PLUGIN_SOURCE_MAX_BYTES, (next) => new URL(next).origin === origin ? undefined : 'cross-origin redirect');
-    if (!fetched.ok || fetched.text === undefined) return { error: fetched.error ?? `HTTP ${fetched.status}` };
+    const fetched = await fetchText(
+      source.location,
+      PLUGIN_SOURCE_MAX_BYTES,
+      (next) =>
+        new URL(next).origin === origin ? undefined : 'cross-origin redirect',
+    );
+    if (!fetched.ok || fetched.text === undefined)
+      return { error: fetched.error ?? `HTTP ${fetched.status}` };
     text = fetched.text;
   } else {
     const stat = await fs.stat(source.location);
-    if (stat.size > PLUGIN_SOURCE_MAX_BYTES) return { error: `document exceeds ${PLUGIN_SOURCE_MAX_BYTES} bytes` };
+    if (stat.size > PLUGIN_SOURCE_MAX_BYTES)
+      return { error: `document exceeds ${PLUGIN_SOURCE_MAX_BYTES} bytes` };
     text = await fs.readFile(source.location, 'utf8');
   }
-  return { document: { locator: source.configuredLocation, revision: sha256(text), mediaType: mediaType(source.location), text } };
+  return {
+    document: {
+      locator: source.configuredLocation,
+      revision: sha256(text),
+      mediaType: mediaType(source.location),
+      text,
+    },
+  };
 }
 
 export interface PluginSourceExtraction {
@@ -49,12 +73,24 @@ export interface PluginSourceExtraction {
   failure?: PluginDiagnostic;
 }
 
-function unavailable(source: ResolvedSourceConfig, registry: EvidenceProviderRegistry, capturedAt: string, code: string, message: string): ExtractionResult {
-  const provider = registry.provider(source.provider) ?? { name: source.provider, version: '0.0.0' };
+function unavailable(
+  source: ResolvedSourceConfig,
+  registry: EvidenceProviderRegistry,
+  capturedAt: string,
+  code: string,
+  message: string,
+): ExtractionResult {
+  const provider = registry.provider(source.provider) ?? {
+    name: source.provider,
+    version: '0.0.0',
+  };
   const descriptor = createSourceDescriptor({
     kind: source.kind,
     locator: source.configuredLocation,
-    revision: { kind: 'not-acquired', value: code.toLowerCase().replace(/_/g, '-') },
+    revision: {
+      kind: 'not-acquired',
+      value: code.toLowerCase().replace(/_/g, '-'),
+    },
     capturedAt,
     provider,
     configuredSource: configuredSourceReference(source),
@@ -64,7 +100,9 @@ function unavailable(source: ResolvedSourceConfig, registry: EvidenceProviderReg
     source: plugin ? { ...descriptor, plugin } : descriptor,
     operationCandidates: [],
     evidence: [],
-    diagnostics: [{ code, severity: 'warning', message, sourceId: descriptor.id }],
+    diagnostics: [
+      { code, severity: 'warning', message, sourceId: descriptor.id },
+    ],
     completeness: 'unavailable',
   };
 }
@@ -81,15 +119,55 @@ export async function extractPluginSource(
   diagnostics?: PluginDiagnostics,
 ): Promise<PluginSourceExtraction> {
   const read = await readDocument(source, fetchText);
-  if (!read.document) return { result: unavailable(source, registry, capturedAt, 'SOURCE_UNAVAILABLE', `Source ${source.configuredLocation} could not be read: ${read.error}`) };
+  if (!read.document)
+    return {
+      result: unavailable(
+        source,
+        registry,
+        capturedAt,
+        'SOURCE_UNAVAILABLE',
+        `Source ${source.configuredLocation} could not be read: ${read.error}`,
+      ),
+    };
   try {
-    return { result: await registry.extract({ kind: source.kind, document: read.document, selectedProvider: source.provider, configuredSource: configuredSourceReference(source) }, capturedAt) };
+    return {
+      result: await registry.extract(
+        {
+          kind: source.kind,
+          document: read.document,
+          selectedProvider: source.provider,
+          configuredSource: configuredSourceReference(source),
+        },
+        capturedAt,
+      ),
+    };
   } catch (error) {
     if (error instanceof ProviderSelectionError) {
-      return { result: unavailable(source, registry, capturedAt, 'PROVIDER_DECLINED_SOURCE', `Provider ${source.provider} did not accept ${source.configuredLocation}: ${error.message}`) };
+      return {
+        result: unavailable(
+          source,
+          registry,
+          capturedAt,
+          'PROVIDER_DECLINED_SOURCE',
+          `Provider ${source.provider} did not accept ${source.configuredLocation}: ${error.message}`,
+        ),
+      };
     }
     if (!(error instanceof PluginExtensionError)) throw error;
-    const failure = diagnostics?.record(error, 'The source contributed no evidence; it is registered as unavailable.', { configuredSourceId: source.id, locator: source.configuredLocation });
-    return { result: unavailable(source, registry, capturedAt, 'PLUGIN_PROVIDER_FAILED', error.message), failure };
+    const failure = diagnostics?.record(
+      error,
+      'The source contributed no evidence; it is registered as unavailable.',
+      { configuredSourceId: source.id, locator: source.configuredLocation },
+    );
+    return {
+      result: unavailable(
+        source,
+        registry,
+        capturedAt,
+        'PLUGIN_PROVIDER_FAILED',
+        error.message,
+      ),
+      failure,
+    };
   }
 }

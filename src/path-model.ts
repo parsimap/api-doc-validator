@@ -19,7 +19,10 @@ export function parentPath(path: string): string {
 export function fieldNameFromPath(path: string): string {
   const p = canonicalPath(path);
   if (p === '$') return '$';
-  return p.split('.').at(-1).replace(/(?:\[\])+$/, '');
+  return p
+    .split('.')
+    .at(-1)
+    .replace(/(?:\[\])+$/, '');
 }
 
 export function joinPath(parent: string, name: string): string {
@@ -66,7 +69,10 @@ export function isNumericLiteral(value: OptionalScalar): boolean {
   return /^-?\d+(?:\.\d+)?$/.test(String(value ?? '').trim());
 }
 
-export function looksLikeCanonicalFieldPath(value: OptionalScalar, fieldName: string): boolean {
+export function looksLikeCanonicalFieldPath(
+  value: OptionalScalar,
+  fieldName: string,
+): boolean {
   const raw = normalizeWhitespace(value).replace(/\s*:\s*.+$/, '');
   if (!raw || isNumericLiteral(raw)) return false;
   if (/^(?:true|false|null)$/i.test(raw)) return false;
@@ -74,7 +80,12 @@ export function looksLikeCanonicalFieldPath(value: OptionalScalar, fieldName: st
   const canonical = canonicalPath(raw);
   if (canonical === '$') return false;
   const terminal = fieldNameFromPath(canonical);
-  return terminal === fieldName && (canonical === fieldName || canonical.includes('.') || canonical.includes('[]'));
+  return (
+    terminal === fieldName &&
+    (canonical === fieldName ||
+      canonical.includes('.') ||
+      canonical.includes('[]'))
+  );
 }
 
 /**
@@ -82,12 +93,19 @@ export function looksLikeCanonicalFieldPath(value: OptionalScalar, fieldName: st
  * `object` when every descendant names a property, `array` when every one addresses items. Undefined
  * when nothing is documented beneath the path or the descendants disagree.
  */
-export function impliedContainerType(path: string, documentedPaths: Iterable<string>): 'object' | 'array' | undefined {
+export function impliedContainerType(
+  path: string,
+  documentedPaths: Iterable<string>,
+): 'object' | 'array' | undefined {
   const rests: string[] = [];
   for (const documented of documentedPaths) {
     if (path === '$') {
-      if (documented && documented !== '$') rests.push(documented.startsWith('[]') ? documented : `.${documented}`);
-    } else if (documented.startsWith(`${path}.`) || documented.startsWith(`${path}[]`)) {
+      if (documented && documented !== '$')
+        rests.push(documented.startsWith('[]') ? documented : `.${documented}`);
+    } else if (
+      documented.startsWith(`${path}.`) ||
+      documented.startsWith(`${path}[]`)
+    ) {
       rests.push(documented.slice(path.length));
     }
   }

@@ -4,7 +4,8 @@
  */
 export const EXTENSION_API_VERSION = '1.0.0' as const;
 
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const API_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?$/;
 
 export function isSemanticVersion(value: unknown): value is string {
@@ -20,8 +21,12 @@ export type ApiCompatibility =
  * the major versions match and the plugin does not require a newer minor version than this
  * validator provides.
  */
-export function checkApiCompatibility(declared: unknown, provided: string = EXTENSION_API_VERSION): ApiCompatibility {
-  const match = typeof declared === 'string' ? API_VERSION.exec(declared) : null;
+export function checkApiCompatibility(
+  declared: unknown,
+  provided: string = EXTENSION_API_VERSION,
+): ApiCompatibility {
+  const match =
+    typeof declared === 'string' ? API_VERSION.exec(declared) : null;
   if (!match) {
     return {
       compatible: false,
@@ -36,7 +41,11 @@ export function checkApiCompatibility(declared: unknown, provided: string = EXTE
     return {
       compatible: false,
       reason: `requires extension API ${declared}, but this validator provides ${provided}`,
-      suggestion: major > providedMajor ? 'Upgrade the validator' : 'Use a plugin release built for extension API ' + `${providedMajor}.x`,
+      suggestion:
+        major > providedMajor
+          ? 'Upgrade the validator'
+          : 'Use a plugin release built for extension API ' +
+            `${providedMajor}.x`,
     };
   }
   if (minor > providedMinor) {

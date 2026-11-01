@@ -18,7 +18,14 @@ import {
   normalizeDocumentedValue,
   parseUnionValues,
 } from './value-normalization.js';
-import type { OptionalJsonValue, OptionalScalar, ParameterContract, ResponseField, SemanticAssertion, SemanticToken } from './types.js';
+import type {
+  OptionalJsonValue,
+  OptionalScalar,
+  ParameterContract,
+  ResponseField,
+  SemanticAssertion,
+  SemanticToken,
+} from './types.js';
 
 export function isIdentifier(value: OptionalScalar): boolean {
   return /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(normalizeWhitespace(value));
@@ -32,14 +39,19 @@ function nextCodeIndex(tokens: SemanticToken[], start: number): number {
   return -1;
 }
 
-function detectFieldStarts(tokens: SemanticToken[]): Array<{ index: number; typeIndex: number }> {
+function detectFieldStarts(
+  tokens: SemanticToken[],
+): Array<{ index: number; typeIndex: number }> {
   const starts: Array<{ index: number; typeIndex: number }> = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].kind !== 'code' || !isIdentifier(tokens[i].text)) continue;
     const typeIndex = nextCodeIndex(tokens, i);
     if (typeIndex < 0 || !isTypeExpression(tokens[typeIndex].text)) continue;
-    if (isQuotedLiteral(tokens[typeIndex].text)
-      && tokens.slice(i + 1, typeIndex).some((token) => token.kind === 'text')) continue;
+    if (
+      isQuotedLiteral(tokens[typeIndex].text) &&
+      tokens.slice(i + 1, typeIndex).some((token) => token.kind === 'text')
+    )
+      continue;
     starts.push({ index: i, typeIndex });
     i = typeIndex;
   }
@@ -50,45 +62,68 @@ function segmentText(tokens: SemanticToken[]): string {
   return normalizeWhitespace(tokens.map((t) => t.text).join(' '));
 }
 
-function valueAfterLabel(tokens: SemanticToken[], labelPattern: RegExp): string | undefined {
+function valueAfterLabel(
+  tokens: SemanticToken[],
+  labelPattern: RegExp,
+): string | undefined {
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i].kind !== 'text' || !labelPattern.test(tokens[i].text)) continue;
+    if (tokens[i].kind !== 'text' || !labelPattern.test(tokens[i].text))
+      continue;
     const inline = tokens[i].text.match(labelPattern)?.[1];
-    if (inline) return normalizeWhitespace(inline).replace(/^["'`]|["'`]$/g, '');
+    if (inline)
+      return normalizeWhitespace(inline).replace(/^["'`]|["'`]$/g, '');
     for (let j = i + 1; j < tokens.length; j++) {
-      if (tokens[j].kind === 'code') return normalizeWhitespace(tokens[j].text).replace(/^["'`]|["'`]$/g, '');
+      if (tokens[j].kind === 'code')
+        return normalizeWhitespace(tokens[j].text).replace(
+          /^["'`]|["'`]$/g,
+          '',
+        );
       if (tokens[j].kind === 'heading') break;
     }
   }
   return undefined;
 }
 
-function extractDefaultFromSegment(tokens: SemanticToken[]): string | undefined {
+function extractDefaultFromSegment(
+  tokens: SemanticToken[],
+): string | undefined {
   const joined = segmentText(tokens);
   const match = joined.match(/default\s*:\s*(["'`]?[A-Za-z0-9_.-]+["'`]?)/i);
   return match?.[1]?.replace(/^["'`]|["'`]$/g, '');
 }
 
-function extractExampleFromSegment(tokens: SemanticToken[]): string | undefined {
+function extractExampleFromSegment(
+  tokens: SemanticToken[],
+): string | undefined {
   return valueAfterLabel(tokens, /example\s*:\s*(.*)$/i);
 }
 
-function cleanDescription(tokens: SemanticToken[], name: string, rawType: string): string | undefined {
+function cleanDescription(
+  tokens: SemanticToken[],
+  name: string,
+  rawType: string,
+): string | undefined {
   let joined = segmentText(tokens);
-  const prefix = new RegExp(`^${escapeRegExp(name)}\\s+${escapeRegExp(rawType)}\\s*`, 'i');
+  const prefix = new RegExp(
+    `^${escapeRegExp(name)}\\s+${escapeRegExp(rawType)}\\s*`,
+    'i',
+  );
   joined = joined.replace(prefix, '');
   const example = extractExampleFromSegment(tokens);
   if (example !== undefined) {
     const documentedExample = escapeRegExp(example);
     joined = joined.replace(
-      new RegExp(`example\\s*:\\s*["'\\x60]?${documentedExample}["'\\x60]?`, 'ig'),
+      new RegExp(
+        `example\\s*:\\s*["'\\x60]?${documentedExample}["'\\x60]?`,
+        'ig',
+      ),
       ' ',
     );
   }
   joined = joined
-    .replace(/\b(?:required|optional)\b/ig, ' ')
-    .replace(/default\s*:\s*["'`]?[A-Za-z0-9_.-]+["'`]?/ig, ' ')
-    .replace(/example\s*:\s*[^\s]+/ig, ' ');
+    .replace(/\b(?:required|optional)\b/gi, ' ')
+    .replace(/default\s*:\s*["'`]?[A-Za-z0-9_.-]+["'`]?/gi, ' ')
+    .replace(/example\s*:\s*[^\s]+/gi, ' ');
   return normalizeWhitespace(joined) || undefined;
 }
 
@@ -96,15 +131,23 @@ function escapeRegExp(value: string): string {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function numericBounds(values: OptionalJsonValue[]): { min?: number; max?: number } {
+function numericBounds(values: OptionalJsonValue[]): {
+  min?: number;
+  max?: number;
+} {
   if (!values?.length) return {};
-  const normalized = values.map((v) => normalizeDigits(typeof v === 'object' ? JSON.stringify(v) : v));
+  const normalized = values.map((v) =>
+    normalizeDigits(typeof v === 'object' ? JSON.stringify(v) : v),
+  );
   if (!normalized.every((v) => /^-?\d+(?:\.\d+)?$/.test(v))) return {};
   const nums = normalized.map(Number);
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
 
-export function parseParameterTokenSection(tokens: SemanticToken[], required?: boolean): ParameterContract[] {
+export function parseParameterTokenSection(
+  tokens: SemanticToken[],
+  required?: boolean,
+): ParameterContract[] {
   const starts = detectFieldStarts(tokens);
   const params: ParameterContract[] = [];
   for (let s = 0; s < starts.length; s++) {
@@ -114,11 +157,17 @@ export function parseParameterTokenSection(tokens: SemanticToken[], required?: b
     const name = normalizeWhitespace(tokens[start.index].text);
     const rawType = normalizeWhitespace(tokens[start.typeIndex].text);
     const type = normalizeDocumentedType(rawType);
-    const itemsType = type === 'array' ? documentedArrayItemType(rawType) : undefined;
+    const itemsType =
+      type === 'array' ? documentedArrayItemType(rawType) : undefined;
     const valueType = itemsType ?? type;
-    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, valueType));
+    const allowedValues = parseUnionValues(rawType).map((value) =>
+      normalizeDocumentedValue(value, valueType),
+    );
     // String-valued unions stay strings even when their members look numeric; only numeric types carry bounds.
-    const bounds = valueType === 'integer' || valueType === 'number' ? numericBounds(allowedValues) : {};
+    const bounds =
+      valueType === 'integer' || valueType === 'number'
+        ? numericBounds(allowedValues)
+        : {};
     params.push({
       name,
       type,
@@ -126,8 +175,14 @@ export function parseParameterTokenSection(tokens: SemanticToken[], required?: b
       itemsType,
       required,
       description: cleanDescription(segment, name, rawType),
-      example: normalizeDocumentedValue(extractExampleFromSegment(segment), type),
-      default: normalizeDocumentedValue(extractDefaultFromSegment(segment), type),
+      example: normalizeDocumentedValue(
+        extractExampleFromSegment(segment),
+        type,
+      ),
+      default: normalizeDocumentedValue(
+        extractDefaultFromSegment(segment),
+        type,
+      ),
       allowedValues: allowedValues.length ? allowedValues : undefined,
       ...bounds,
     });
@@ -135,7 +190,11 @@ export function parseParameterTokenSection(tokens: SemanticToken[], required?: b
   return params;
 }
 
-function explicitPathFromSegment(segment: SemanticToken[], name: string, typeIndexWithinSegment: number): string | undefined {
+function explicitPathFromSegment(
+  segment: SemanticToken[],
+  name: string,
+  typeIndexWithinSegment: number,
+): string | undefined {
   const candidates = segment
     .slice(typeIndexWithinSegment + 1)
     .filter((t) => t.kind === 'code')
@@ -143,7 +202,18 @@ function explicitPathFromSegment(segment: SemanticToken[], name: string, typeInd
   return candidates.find((value) => looksLikeCanonicalFieldPath(value, name));
 }
 
-function responseFieldRecord({ name, rawType, type, path, description, example, pathConfidence, synthetic = false, itemSchema, allowedValues }: ResponseField): ResponseField {
+function responseFieldRecord({
+  name,
+  rawType,
+  type,
+  path,
+  description,
+  example,
+  pathConfidence,
+  synthetic = false,
+  itemSchema,
+  allowedValues,
+}: ResponseField): ResponseField {
   const normalizedPath = path ? canonicalPath(path) : null;
   return {
     name,
@@ -164,7 +234,9 @@ function tokenListDepth(token: SemanticToken): number | null {
   return Number.isInteger(token?.listDepth) ? token.listDepth : null;
 }
 
-export function parseResponseFieldTokenSection(tokens: SemanticToken[]): ResponseField[] {
+export function parseResponseFieldTokenSection(
+  tokens: SemanticToken[],
+): ResponseField[] {
   const starts = detectFieldStarts(tokens);
   const fields: ResponseField[] = [];
   // Maps a documented list-item depth to the canonical path that should parent
@@ -186,7 +258,10 @@ export function parseResponseFieldTokenSection(tokens: SemanticToken[]): Respons
     let path = null;
     let pathConfidence = 'unresolved';
     if (explicitCanonical) {
-      path = type === 'array' ? arrayContainerPath(explicitCanonical) : explicitCanonical;
+      path =
+        type === 'array'
+          ? arrayContainerPath(explicitCanonical)
+          : explicitCanonical;
       pathConfidence = 'explicit';
     } else if (depth !== null && depth <= 1) {
       // A field that is structurally a top-level list item is safely rooted.
@@ -202,11 +277,21 @@ export function parseResponseFieldTokenSection(tokens: SemanticToken[]): Respons
 
     const description = cleanDescription(segment, name, rawType);
     const example = extractExampleFromSegment(segment);
-    const allowedValues = parseUnionValues(rawType).map((value) => normalizeDocumentedValue(value, type));
-    fields.push(responseFieldRecord({
-      name, rawType, type, path, description, example, pathConfidence,
-      allowedValues: allowedValues.length ? allowedValues : undefined,
-    }));
+    const allowedValues = parseUnionValues(rawType).map((value) =>
+      normalizeDocumentedValue(value, type),
+    );
+    fields.push(
+      responseFieldRecord({
+        name,
+        rawType,
+        type,
+        path,
+        description,
+        example,
+        pathConfidence,
+        allowedValues: allowedValues.length ? allowedValues : undefined,
+      }),
+    );
 
     if (depth !== null) {
       // Moving to a sibling/ancestor invalidates deeper ancestry.
@@ -225,20 +310,29 @@ export function parseResponseFieldTokenSection(tokens: SemanticToken[]): Respons
         itemPath = arrayItemPath(itemPath);
         itemDepth += 1;
         const normalizedItemType = normalizeDocumentedType(itemSchema);
-        const itemType = ['string', 'boolean', 'integer', 'number', 'array', 'object'].includes(normalizedItemType)
+        const itemType = [
+          'string',
+          'boolean',
+          'integer',
+          'number',
+          'array',
+          'object',
+        ].includes(normalizedItemType)
           ? normalizedItemType
           : 'object';
-        fields.push(responseFieldRecord({
-          name: `${name}${'[]'.repeat(itemDepth)}`,
-          rawType: itemSchema,
-          type: itemType,
-          path: itemPath,
-          pathConfidence: 'synthetic-array-item',
-          synthetic: true,
-          itemSchema,
-          description: undefined,
-          example: undefined,
-        }));
+        fields.push(
+          responseFieldRecord({
+            name: `${name}${'[]'.repeat(itemDepth)}`,
+            rawType: itemSchema,
+            type: itemType,
+            path: itemPath,
+            pathConfidence: 'synthetic-array-item',
+            synthetic: true,
+            itemSchema,
+            description: undefined,
+            example: undefined,
+          }),
+        );
         if (itemType !== 'array') break;
         itemSchema = arrayInnerType(itemSchema);
       }
@@ -259,19 +353,32 @@ export function parseResponseFieldTokenSection(tokens: SemanticToken[]): Respons
   return deduped;
 }
 
-function terminalFieldMatches(parameter: ParameterContract, responseFields: ResponseField[]): ResponseField[] {
-  return responseFields.filter((field) => !field.synthetic && field.path && fieldNameFromPath(field.path) === parameter.name);
+function terminalFieldMatches(
+  parameter: ParameterContract,
+  responseFields: ResponseField[],
+): ResponseField[] {
+  return responseFields.filter(
+    (field) =>
+      !field.synthetic &&
+      field.path &&
+      fieldNameFromPath(field.path) === parameter.name,
+  );
 }
 
 function hasNegativeOmissionLanguage(text: string): boolean {
-  return /(?:not\s+returned|not\s+included|omitted|absent|does\s+not\s+return)/i.test(text);
+  return /(?:not\s+returned|not\s+included|omitted|absent|does\s+not\s+return)/i.test(
+    text,
+  );
 }
 
 function hasPositivePresenceLanguage(text: string): boolean {
   return /(?:is\s+returned|included|present|contains)/i.test(text);
 }
 
-export function deriveSemanticAssertions(parameters: ParameterContract[] = [], responseFields: ResponseField[] = []): SemanticAssertion[] {
+export function deriveSemanticAssertions(
+  parameters: ParameterContract[] = [],
+  responseFields: ResponseField[] = [],
+): SemanticAssertion[] {
   const assertions: SemanticAssertion[] = [];
   for (const parameter of parameters) {
     const text = normalizeWhitespace(parameter.description ?? '');
@@ -299,10 +406,18 @@ export function deriveSemanticAssertions(parameters: ParameterContract[] = [], r
       });
     }
     const fieldText = normalizeWhitespace(matches[0]?.description ?? '');
-    if (new RegExp(`\\b${escapeRegExp(parameter.name)}\\s*=\\s*true\\b`, 'i').test(fieldText)
-      && !assertions.some((assertion) => assertion.when.parameter === parameter.name
-        && assertion.when.equals === true
-        && assertion.assert.path === path)) {
+    if (
+      new RegExp(
+        `\\b${escapeRegExp(parameter.name)}\\s*=\\s*true\\b`,
+        'i',
+      ).test(fieldText) &&
+      !assertions.some(
+        (assertion) =>
+          assertion.when.parameter === parameter.name &&
+          assertion.when.equals === true &&
+          assertion.assert.path === path,
+      )
+    ) {
       assertions.push({
         id: `documented-${parameter.name}-true-field-present`,
         source: { ...parameter.evidence, text: fieldText },

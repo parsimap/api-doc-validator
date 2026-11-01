@@ -24,9 +24,14 @@ import { createDefaultProviderRegistry } from '../src/sources/default-registry.j
 import type { TextFetcher } from '../src/openapi/references.js';
 
 const capturedAt = '2026-02-01T00:00:00.000Z';
-const noFetch: TextFetcher = async () => { throw new Error('no network in this test'); };
+const noFetch: TextFetcher = async () => {
+  throw new Error('no network in this test');
+};
 
-function loadedPlugin(name: string, contributions: PluginContributions): LoadedPlugin {
+function loadedPlugin(
+  name: string,
+  contributions: PluginContributions,
+): LoadedPlugin {
   return {
     name,
     version: '3.1.4',
@@ -48,14 +53,27 @@ function loadedPlugin(name: string, contributions: PluginContributions): LoadedP
   };
 }
 
-function registryWith(contributions: PluginContributions, diagnostics = new PluginDiagnostics()) {
-  const { registry: extensions, issues } = createExtensionRegistry([loadedPlugin('acme-plugin', contributions)]);
+function registryWith(
+  contributions: PluginContributions,
+  diagnostics = new PluginDiagnostics(),
+) {
+  const { registry: extensions, issues } = createExtensionRegistry([
+    loadedPlugin('acme-plugin', contributions),
+  ]);
   assert.deepEqual(issues, []);
-  return { registry: createDefaultProviderRegistry(extensions, diagnostics), diagnostics, extensions };
+  return {
+    registry: createDefaultProviderRegistry(extensions, diagnostics),
+    diagnostics,
+    extensions,
+  };
 }
 
 function selectedAdapter(result: ExtractionResult): unknown {
-  return result.diagnostics.find((diagnostic) => diagnostic.code === 'HANDLER_SELECTED' && diagnostic.details?.handlerKind === 'documentation adapter')?.details?.handler;
+  return result.diagnostics.find(
+    (diagnostic) =>
+      diagnostic.code === 'HANDLER_SELECTED' &&
+      diagnostic.details?.handlerKind === 'documentation adapter',
+  )?.details?.handler;
 }
 
 const acmePage = {
@@ -65,16 +83,42 @@ const acmePage = {
 };
 
 /** Reads the proprietary `acme-endpoint` markup that the semantic adapter does not understand. */
-function acmeAdapter(overrides: Partial<DocumentationAdapterDefinition> = {}): DocumentationAdapterDefinition {
+function acmeAdapter(
+  overrides: Partial<DocumentationAdapterDefinition> = {},
+): DocumentationAdapterDefinition {
   return defineDocumentationAdapter({
     name: 'acme-docs',
     version: '1.0.0',
-    canHandle: (page) => page.html.includes('acme-endpoint') ? { score: 1, reason: 'acme markup' } : false,
+    canHandle: (page) =>
+      page.html.includes('acme-endpoint')
+        ? { score: 1, reason: 'acme markup' }
+        : false,
     async extract(page, context) {
-      const source = createSourceDescriptor({ kind: 'documentation/html', locator: page.url, revision: { text: page.html }, capturedAt: context.capturedAt, provider: context.provider, configuredSource: context.configuredSource });
-      const [, method, route] = /data-verb="(\w+)" data-route="([^"]+)"/.exec(page.html) ?? [];
-      const { candidate, evidence } = declaredContractEvidence({ source, contract: { documentationUrl: page.url, endpoint: { method, path: route } }, adapter: 'acme-docs' });
-      return { source, operationCandidates: [candidate], evidence, diagnostics: [], completeness: 'partial' };
+      const source = createSourceDescriptor({
+        kind: 'documentation/html',
+        locator: page.url,
+        revision: { text: page.html },
+        capturedAt: context.capturedAt,
+        provider: context.provider,
+        configuredSource: context.configuredSource,
+      });
+      const [, method, route] =
+        /data-verb="(\w+)" data-route="([^"]+)"/.exec(page.html) ?? [];
+      const { candidate, evidence } = declaredContractEvidence({
+        source,
+        contract: {
+          documentationUrl: page.url,
+          endpoint: { method, path: route },
+        },
+        adapter: 'acme-docs',
+      });
+      return {
+        source,
+        operationCandidates: [candidate],
+        evidence,
+        diagnostics: [],
+        completeness: 'partial',
+      };
     },
     ...overrides,
   });
@@ -82,13 +126,43 @@ function acmeAdapter(overrides: Partial<DocumentationAdapterDefinition> = {}): D
 
 test('a plugin documentation adapter outranks the semantic fallback and its snapshot carries plugin identity', async () => {
   const { registry } = registryWith({ documentationAdapters: [acmeAdapter()] });
-  const result = await registry.extract({ kind: 'documentation/html', documentationPage: acmePage, configuredSource: { id: 'docs' } }, capturedAt);
-  assert.deepEqual(result.source.plugin, { name: 'acme-plugin', version: '3.1.4', apiVersion: '1.0' });
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/items']);
-  assert.ok(result.evidence.every((item) => item.provenance.adapter === 'acme-docs' && item.provenance.provider === 'html-documentation'));
+  const result = await registry.extract(
+    {
+      kind: 'documentation/html',
+      documentationPage: acmePage,
+      configuredSource: { id: 'docs' },
+    },
+    capturedAt,
+  );
+  assert.deepEqual(result.source.plugin, {
+    name: 'acme-plugin',
+    version: '3.1.4',
+    apiVersion: '1.0',
+  });
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/items'],
+  );
+  assert.ok(
+    result.evidence.every(
+      (item) =>
+        item.provenance.adapter === 'acme-docs' &&
+        item.provenance.provider === 'html-documentation',
+    ),
+  );
   assert.equal(selectedAdapter(result), 'acme-docs');
 
-  const ordinary = await registry.extract({ kind: 'documentation/html', documentationPage: { url: 'https://docs.example.test/other', html: '<main><h1>Other</h1></main>', contentType: 'text/html' } }, capturedAt);
+  const ordinary = await registry.extract(
+    {
+      kind: 'documentation/html',
+      documentationPage: {
+        url: 'https://docs.example.test/other',
+        html: '<main><h1>Other</h1></main>',
+        contentType: 'text/html',
+      },
+    },
+    capturedAt,
+  );
   assert.equal(selectedAdapter(ordinary), 'html-semantic');
   assert.equal(ordinary.source.plugin, undefined);
 
@@ -99,38 +173,115 @@ test('a plugin documentation adapter outranks the semantic fallback and its snap
 
 test('a failing plugin adapter is recorded and the page falls back to built-in extraction', async () => {
   for (const [label, adapter, code] of [
-    ['throws', acmeAdapter({ extract: async () => { throw new Error('parser crashed'); } }), 'PLUGIN_EXTENSION_FAILED'],
-    ['emits decided evidence', acmeAdapter({ extract: async (page, context) => {
-      const result = await acmeAdapter().extract(page, context);
-      return { ...result, evidence: result.evidence.map((item) => ({ ...item, modality: 'decided' as const })) };
-    } }), 'PLUGIN_OUTPUT_INVALID'],
-    ['returns parser nodes', acmeAdapter({ extract: async (page, context) => {
-      const result = await acmeAdapter().extract(page, context);
-      class CheerioNode { tag = 'div'; }
-      return { ...result, evidence: result.evidence.map((item) => ({ ...item, value: new CheerioNode() as never })) };
-    } }), 'PLUGIN_OUTPUT_INVALID'],
-    ['omits configured-source lineage', acmeAdapter({ extract: async (page, context) => acmeAdapter().extract(page, { ...context, configuredSource: undefined }) }), 'PLUGIN_OUTPUT_INVALID'],
+    [
+      'throws',
+      acmeAdapter({
+        extract: async () => {
+          throw new Error('parser crashed');
+        },
+      }),
+      'PLUGIN_EXTENSION_FAILED',
+    ],
+    [
+      'emits decided evidence',
+      acmeAdapter({
+        extract: async (page, context) => {
+          const result = await acmeAdapter().extract(page, context);
+          return {
+            ...result,
+            evidence: result.evidence.map((item) => ({
+              ...item,
+              modality: 'decided' as const,
+            })),
+          };
+        },
+      }),
+      'PLUGIN_OUTPUT_INVALID',
+    ],
+    [
+      'returns parser nodes',
+      acmeAdapter({
+        extract: async (page, context) => {
+          const result = await acmeAdapter().extract(page, context);
+          class CheerioNode {
+            tag = 'div';
+          }
+          return {
+            ...result,
+            evidence: result.evidence.map((item) => ({
+              ...item,
+              value: new CheerioNode() as never,
+            })),
+          };
+        },
+      }),
+      'PLUGIN_OUTPUT_INVALID',
+    ],
+    [
+      'omits configured-source lineage',
+      acmeAdapter({
+        extract: async (page, context) =>
+          acmeAdapter().extract(page, {
+            ...context,
+            configuredSource: undefined,
+          }),
+      }),
+      'PLUGIN_OUTPUT_INVALID',
+    ],
     // Missing required strings are invalid output, not a TypeError that stops the run.
-    ['drops the source ID', acmeAdapter({ extract: async (page, context) => {
-      const result = await acmeAdapter().extract(page, context);
-      return { ...result, source: { ...result.source, id: undefined as never } };
-    } }), 'PLUGIN_OUTPUT_INVALID'],
-    ['returns an empty evidence item', acmeAdapter({ extract: async (page, context) => {
-      const result = await acmeAdapter().extract(page, context);
-      return { ...result, evidence: [{} as never] };
-    } }), 'PLUGIN_OUTPUT_INVALID'],
+    [
+      'drops the source ID',
+      acmeAdapter({
+        extract: async (page, context) => {
+          const result = await acmeAdapter().extract(page, context);
+          return {
+            ...result,
+            source: { ...result.source, id: undefined as never },
+          };
+        },
+      }),
+      'PLUGIN_OUTPUT_INVALID',
+    ],
+    [
+      'returns an empty evidence item',
+      acmeAdapter({
+        extract: async (page, context) => {
+          const result = await acmeAdapter().extract(page, context);
+          return { ...result, evidence: [{} as never] };
+        },
+      }),
+      'PLUGIN_OUTPUT_INVALID',
+    ],
   ] as const) {
-    const { registry, diagnostics } = registryWith({ documentationAdapters: [adapter] });
-    const result = await registry.extract({ kind: 'documentation/html', documentationPage: acmePage, selectedAdapter: 'acme-docs', configuredSource: { id: 'docs' } }, capturedAt);
+    const { registry, diagnostics } = registryWith({
+      documentationAdapters: [adapter],
+    });
+    const result = await registry.extract(
+      {
+        kind: 'documentation/html',
+        documentationPage: acmePage,
+        selectedAdapter: 'acme-docs',
+        configuredSource: { id: 'docs' },
+      },
+      capturedAt,
+    );
     assert.equal(result.source.plugin, undefined, label);
-    const failed = result.diagnostics.find((diagnostic) => diagnostic.code === 'PLUGIN_ADAPTER_FAILED');
+    const failed = result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'PLUGIN_ADAPTER_FAILED',
+    );
     assert.equal(failed?.severity, 'warning', label);
     assert.equal(failed?.details?.code, code, label);
     assert.equal(selectedAdapter(result), 'html-semantic', label);
     const [recorded] = diagnostics.list();
     assert.equal(recorded.code, code, label);
-    assert.deepEqual(recorded.plugin, { name: 'acme-plugin', version: '3.1.4' });
-    assert.deepEqual(recorded.extension, { kind: 'documentation-adapter', name: 'acme-docs' });
+    assert.deepEqual(recorded.plugin, {
+      name: 'acme-plugin',
+      version: '3.1.4',
+    });
+    assert.deepEqual(recorded.extension, {
+      kind: 'documentation-adapter',
+      name: 'acme-docs',
+    });
     assert.equal(recorded.configuredSourceId, 'docs');
     assert.equal(recorded.locator, acmePage.url);
     assert.match(recorded.recovery, /next compatible documentation adapter/);
@@ -138,9 +289,19 @@ test('a failing plugin adapter is recorded and the page falls back to built-in e
 });
 
 test('a throwing or malformed plugin compatibility check skips the adapter', async () => {
-  for (const canHandle of [() => { throw new Error('bad selector'); }, () => ({ score: 7, reason: 'too sure' })]) {
-    const { registry, diagnostics } = registryWith({ documentationAdapters: [acmeAdapter({ canHandle: canHandle as never })] });
-    const result = await registry.extract({ kind: 'documentation/html', documentationPage: acmePage }, capturedAt);
+  for (const canHandle of [
+    () => {
+      throw new Error('bad selector');
+    },
+    () => ({ score: 7, reason: 'too sure' }),
+  ]) {
+    const { registry, diagnostics } = registryWith({
+      documentationAdapters: [acmeAdapter({ canHandle: canHandle as never })],
+    });
+    const result = await registry.extract(
+      { kind: 'documentation/html', documentationPage: acmePage },
+      capturedAt,
+    );
     assert.equal(selectedAdapter(result), 'html-semantic');
     assert.equal(diagnostics.list()[0].operation, 'canHandle');
   }
@@ -148,35 +309,68 @@ test('a throwing or malformed plugin compatibility check skips the adapter', asy
 
 test('plugin adapters receive read-only inputs', async () => {
   let mutationError: unknown;
-  const { registry } = registryWith({ documentationAdapters: [acmeAdapter({
-    extract: async (page, context) => {
-      try { (page as { html: string }).html = 'mutated'; } catch (error) { mutationError = error; }
-      return acmeAdapter().extract(page, context);
-    },
-  })] });
+  const { registry } = registryWith({
+    documentationAdapters: [
+      acmeAdapter({
+        extract: async (page, context) => {
+          try {
+            (page as { html: string }).html = 'mutated';
+          } catch (error) {
+            mutationError = error;
+          }
+          return acmeAdapter().extract(page, context);
+        },
+      }),
+    ],
+  });
   const page = { ...acmePage };
-  await registry.extract({ kind: 'documentation/html', documentationPage: page }, capturedAt);
+  await registry.extract(
+    { kind: 'documentation/html', documentationPage: page },
+    capturedAt,
+  );
   assert.ok(mutationError instanceof TypeError);
   assert.equal(page.html, acmePage.html);
 });
 
-function catalogProvider(overrides: Partial<EvidenceProviderDefinition> = {}): EvidenceProviderDefinition {
+function catalogProvider(
+  overrides: Partial<EvidenceProviderDefinition> = {},
+): EvidenceProviderDefinition {
   return defineEvidenceProvider({
     name: 'acme-catalog',
     version: '2.0.0',
     sourceKinds: ['acme/catalog'],
     canHandle: (input) => Boolean(input.document?.text.trim()),
     async extract(input, context) {
-      const source = createSourceDescriptor({ kind: input.kind, locator: input.document.locator, revision: { kind: 'sha256', value: input.document.revision }, capturedAt: context.capturedAt, provider: { name: 'acme-catalog', version: '2.0.0' }, configuredSource: input.configuredSource });
-      const declared = input.document.text.trim().split(/\r?\n/).map((line) => {
-        const [method, route] = line.trim().split(/\s+/);
-        return declaredContractEvidence({ source, contract: { endpoint: { method, path: route } } });
+      const source = createSourceDescriptor({
+        kind: input.kind,
+        locator: input.document.locator,
+        revision: { kind: 'sha256', value: input.document.revision },
+        capturedAt: context.capturedAt,
+        provider: { name: 'acme-catalog', version: '2.0.0' },
+        configuredSource: input.configuredSource,
       });
+      const declared = input.document.text
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => {
+          const [method, route] = line.trim().split(/\s+/);
+          return declaredContractEvidence({
+            source,
+            contract: { endpoint: { method, path: route } },
+          });
+        });
       return {
         source,
         operationCandidates: declared.map((entry) => entry.candidate),
         evidence: declared.flatMap((entry) => entry.evidence),
-        diagnostics: [{ code: 'ACME_CATALOG_READ', severity: 'info', message: `Read ${declared.length} operations.`, sourceId: source.id }],
+        diagnostics: [
+          {
+            code: 'ACME_CATALOG_READ',
+            severity: 'info',
+            message: `Read ${declared.length} operations.`,
+            sourceId: source.id,
+          },
+        ],
         completeness: 'partial',
       };
     },
@@ -188,49 +382,128 @@ async function catalogSource(text: string): Promise<ResolvedSourceConfig> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'plugin-source-'));
   const location = path.join(dir, 'catalog.txt');
   await fs.writeFile(location, text);
-  return { id: 'catalog', kind: 'acme/catalog', location, configuredLocation: 'catalog.txt', provider: 'acme-catalog' };
+  return {
+    id: 'catalog',
+    kind: 'acme/catalog',
+    location,
+    configuredLocation: 'catalog.txt',
+    provider: 'acme-catalog',
+  };
 }
 
 test('plugin evidence providers map core-read documents into attributed declared evidence', async () => {
   const { registry } = registryWith({ evidenceProviders: [catalogProvider()] });
   const source = await catalogSource('GET /items\nPOST /items\n');
-  const { result, failure } = await extractPluginSource(source, registry, noFetch, capturedAt);
+  const { result, failure } = await extractPluginSource(
+    source,
+    registry,
+    noFetch,
+    capturedAt,
+  );
   assert.equal(failure, undefined);
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/items', 'operation:post:/items']);
-  assert.deepEqual(result.source.plugin, { name: 'acme-plugin', version: '3.1.4', apiVersion: '1.0' });
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/items', 'operation:post:/items'],
+  );
+  assert.deepEqual(result.source.plugin, {
+    name: 'acme-plugin',
+    version: '3.1.4',
+    apiVersion: '1.0',
+  });
   assert.equal(result.source.kind, 'acme/catalog');
-  assert.deepEqual(result.source.lineage, [{ relation: 'member-of', sourceId: 'catalog' }]);
+  assert.deepEqual(result.source.lineage, [
+    { relation: 'member-of', sourceId: 'catalog' },
+  ]);
 
   const ledger = new EvidenceLedger();
   ledger.addProviderResult(result);
   registerConfiguredSources(ledger, [source], registry, capturedAt);
-  const configured = ledger.snapshot().sources.find((descriptor) => descriptor.id === 'catalog');
-  assert.deepEqual(configured?.provider, { name: 'acme-catalog', version: '2.0.0' });
-  assert.deepEqual(configured?.plugin, { name: 'acme-plugin', version: '3.1.4', apiVersion: '1.0' });
+  const configured = ledger
+    .snapshot()
+    .sources.find((descriptor) => descriptor.id === 'catalog');
+  assert.deepEqual(configured?.provider, {
+    name: 'acme-catalog',
+    version: '2.0.0',
+  });
+  assert.deepEqual(configured?.plugin, {
+    name: 'acme-plugin',
+    version: '3.1.4',
+    apiVersion: '1.0',
+  });
 });
 
 test('plugin providers never see inputs outside their declared source kinds', async () => {
   let calls = 0;
-  const { registry } = registryWith({ evidenceProviders: [catalogProvider({ canHandle: () => { calls++; return true; } })] });
-  const result = await registry.extract({ kind: 'documentation/html', documentationPage: acmePage }, capturedAt);
+  const { registry } = registryWith({
+    evidenceProviders: [
+      catalogProvider({
+        canHandle: () => {
+          calls++;
+          return true;
+        },
+      }),
+    ],
+  });
+  const result = await registry.extract(
+    { kind: 'documentation/html', documentationPage: acmePage },
+    capturedAt,
+  );
   assert.equal(result.source.provider.name, 'html-documentation');
   assert.equal(calls, 0);
 });
 
 test('a failing, invalid, or declining provider leaves its source unavailable without stopping the run', async () => {
-  const cases: Array<[string, EvidenceProviderDefinition, string, string | undefined]> = [
-    ['throws', catalogProvider({ extract: async () => { throw new Error('catalog parser crashed'); } }), 'PLUGIN_PROVIDER_FAILED', 'PLUGIN_EXTENSION_FAILED'],
-    ['claims another provider', catalogProvider({ extract: async (input, context) => {
-      const result = await catalogProvider().extract(input, context);
-      return { ...result, source: { ...result.source, provider: { name: 'openapi-document', version: '1.0.0' } } };
-    } }), 'PLUGIN_PROVIDER_FAILED', 'PLUGIN_OUTPUT_INVALID'],
-    ['declines', catalogProvider({ canHandle: () => false }), 'PROVIDER_DECLINED_SOURCE', undefined],
+  const cases: Array<
+    [string, EvidenceProviderDefinition, string, string | undefined]
+  > = [
+    [
+      'throws',
+      catalogProvider({
+        extract: async () => {
+          throw new Error('catalog parser crashed');
+        },
+      }),
+      'PLUGIN_PROVIDER_FAILED',
+      'PLUGIN_EXTENSION_FAILED',
+    ],
+    [
+      'claims another provider',
+      catalogProvider({
+        extract: async (input, context) => {
+          const result = await catalogProvider().extract(input, context);
+          return {
+            ...result,
+            source: {
+              ...result.source,
+              provider: { name: 'openapi-document', version: '1.0.0' },
+            },
+          };
+        },
+      }),
+      'PLUGIN_PROVIDER_FAILED',
+      'PLUGIN_OUTPUT_INVALID',
+    ],
+    [
+      'declines',
+      catalogProvider({ canHandle: () => false }),
+      'PROVIDER_DECLINED_SOURCE',
+      undefined,
+    ],
   ];
   for (const [label, provider, resultCode, failureCode] of cases) {
     const diagnostics = new PluginDiagnostics();
-    const { registry } = registryWith({ evidenceProviders: [provider] }, diagnostics);
+    const { registry } = registryWith(
+      { evidenceProviders: [provider] },
+      diagnostics,
+    );
     const source = await catalogSource('GET /items');
-    const { result, failure } = await extractPluginSource(source, registry, noFetch, capturedAt, diagnostics);
+    const { result, failure } = await extractPluginSource(
+      source,
+      registry,
+      noFetch,
+      capturedAt,
+      diagnostics,
+    );
     assert.equal(result.completeness, 'unavailable', label);
     assert.equal(result.evidence.length, 0, label);
     assert.equal(result.diagnostics[0].code, resultCode, label);
@@ -247,25 +520,58 @@ test('a failing, invalid, or declining provider leaves its source unavailable wi
 
 test('remote plugin sources are fetched by the core with a same-origin redirect boundary', async () => {
   const { registry } = registryWith({ evidenceProviders: [catalogProvider()] });
-  const calls: Array<{ url: string; maxBytes: number; crossOrigin?: string }> = [];
+  const calls: Array<{ url: string; maxBytes: number; crossOrigin?: string }> =
+    [];
   const fetchText: TextFetcher = async (url, maxBytes, admit) => {
-    calls.push({ url, maxBytes, crossOrigin: admit?.('https://elsewhere.example.test/catalog.txt') });
+    calls.push({
+      url,
+      maxBytes,
+      crossOrigin: admit?.('https://elsewhere.example.test/catalog.txt'),
+    });
     return { ok: true, status: 200, finalUrl: url, text: 'GET /remote' };
   };
-  const source: ResolvedSourceConfig = { id: 'catalog', kind: 'acme/catalog', location: 'https://catalog.example.test/catalog.txt', configuredLocation: 'https://catalog.example.test/catalog.txt', provider: 'acme-catalog' };
-  const { result } = await extractPluginSource(source, registry, fetchText, capturedAt);
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/remote']);
+  const source: ResolvedSourceConfig = {
+    id: 'catalog',
+    kind: 'acme/catalog',
+    location: 'https://catalog.example.test/catalog.txt',
+    configuredLocation: 'https://catalog.example.test/catalog.txt',
+    provider: 'acme-catalog',
+  };
+  const { result } = await extractPluginSource(
+    source,
+    registry,
+    fetchText,
+    capturedAt,
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/remote'],
+  );
   assert.equal(calls[0].crossOrigin, 'cross-origin redirect');
 
-  const unreachable: TextFetcher = async (url) => ({ ok: false, status: 503, finalUrl: url, error: 'HTTP 503' });
-  const failed = await extractPluginSource(source, registry, unreachable, capturedAt);
+  const unreachable: TextFetcher = async (url) => ({
+    ok: false,
+    status: 503,
+    finalUrl: url,
+    error: 'HTTP 503',
+  });
+  const failed = await extractPluginSource(
+    source,
+    registry,
+    unreachable,
+    capturedAt,
+  );
   assert.equal(failed.result.diagnostics[0].code, 'SOURCE_UNAVAILABLE');
 });
 
 test('provider results stay deterministic for a fixed input', async () => {
   const { registry } = registryWith({ evidenceProviders: [catalogProvider()] });
   const source = await catalogSource('GET /items');
-  const first: ExtractionResult = (await extractPluginSource(source, registry, noFetch, capturedAt)).result;
-  const second: ExtractionResult = (await extractPluginSource(source, registry, noFetch, capturedAt)).result;
+  const first: ExtractionResult = (
+    await extractPluginSource(source, registry, noFetch, capturedAt)
+  ).result;
+  const second: ExtractionResult = (
+    await extractPluginSource(source, registry, noFetch, capturedAt)
+  ).result;
   assert.deepEqual(first, second);
 });

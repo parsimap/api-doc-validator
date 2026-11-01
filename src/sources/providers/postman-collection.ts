@@ -1,28 +1,56 @@
-import { EVIDENCE_ITEM_SCHEMA_VERSION, SOURCE_DESCRIPTOR_SCHEMA_VERSION, type EvidenceItem, type ExtractionResult, type SourceDescriptor } from '../../evidence/model.js';
+import {
+  EVIDENCE_ITEM_SCHEMA_VERSION,
+  SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+  type EvidenceItem,
+  type ExtractionResult,
+  type SourceDescriptor,
+} from '../../evidence/model.js';
 import { operationId, stableId } from '../../evidence/identity.js';
-import type { JsonValue, ParameterContract, PostmanCollectionEvidence } from '../../types.js';
+import type {
+  JsonValue,
+  ParameterContract,
+  PostmanCollectionEvidence,
+} from '../../types.js';
 import { operationPathsMatch } from '../../postman.js';
 import type { EvidenceProvider, SourceInput } from '../contracts.js';
-import { applyConfiguredSource, type ConfiguredSourceReference } from '../configured.js';
+import {
+  applyConfiguredSource,
+  type ConfiguredSourceReference,
+} from '../configured.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
 
 const PROVIDER = { name: 'postman-collection', version: '1.0.0' } as const;
 
-function sourceDescriptor(collection: PostmanCollectionEvidence, capturedAt: string, configuredSource?: ConfiguredSourceReference): SourceDescriptor {
-  const locator = collection.source?.locator ?? `postman:${collection.name ?? 'collection'}`;
+function sourceDescriptor(
+  collection: PostmanCollectionEvidence,
+  capturedAt: string,
+  configuredSource?: ConfiguredSourceReference,
+): SourceDescriptor {
+  const locator =
+    collection.source?.locator ?? `postman:${collection.name ?? 'collection'}`;
   const revision = collection.source?.revision ?? {
     kind: 'version' as const,
     value: stableId('snapshot', collection as unknown as JsonValue),
   };
-  return applyConfiguredSource({
-    schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-    id: stableId('source', { kind: 'collection/postman', locator, revision, ...(configuredSource ? { configuredSourceId: configuredSource.id } : {}) }),
-    kind: 'collection/postman',
-    locator,
-    revision,
-    capturedAt,
-    provider: PROVIDER,
-  }, configuredSource);
+  return applyConfiguredSource(
+    {
+      schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
+      id: stableId('source', {
+        kind: 'collection/postman',
+        locator,
+        revision,
+        ...(configuredSource
+          ? { configuredSourceId: configuredSource.id }
+          : {}),
+      }),
+      kind: 'collection/postman',
+      locator,
+      revision,
+      capturedAt,
+      provider: PROVIDER,
+    },
+    configuredSource,
+  );
 }
 
 function evidenceItem(
@@ -35,7 +63,9 @@ function evidenceItem(
   path?: string[],
 ): EvidenceItem {
   const subject = {
-    id: path?.length ? `${operation}#${kind.replace(/^operation-/, '')}:${path.join(':')}:${property}` : `${operation}#${property}`,
+    id: path?.length
+      ? `${operation}#${kind.replace(/^operation-/, '')}:${path.join(':')}:${property}`
+      : `${operation}#${property}`,
     kind,
     operationId: operation,
     property,
@@ -43,7 +73,12 @@ function evidenceItem(
   };
   return {
     schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
-    id: stableId('evidence', { sourceId: source.id, subjectId: subject.id, value, pointer }),
+    id: stableId('evidence', {
+      sourceId: source.id,
+      subjectId: subject.id,
+      value,
+      pointer,
+    }),
     subject,
     modality: 'declared',
     state: 'supports',
@@ -53,16 +88,64 @@ function evidenceItem(
   };
 }
 
-function parameterEvidence(source: SourceDescriptor, operation: string, parameter: ParameterContract, requestIndex: number, parameterIndex: number): EvidenceItem[] {
+function parameterEvidence(
+  source: SourceDescriptor,
+  operation: string,
+  parameter: ParameterContract,
+  requestIndex: number,
+  parameterIndex: number,
+): EvidenceItem[] {
   const location = parameter.location ?? 'query';
   const base = `requests/${requestIndex}/parameters/${parameterIndex}`;
   const path = [location, parameter.name];
-  const items = [evidenceItem(source, operation, 'operation-parameter', 'location', location, `${base}/location`, path)];
+  const items = [
+    evidenceItem(
+      source,
+      operation,
+      'operation-parameter',
+      'location',
+      location,
+      `${base}/location`,
+      path,
+    ),
+  ];
   if (parameter.example !== undefined) {
-    items.push(evidenceItem(source, operation, 'operation-parameter', 'example', credentialSafeExample(parameter.name, parameter.example) as JsonValue, `${base}/example`, path));
+    items.push(
+      evidenceItem(
+        source,
+        operation,
+        'operation-parameter',
+        'example',
+        credentialSafeExample(parameter.name, parameter.example) as JsonValue,
+        `${base}/example`,
+        path,
+      ),
+    );
   }
-  if (parameter.allowedValues?.length) items.push(evidenceItem(source, operation, 'operation-parameter', 'enum', parameter.allowedValues, `${base}/allowedValues`, path));
-  if (parameter.description) items.push(evidenceItem(source, operation, 'operation-parameter', 'description', parameter.description, `${base}/description`, path));
+  if (parameter.allowedValues?.length)
+    items.push(
+      evidenceItem(
+        source,
+        operation,
+        'operation-parameter',
+        'enum',
+        parameter.allowedValues,
+        `${base}/allowedValues`,
+        path,
+      ),
+    );
+  if (parameter.description)
+    items.push(
+      evidenceItem(
+        source,
+        operation,
+        'operation-parameter',
+        'description',
+        parameter.description,
+        `${base}/description`,
+        path,
+      ),
+    );
   return items;
 }
 
@@ -72,43 +155,94 @@ export const postmanCollectionProvider: EvidenceProvider = {
   canHandle(input: SourceInput) {
     if (!input.postmanCollection) return false;
     return input.kind === 'collection/postman'
-      ? { score: 1, reason: 'input is explicitly identified as a Postman collection' }
-      : { score: 0.5, reason: 'input includes normalized Postman collection evidence' };
+      ? {
+          score: 1,
+          reason: 'input is explicitly identified as a Postman collection',
+        }
+      : {
+          score: 0.5,
+          reason: 'input includes normalized Postman collection evidence',
+        };
   },
   async extract(input, context): Promise<ExtractionResult> {
     const collection = input.postmanCollection;
-    if (!collection) throw new Error('Postman collection provider requires a normalized collection');
-    const source = sourceDescriptor(collection, context.capturedAt, input.configuredSource);
+    if (!collection)
+      throw new Error(
+        'Postman collection provider requires a normalized collection',
+      );
+    const source = sourceDescriptor(
+      collection,
+      context.capturedAt,
+      input.configuredSource,
+    );
     const ambiguousRequests: number[] = [];
     const evidence = collection.requests.flatMap((request, requestIndex) => {
       if (!request.method || !request.path) return [];
-      const targets = (input.operationTargets ?? []).filter((target) =>
-        target.method.toUpperCase() === request.method?.toUpperCase() && operationPathsMatch(target.path, request.path ?? ''));
+      const targets = (input.operationTargets ?? []).filter(
+        (target) =>
+          target.method.toUpperCase() === request.method?.toUpperCase() &&
+          operationPathsMatch(target.path, request.path ?? ''),
+      );
       if (targets.length > 1) ambiguousRequests.push(requestIndex);
-      const identities = targets.length ? targets.map((target) => operationId(target.method, target.path)) : [operationId(request.method, request.path)];
+      const identities = targets.length
+        ? targets.map((target) => operationId(target.method, target.path))
+        : [operationId(request.method, request.path)];
       return identities.flatMap((operation) => [
-          evidenceItem(source, operation, 'operation', 'method', request.method?.toUpperCase() ?? 'GET', `requests/${requestIndex}/method`),
-          evidenceItem(source, operation, 'operation', 'path', targets.find((target) => operationId(target.method, target.path) === operation)?.path ?? request.path ?? '/', `requests/${requestIndex}/path`),
-          ...(request.parameters ?? []).flatMap((parameter, parameterIndex) => parameterEvidence(source, operation, parameter, requestIndex, parameterIndex)),
-        ]);
+        evidenceItem(
+          source,
+          operation,
+          'operation',
+          'method',
+          request.method?.toUpperCase() ?? 'GET',
+          `requests/${requestIndex}/method`,
+        ),
+        evidenceItem(
+          source,
+          operation,
+          'operation',
+          'path',
+          targets.find(
+            (target) => operationId(target.method, target.path) === operation,
+          )?.path ??
+            request.path ??
+            '/',
+          `requests/${requestIndex}/path`,
+        ),
+        ...(request.parameters ?? []).flatMap((parameter, parameterIndex) =>
+          parameterEvidence(
+            source,
+            operation,
+            parameter,
+            requestIndex,
+            parameterIndex,
+          ),
+        ),
+      ]);
     });
     return {
       source,
       operationCandidates: [],
       evidence,
-      diagnostics: [{
-        code: 'POSTMAN_COLLECTION_NORMALIZED',
-        severity: 'info',
-        message: `Normalized ${collection.requests.length} Postman requests as declared evidence.`,
-        sourceId: source.id,
-        details: { requestCount: collection.requests.length, evidenceItemCount: evidence.length },
-      }, ...ambiguousRequests.map((requestIndex) => ({
-        code: 'AMBIGUOUS_POSTMAN_OPERATION_MATCH',
-        severity: 'warning' as const,
-        message: 'A Postman request matched multiple discovered operation identities.',
-        sourceId: source.id,
-        details: { requestIndex },
-      }))],
+      diagnostics: [
+        {
+          code: 'POSTMAN_COLLECTION_NORMALIZED',
+          severity: 'info',
+          message: `Normalized ${collection.requests.length} Postman requests as declared evidence.`,
+          sourceId: source.id,
+          details: {
+            requestCount: collection.requests.length,
+            evidenceItemCount: evidence.length,
+          },
+        },
+        ...ambiguousRequests.map((requestIndex) => ({
+          code: 'AMBIGUOUS_POSTMAN_OPERATION_MATCH',
+          severity: 'warning' as const,
+          message:
+            'A Postman request matched multiple discovered operation identities.',
+          sourceId: source.id,
+          details: { requestIndex },
+        })),
+      ],
       completeness: evidence.length ? 'partial' : 'unavailable',
     };
   },

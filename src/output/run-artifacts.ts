@@ -2,12 +2,27 @@ import path from 'node:path';
 import { operationId } from '../evidence/identity.js';
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
-import { PLANNING_CONTRACT_SCHEMA_VERSION, type PlanningContractProjection } from '../reconciliation/planning.js';
-import { RESOLVED_CONTRACT_SCHEMA_VERSION, type ResolvedContractProjection } from '../reconciliation/resolved.js';
+import {
+  PLANNING_CONTRACT_SCHEMA_VERSION,
+  type PlanningContractProjection,
+} from '../reconciliation/planning.js';
+import {
+  RESOLVED_CONTRACT_SCHEMA_VERSION,
+  type ResolvedContractProjection,
+} from '../reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../contracts/model.js';
 import { EVIDENCE_INDEX_SCHEMA_VERSION } from './evidence-index.js';
-import { buildRunCatalogs, DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './run-catalogs.js';
-import { applyReleaseReadiness, buildReleaseReadiness, RELEASE_READINESS_SCHEMA_VERSION, type ReleaseReadinessArtifact } from './release-readiness.js';
+import {
+  buildRunCatalogs,
+  DECISIONS_CATALOG_SCHEMA_VERSION,
+  FINDINGS_CATALOG_SCHEMA_VERSION,
+} from './run-catalogs.js';
+import {
+  applyReleaseReadiness,
+  buildReleaseReadiness,
+  RELEASE_READINESS_SCHEMA_VERSION,
+  type ReleaseReadinessArtifact,
+} from './release-readiness.js';
 import { buildRunReview } from './run-review.js';
 import { buildSourceMap, type SourceMapArtifact } from './source-map.js';
 import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
@@ -35,7 +50,13 @@ import {
 import { assertValidArtifact } from './artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
 import { collectSecrets } from '../redact.js';
-import type { CrawlResult, ReportEntry, ReportIndex, ResolvedValidatorConfig, ValidatorConfig } from '../types.js';
+import type {
+  CrawlResult,
+  ReportEntry,
+  ReportIndex,
+  ResolvedValidatorConfig,
+  ValidatorConfig,
+} from '../types.js';
 import { nowIso, writeJson, writeText } from '../util.js';
 import {
   CLAIM_GROUPS_ARTIFACT_VERSION,
@@ -45,11 +66,16 @@ import {
   type CoreArtifactReferences,
 } from './core-artifacts.js';
 
-export { INVENTORY_SCHEMA_VERSION, MANIFEST_SCHEMA_VERSION } from './artifact-schemas.js';
+export {
+  INVENTORY_SCHEMA_VERSION,
+  MANIFEST_SCHEMA_VERSION,
+} from './artifact-schemas.js';
 export const TOOL_VERSION = '0.4.0' as const;
 
-export type InventoryValidationResult = 'pass' | 'fail' | 'indeterminate' | 'execution-error' | 'not-run';
-export type InventoryReadiness = 'candidate-ready' | 'review-required' | 'blocked' | 'not-evaluated';
+export type InventoryValidationResult =
+  'pass' | 'fail' | 'indeterminate' | 'execution-error' | 'not-run';
+export type InventoryReadiness =
+  'candidate-ready' | 'review-required' | 'blocked' | 'not-evaluated';
 
 export interface InventoryEntry {
   operationId: string;
@@ -97,17 +123,27 @@ export interface RunArtifactInput {
   run: { id: string; startedAt: string; completedAt: string };
   extractionCoverage?: ExtractionCoverageArtifact;
   /** Output-relative paths of the optional candidate OpenAPI package. */
-  openapiCandidate?: { specification: string; provenance: string; unresolved: string };
+  openapiCandidate?: {
+    specification: string;
+    provenance: string;
+    unresolved: string;
+  };
   /** The plugin registry; written as plugins.json when plugins are configured. */
   plugins?: PluginsArtifact;
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
-  const executions = Array.isArray(entry.report.executions) ? entry.report.executions : [];
-  const results = executions.map((execution) => {
-    const result = execution.result;
-    return result && typeof result === 'object' && 'overall' in result ? String(result.overall) : undefined;
-  }).filter(Boolean);
+  const executions = Array.isArray(entry.report.executions)
+    ? entry.report.executions
+    : [];
+  const results = executions
+    .map((execution) => {
+      const result = execution.result;
+      return result && typeof result === 'object' && 'overall' in result
+        ? String(result.overall)
+        : undefined;
+    })
+    .filter(Boolean);
   if (!results.length) return 'not-run';
   if (results.includes('fail')) return 'fail';
   if (results.includes('execution-error')) return 'execution-error';
@@ -115,19 +151,32 @@ function executionOverall(entry: ReportEntry): InventoryValidationResult {
   return 'pass';
 }
 
-function sourceIdsForOperation(operation: string, ledger: EvidenceLedgerSnapshot): string[] {
-  const evidenceToSource = new Map(ledger.evidence.map((item) => [item.id, item.source.sourceId]));
-  return [...new Set(ledger.evidence
-    .filter((item) => item.subject.operationId === operation)
-    .map((item) => item.id)
-    .map((evidenceId) => evidenceToSource.get(evidenceId))
-    .filter((sourceId): sourceId is string => Boolean(sourceId)))].sort();
+function sourceIdsForOperation(
+  operation: string,
+  ledger: EvidenceLedgerSnapshot,
+): string[] {
+  const evidenceToSource = new Map(
+    ledger.evidence.map((item) => [item.id, item.source.sourceId]),
+  );
+  return [
+    ...new Set(
+      ledger.evidence
+        .filter((item) => item.subject.operationId === operation)
+        .map((item) => item.id)
+        .map((evidenceId) => evidenceToSource.get(evidenceId))
+        .filter((sourceId): sourceId is string => Boolean(sourceId)),
+    ),
+  ].sort();
 }
 
 export function buildInventory(
   entries: ReportEntry[],
   planningContracts: PlanningContractProjection[] = [],
-  ledger: EvidenceLedgerSnapshot = { schemaVersion: '1.0.0', sources: [], evidence: [] },
+  ledger: EvidenceLedgerSnapshot = {
+    schemaVersion: '1.0.0',
+    sources: [],
+    evidence: [],
+  },
   coreArtifacts?: CoreArtifactReferences,
 ): InventoryArtifact {
   return {
@@ -135,9 +184,18 @@ export function buildInventory(
     operations: entries.map((entry) => {
       const method = entry.report.operation?.method;
       const endpointPath = entry.report.operation?.path;
-      const id = method && endpointPath ? operationId(method, endpointPath) : `operation:unknown:${entry.slug}`;
-      const planningReferences = coreArtifacts?.planningContracts.filter((reference) => reference.operationId === id) ?? [];
-      const resolvedReferences = coreArtifacts?.resolvedContracts.filter((reference) => reference.operationId === id) ?? [];
+      const id =
+        method && endpointPath
+          ? operationId(method, endpointPath)
+          : `operation:unknown:${entry.slug}`;
+      const planningReferences =
+        coreArtifacts?.planningContracts.filter(
+          (reference) => reference.operationId === id,
+        ) ?? [];
+      const resolvedReferences =
+        coreArtifacts?.resolvedContracts.filter(
+          (reference) => reference.operationId === id,
+        ) ?? [];
       return {
         operationId: id,
         slug: entry.slug,
@@ -147,16 +205,33 @@ export function buildInventory(
         path: endpointPath,
         contributingSourceIds: sourceIdsForOperation(id, ledger),
         validationResult: executionOverall(entry),
-        responseExtractionCompleteness: entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
+        responseExtractionCompleteness:
+          entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
         findingCount: entry.report.findings?.length ?? 0,
-        highSeverityFindingCount: (entry.report.findings ?? []).filter((finding) => finding.severity === 'high').length,
-        pendingDecisionCount: (entry.report.decisions ?? []).filter((decision) => decision.status === 'pending').length,
+        highSeverityFindingCount: (entry.report.findings ?? []).filter(
+          (finding) => finding.severity === 'high',
+        ).length,
+        pendingDecisionCount: (entry.report.decisions ?? []).filter(
+          (decision) => decision.status === 'pending',
+        ).length,
         readiness: 'not-evaluated',
         artifacts: {
-          planningContract: planningReferences.find((reference) => reference.canonical)?.artifact,
-          planningContractCandidates: planningReferences.some((reference) => !reference.canonical) ? planningReferences.map((reference) => reference.artifact) : undefined,
-          resolvedContract: resolvedReferences.find((reference) => reference.canonical)?.artifact,
-          resolvedContractCandidates: resolvedReferences.some((reference) => !reference.canonical) ? resolvedReferences.map((reference) => reference.artifact) : undefined,
+          planningContract: planningReferences.find(
+            (reference) => reference.canonical,
+          )?.artifact,
+          planningContractCandidates: planningReferences.some(
+            (reference) => !reference.canonical,
+          )
+            ? planningReferences.map((reference) => reference.artifact)
+            : undefined,
+          resolvedContract: resolvedReferences.find(
+            (reference) => reference.canonical,
+          )?.artifact,
+          resolvedContractCandidates: resolvedReferences.some(
+            (reference) => !reference.canonical,
+          )
+            ? resolvedReferences.map((reference) => reference.artifact)
+            : undefined,
           evidenceIndex: `endpoints/${entry.slug}/evidence/index.json`,
           openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
           report: `endpoints/${entry.slug}/report.json`,
@@ -169,7 +244,12 @@ export function buildInventory(
   };
 }
 
-export function buildCompatibilityIndex(config: ValidatorConfig, inventory: InventoryArtifact, crawl: CrawlResult, generatedAt = nowIso()): ReportIndex {
+export function buildCompatibilityIndex(
+  config: ValidatorConfig,
+  inventory: InventoryArtifact,
+  crawl: CrawlResult,
+  generatedAt = nowIso(),
+): ReportIndex {
   return {
     schemaVersion: 6,
     generatedAt,
@@ -198,26 +278,86 @@ export function buildCompatibilityIndex(config: ValidatorConfig, inventory: Inve
   };
 }
 
-function manifestWarnings(input: RunArtifactInput, readiness: ReleaseReadinessArtifact): Array<{ code: string; count: number }> {
+function manifestWarnings(
+  input: RunArtifactInput,
+  readiness: ReleaseReadinessArtifact,
+): Array<{ code: string; count: number }> {
   return [
-    input.config.unresolvedCredentials?.length ? { code: 'UNRESOLVED_CREDENTIALS', count: input.config.unresolvedCredentials.length } : null,
-    input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
-    input.crawl.failures.length ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length } : null,
-    input.sourceConflicts.length ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length } : null,
-    input.coreArtifacts.planningContracts.some((reference) => !reference.canonical)
-      ? { code: 'AMBIGUOUS_PLANNING_CANDIDATES', count: input.coreArtifacts.planningContracts.filter((reference) => !reference.canonical).length }
+    input.config.unresolvedCredentials?.length
+      ? {
+          code: 'UNRESOLVED_CREDENTIALS',
+          count: input.config.unresolvedCredentials.length,
+        }
       : null,
-    readiness.outcome === 'blocked' ? { code: 'RELEASE_BLOCKED', count: readiness.operations.filter((operation) => operation.outcome === 'blocked').length || 1 } : null,
-    readiness.outcome === 'review-required' ? { code: 'RELEASE_REVIEW_REQUIRED', count: readiness.operations.filter((operation) => operation.outcome === 'review-required').length } : null,
-    readiness.unusedExceptions.length ? { code: 'UNUSED_READINESS_EXCEPTIONS', count: readiness.unusedExceptions.length } : null,
-    input.plugins?.diagnostics.length ? { code: 'PLUGIN_FAILURES', count: input.plugins.diagnostics.length } : null,
-  ].filter((warning): warning is { code: string; count: number } => Boolean(warning));
+    input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
+    input.crawl.failures.length
+      ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length }
+      : null,
+    input.sourceConflicts.length
+      ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length }
+      : null,
+    input.coreArtifacts.planningContracts.some(
+      (reference) => !reference.canonical,
+    )
+      ? {
+          code: 'AMBIGUOUS_PLANNING_CANDIDATES',
+          count: input.coreArtifacts.planningContracts.filter(
+            (reference) => !reference.canonical,
+          ).length,
+        }
+      : null,
+    readiness.outcome === 'blocked'
+      ? {
+          code: 'RELEASE_BLOCKED',
+          count:
+            readiness.operations.filter(
+              (operation) => operation.outcome === 'blocked',
+            ).length || 1,
+        }
+      : null,
+    readiness.outcome === 'review-required'
+      ? {
+          code: 'RELEASE_REVIEW_REQUIRED',
+          count: readiness.operations.filter(
+            (operation) => operation.outcome === 'review-required',
+          ).length,
+        }
+      : null,
+    readiness.unusedExceptions.length
+      ? {
+          code: 'UNUSED_READINESS_EXCEPTIONS',
+          count: readiness.unusedExceptions.length,
+        }
+      : null,
+    input.plugins?.diagnostics.length
+      ? { code: 'PLUGIN_FAILURES', count: input.plugins.diagnostics.length }
+      : null,
+  ].filter((warning): warning is { code: string; count: number } =>
+    Boolean(warning),
+  );
 }
 
-function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readiness: ReleaseReadinessArtifact) {
+function manifest(
+  input: RunArtifactInput,
+  inventory: InventoryArtifact,
+  readiness: ReleaseReadinessArtifact,
+) {
   const warnings = manifestWarnings(input, readiness);
-  const providers = [...new Map(input.ledger.sources.map((source) => [`${source.provider.name}@${source.provider.version}`, source.provider])).values()];
-  const adapters = [...new Set(input.ledger.evidence.map((item) => item.provenance.adapter).filter((adapter): adapter is string => Boolean(adapter)))].sort();
+  const providers = [
+    ...new Map(
+      input.ledger.sources.map((source) => [
+        `${source.provider.name}@${source.provider.version}`,
+        source.provider,
+      ]),
+    ).values(),
+  ];
+  const adapters = [
+    ...new Set(
+      input.ledger.evidence
+        .map((item) => item.provenance.adapter)
+        .filter((adapter): adapter is string => Boolean(adapter)),
+    ),
+  ].sort();
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
     tool: { name: 'api-doc-validator', version: TOOL_VERSION },
@@ -227,7 +367,10 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       completedAt: input.run.completedAt,
       status: warnings.length ? 'completed-with-warnings' : 'completed',
     },
-    execution: { mode: input.config.dryRun ? 'dry-run' : 'live', allowWriteMethods: input.config.allowWriteMethods },
+    execution: {
+      mode: input.config.dryRun ? 'dry-run' : 'live',
+      allowWriteMethods: input.config.allowWriteMethods,
+    },
     configuration: {
       documentationRoot: input.config.docsRoot,
       apiBaseUrl: input.config.apiBaseUrl,
@@ -244,14 +387,24 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
         profiles: source.profileChain,
         legacy: source.legacy,
       })),
-      referencedSources: (input.config.referencedSources ?? []).map((source) => ({ id: source.id, kind: source.kind, location: source.configuredLocation, revision: source.revision, acquired: false })),
+      referencedSources: (input.config.referencedSources ?? []).map(
+        (source) => ({
+          id: source.id,
+          kind: source.kind,
+          location: source.configuredLocation,
+          revision: source.revision,
+          acquired: false,
+        }),
+      ),
       reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
       readiness: input.config.readiness ?? {},
       selectedPages: input.config.pages,
       maxPages: input.config.maxPages,
       request: input.config.request,
       probe: input.config.probe,
-      acceptance: { classifier: input.config.acceptance?.classifier ?? 'application-status' },
+      acceptance: {
+        classifier: input.config.acceptance?.classifier ?? 'application-status',
+      },
       authentication: {
         type: input.config.auth.type ?? 'static',
         provider: input.config.auth.provider,
@@ -261,7 +414,11 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
     },
     providers,
     adapters,
-    plugins: (input.plugins?.plugins ?? []).map((plugin) => ({ name: plugin.name, version: plugin.version, apiVersion: plugin.apiVersion })),
+    plugins: (input.plugins?.plugins ?? []).map((plugin) => ({
+      name: plugin.name,
+      version: plugin.version,
+      apiVersion: plugin.apiVersion,
+    })),
     schemaVersions: {
       manifest: MANIFEST_SCHEMA_VERSION,
       inventory: INVENTORY_SCHEMA_VERSION,
@@ -292,10 +449,26 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       evidenceItems: input.ledger.evidence.length,
       operations: inventory.operations.length,
       sourceConflicts: input.sourceConflicts.length,
-      findings: inventory.operations.reduce((total, operation) => total + operation.findingCount, 0),
-      decisions: input.entries.reduce((total, entry) => total + (entry.report.decisions?.length ?? 0), 0),
-      pendingDecisions: inventory.operations.reduce((total, operation) => total + operation.pendingDecisionCount, 0),
-      readiness: Object.fromEntries(['candidate-ready', 'review-required', 'blocked'].map((outcome) => [outcome, inventory.operations.filter((operation) => operation.readiness === outcome).length])),
+      findings: inventory.operations.reduce(
+        (total, operation) => total + operation.findingCount,
+        0,
+      ),
+      decisions: input.entries.reduce(
+        (total, entry) => total + (entry.report.decisions?.length ?? 0),
+        0,
+      ),
+      pendingDecisions: inventory.operations.reduce(
+        (total, operation) => total + operation.pendingDecisionCount,
+        0,
+      ),
+      readiness: Object.fromEntries(
+        ['candidate-ready', 'review-required', 'blocked'].map((outcome) => [
+          outcome,
+          inventory.operations.filter(
+            (operation) => operation.readiness === outcome,
+          ).length,
+        ]),
+      ),
       crawl: input.crawl.stats,
     },
     warnings,
@@ -312,7 +485,9 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
       decisions: 'decisions.json',
       releaseReadiness: 'release-readiness.json',
       runReview: 'run-review.md',
-      extractionCoverage: input.extractionCoverage ? 'extraction-coverage.json' : undefined,
+      extractionCoverage: input.extractionCoverage
+        ? 'extraction-coverage.json'
+        : undefined,
       openapiCandidateSpecification: input.openapiCandidate?.specification,
       openapiCandidateProvenance: input.openapiCandidate?.provenance,
       openapiCandidateUnresolved: input.openapiCandidate?.unresolved,
@@ -323,64 +498,197 @@ function manifest(input: RunArtifactInput, inventory: InventoryArtifact, readine
   };
 }
 
-export async function writeCompatibilityIndex(config: ValidatorConfig & { outputDir: string }, entries: ReportEntry[], crawl: CrawlResult): Promise<ReportIndex> {
+export async function writeCompatibilityIndex(
+  config: ValidatorConfig & { outputDir: string },
+  entries: ReportEntry[],
+  crawl: CrawlResult,
+): Promise<ReportIndex> {
   const inventory = buildInventory(entries);
   const index = buildCompatibilityIndex(config, inventory, crawl);
-  await writeJson(path.join(config.outputDir, 'index.json'), index, collectSecrets(config));
+  await writeJson(
+    path.join(config.outputDir, 'index.json'),
+    index,
+    collectSecrets(config),
+  );
   return index;
 }
 
-function sourceMaps(input: RunArtifactInput, inventory: InventoryArtifact): Array<{ reference: string; artifact: SourceMapArtifact }> {
+function sourceMaps(
+  input: RunArtifactInput,
+  inventory: InventoryArtifact,
+): Array<{ reference: string; artifact: SourceMapArtifact }> {
   return inventory.operations.flatMap((operation) => {
-    const planning = input.planningContracts.filter((projection) => projection.operationId === operation.operationId);
-    const resolved = input.resolvedContracts.filter((projection) => projection.operationId === operation.operationId);
+    const planning = input.planningContracts.filter(
+      (projection) => projection.operationId === operation.operationId,
+    );
+    const resolved = input.resolvedContracts.filter(
+      (projection) => projection.operationId === operation.operationId,
+    );
     if (!planning.length && !resolved.length) return [];
-    return [{
-      reference: `endpoints/${operation.slug}/source-map.json`,
-      artifact: buildSourceMap(operation.operationId, planning, resolved, input.ledger, input.coreArtifacts),
-    }];
+    return [
+      {
+        reference: `endpoints/${operation.slug}/source-map.json`,
+        artifact: buildSourceMap(
+          operation.operationId,
+          planning,
+          resolved,
+          input.ledger,
+          input.coreArtifacts,
+        ),
+      },
+    ];
   });
 }
 
-export async function writeRunArtifacts(input: RunArtifactInput): Promise<{ manifest: ReturnType<typeof manifest>; inventory: InventoryArtifact; index: ReportIndex; readiness: ReleaseReadinessArtifact }> {
-  let inventory = buildInventory(input.entries, input.planningContracts, input.ledger, input.coreArtifacts);
+export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
+  manifest: ReturnType<typeof manifest>;
+  inventory: InventoryArtifact;
+  index: ReportIndex;
+  readiness: ReleaseReadinessArtifact;
+}> {
+  let inventory = buildInventory(
+    input.entries,
+    input.planningContracts,
+    input.ledger,
+    input.coreArtifacts,
+  );
   const maps = sourceMaps(input, inventory);
-  const mapByOperation = new Map(maps.map((entry) => [entry.artifact.operationId, entry.reference]));
+  const mapByOperation = new Map(
+    maps.map((entry) => [entry.artifact.operationId, entry.reference]),
+  );
   inventory = {
     ...inventory,
-    operations: inventory.operations.map((operation) => ({ ...operation, artifacts: { ...operation.artifacts, sourceMap: mapByOperation.get(operation.operationId) } })),
+    operations: inventory.operations.map((operation) => ({
+      ...operation,
+      artifacts: {
+        ...operation.artifacts,
+        sourceMap: mapByOperation.get(operation.operationId),
+      },
+    })),
   };
-  const readiness = buildReleaseReadiness(inventory, input.resolvedContracts, input.sourceConflicts, {
-    configuration: input.config.readiness,
-    baselines: input.extractionCoverage ? new Map(input.extractionCoverage.operations.map((operation) => [operation.operationId, operation.reproducibleBaseline])) : undefined,
-  });
+  const readiness = buildReleaseReadiness(
+    inventory,
+    input.resolvedContracts,
+    input.sourceConflicts,
+    {
+      configuration: input.config.readiness,
+      baselines: input.extractionCoverage
+        ? new Map(
+            input.extractionCoverage.operations.map((operation) => [
+              operation.operationId,
+              operation.reproducibleBaseline,
+            ]),
+          )
+        : undefined,
+    },
+  );
   inventory = applyReleaseReadiness(inventory, readiness);
-  const index = buildCompatibilityIndex(input.config, inventory, input.crawl, input.run.completedAt);
+  const index = buildCompatibilityIndex(
+    input.config,
+    inventory,
+    input.crawl,
+    input.run.completedAt,
+  );
   const catalogs = buildRunCatalogs(input.entries);
-  const runReview = buildRunReview({ inventory, readiness, findings: catalogs.findings, decisions: catalogs.decisions, crawl: input.crawl, coverage: input.extractionCoverage });
+  const runReview = buildRunReview({
+    inventory,
+    readiness,
+    findings: catalogs.findings,
+    decisions: catalogs.decisions,
+    crawl: input.crawl,
+    coverage: input.extractionCoverage,
+  });
   const runManifest = manifest(input, inventory, readiness);
   assertValidArtifact(MANIFEST_SCHEMA_PATH, runManifest, 'manifest.json');
   assertValidArtifact(INVENTORY_SCHEMA_PATH, inventory, 'inventory.json');
-  assertValidArtifact(FINDINGS_CATALOG_SCHEMA_PATH, catalogs.findings, 'findings.json');
-  assertValidArtifact(DECISIONS_CATALOG_SCHEMA_PATH, catalogs.decisions, 'decisions.json');
-  assertValidArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness, 'release-readiness.json');
-  for (const entry of maps) assertValidArtifact(SOURCE_MAP_SCHEMA_PATH, entry.artifact, entry.reference);
-  if (input.extractionCoverage) assertValidArtifact(EXTRACTION_COVERAGE_SCHEMA_PATH, input.extractionCoverage, 'extraction-coverage.json');
+  assertValidArtifact(
+    FINDINGS_CATALOG_SCHEMA_PATH,
+    catalogs.findings,
+    'findings.json',
+  );
+  assertValidArtifact(
+    DECISIONS_CATALOG_SCHEMA_PATH,
+    catalogs.decisions,
+    'decisions.json',
+  );
+  assertValidArtifact(
+    RELEASE_READINESS_SCHEMA_PATH,
+    readiness,
+    'release-readiness.json',
+  );
+  for (const entry of maps)
+    assertValidArtifact(
+      SOURCE_MAP_SCHEMA_PATH,
+      entry.artifact,
+      entry.reference,
+    );
+  if (input.extractionCoverage)
+    assertValidArtifact(
+      EXTRACTION_COVERAGE_SCHEMA_PATH,
+      input.extractionCoverage,
+      'extraction-coverage.json',
+    );
   const writePlugins = Boolean(input.plugins?.plugins.length);
-  if (writePlugins) assertValidArtifact(PLUGINS_SCHEMA_PATH, input.plugins, 'plugins.json');
+  if (writePlugins)
+    assertValidArtifact(PLUGINS_SCHEMA_PATH, input.plugins, 'plugins.json');
   const secrets = collectSecrets(input.config);
   await Promise.all([
-    writeJson(path.join(input.config.outputDir, 'manifest.json'), runManifest, secrets),
-    writeJson(path.join(input.config.outputDir, 'inventory.json'), inventory, secrets),
+    writeJson(
+      path.join(input.config.outputDir, 'manifest.json'),
+      runManifest,
+      secrets,
+    ),
+    writeJson(
+      path.join(input.config.outputDir, 'inventory.json'),
+      inventory,
+      secrets,
+    ),
     writeJson(path.join(input.config.outputDir, 'index.json'), index, secrets),
-    writeJson(path.join(input.config.outputDir, 'findings.json'), catalogs.findings, secrets),
-    writeJson(path.join(input.config.outputDir, 'decisions.json'), catalogs.decisions, secrets),
-    writeJson(path.join(input.config.outputDir, 'release-readiness.json'), readiness, secrets),
-    writeText(path.join(input.config.outputDir, 'run-review.md'), runReview, secrets),
-    ...maps.map((entry) => writeJson(path.join(input.config.outputDir, ...entry.reference.split('/')), entry.artifact, secrets)),
-    ...(input.extractionCoverage ? [writeJson(path.join(input.config.outputDir, 'extraction-coverage.json'), input.extractionCoverage, secrets)] : []),
-    ...(writePlugins ? [writeJson(path.join(input.config.outputDir, 'plugins.json'), input.plugins, secrets)] : []),
+    writeJson(
+      path.join(input.config.outputDir, 'findings.json'),
+      catalogs.findings,
+      secrets,
+    ),
+    writeJson(
+      path.join(input.config.outputDir, 'decisions.json'),
+      catalogs.decisions,
+      secrets,
+    ),
+    writeJson(
+      path.join(input.config.outputDir, 'release-readiness.json'),
+      readiness,
+      secrets,
+    ),
+    writeText(
+      path.join(input.config.outputDir, 'run-review.md'),
+      runReview,
+      secrets,
+    ),
+    ...maps.map((entry) =>
+      writeJson(
+        path.join(input.config.outputDir, ...entry.reference.split('/')),
+        entry.artifact,
+        secrets,
+      ),
+    ),
+    ...(input.extractionCoverage
+      ? [
+          writeJson(
+            path.join(input.config.outputDir, 'extraction-coverage.json'),
+            input.extractionCoverage,
+            secrets,
+          ),
+        ]
+      : []),
+    ...(writePlugins
+      ? [
+          writeJson(
+            path.join(input.config.outputDir, 'plugins.json'),
+            input.plugins,
+            secrets,
+          ),
+        ]
+      : []),
   ]);
   return { manifest: runManifest, inventory, index, readiness };
 }
-

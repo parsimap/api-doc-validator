@@ -3,26 +3,64 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { collectSecrets, redactHeaders, redactUrl, redactDeep, redactString } from '../src/redact.js';
+import {
+  collectSecrets,
+  redactHeaders,
+  redactUrl,
+  redactDeep,
+  redactString,
+} from '../src/redact.js';
 import { writeCompactJson, writeJson, writeText } from '../src/util.js';
 import type { DocumentationContract } from '../src/types.js';
 
 test('redacts sensitive headers and query keys', () => {
-  assert.equal(redactHeaders({ Authorization: 'Bearer secret', Accept: 'application/json' }).Authorization, '[REDACTED]');
-  assert.match(redactUrl('https://api.example.test/x?api_key=abc&x=1'), /api_key=%5BREDACTED%5D/);
-  assert.equal(redactDeep({ token: 'abc', nested: { value: 'ok' } }).token, '[REDACTED]');
+  assert.equal(
+    redactHeaders({
+      Authorization: 'Bearer secret',
+      Accept: 'application/json',
+    }).Authorization,
+    '[REDACTED]',
+  );
+  assert.match(
+    redactUrl('https://api.example.test/x?api_key=abc&x=1'),
+    /api_key=%5BREDACTED%5D/,
+  );
+  assert.equal(
+    redactDeep({ token: 'abc', nested: { value: 'ok' } }).token,
+    '[REDACTED]',
+  );
 });
 
 test('redacts plain key query parameters and Postman-style parameter examples', () => {
-  const url = redactUrl('https://api.example.test/x?key=secret-value&mode=basic', []);
+  const url = redactUrl(
+    'https://api.example.test/x?key=secret-value&mode=basic',
+    [],
+  );
   assert.match(url, /key=%5BREDACTED%5D/);
-  const value = redactDeep({ parameters: [{ name: 'key', example: 'secret-value' }, { name: 'mode', example: 'basic' }] }, []);
+  const value = redactDeep(
+    {
+      parameters: [
+        { name: 'key', example: 'secret-value' },
+        { name: 'mode', example: 'basic' },
+      ],
+    },
+    [],
+  );
   assert.equal(value.parameters[0].example, '[REDACTED]');
   assert.equal(value.parameters[1].example, 'basic');
 });
 
 test('does not manufacture sensitive defaults and preserves documented credential placeholders', () => {
-  const contract: DocumentationContract = { parameters: [{ name: 'key', required: true, example: 'YOUR_API_KEY', default: undefined }] };
+  const contract: DocumentationContract = {
+    parameters: [
+      {
+        name: 'key',
+        required: true,
+        example: 'YOUR_API_KEY',
+        default: undefined,
+      },
+    ],
+  };
   const value = redactDeep(contract, ['runtime-secret']);
   assert.equal(value.parameters[0].example, 'YOUR_API_KEY');
   assert.equal(value.parameters[0].default, undefined);
@@ -38,21 +76,33 @@ test('recursively redacts credentials embedded in nested URLs, entries, and seri
     },
   });
   const serialized = JSON.stringify(value);
-  for (const secret of ['postman-secret', 'header-secret', 'body-secret', 'form-secret']) {
+  for (const secret of [
+    'postman-secret',
+    'header-secret',
+    'body-secret',
+    'form-secret',
+  ]) {
     assert.ok(!serialized.includes(secret));
   }
   assert.match(value.evidence.rawUrl, /key=%5BREDACTED%5D/);
   assert.equal(value.evidence.headers[0].value, '[REDACTED]');
-  assert.deepEqual(JSON.parse(value.evidence.body), { nested: { token: '[REDACTED]' }, safe: 'ok' });
+  assert.deepEqual(JSON.parse(value.evidence.body), {
+    nested: { token: '[REDACTED]' },
+    safe: 'ok',
+  });
 });
 
 test('sanitizes JSON and text at the shared disk serialization boundary', async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-redaction-'));
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-redaction-'),
+  );
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const jsonFile = path.join(dir, 'evidence.json');
   const compactJsonFile = path.join(dir, 'openapi-input.json');
   const textFile = path.join(dir, 'review.md');
-  const value = { nested: { rawUrl: 'https://api.example.test/x?api_key=disk-secret' } };
+  const value = {
+    nested: { rawUrl: 'https://api.example.test/x?api_key=disk-secret' },
+  };
 
   await writeJson(jsonFile, value, []);
   await writeCompactJson(compactJsonFile, value, []);
@@ -68,37 +118,93 @@ test('sanitizes JSON and text at the shared disk serialization boundary', async 
 test('collects every configured, plugin, and runtime credential source without collecting placeholders', () => {
   const secrets = collectSecrets({
     auth: {
-      headers: { authorization: 'Bearer header-token', 'x-api-key': 'header-api-secret' },
+      headers: {
+        authorization: 'Bearer header-token',
+        'x-api-key': 'header-api-secret',
+      },
       query: { api_key: 'query-secret' },
       token: 'configured-token',
       password: 'configured-password',
       value: 'configured-value',
     },
-    plugins: [{ module: './plugin.mjs', secrets: { SHORT: 'tiny', LONG: 'plugin-secret' } }],
+    plugins: [
+      {
+        module: './plugin.mjs',
+        secrets: { SHORT: 'tiny', LONG: 'plugin-secret' },
+      },
+    ],
     runtimeSecrets: new Set(['runtime-secret']),
   });
-  for (const expected of ['Bearer header-token', 'header-token', 'header-api-secret', 'query-secret', 'configured-token', 'configured-password', 'configured-value', 'tiny', 'plugin-secret', 'runtime-secret']) {
+  for (const expected of [
+    'Bearer header-token',
+    'header-token',
+    'header-api-secret',
+    'query-secret',
+    'configured-token',
+    'configured-password',
+    'configured-value',
+    'tiny',
+    'plugin-secret',
+    'runtime-secret',
+  ]) {
     assert.ok(secrets.includes(expected), expected);
   }
-  assert.equal(collectSecrets({ auth: { headers: {}, query: { key: '${API_KEY}' } } }).includes('${API_KEY}'), false);
+  assert.equal(
+    collectSecrets({
+      auth: { headers: {}, query: { key: '${API_KEY}' } },
+    }).includes('${API_KEY}'),
+    false,
+  );
 });
 
 test('sensitive-name matching covers separator variants without overmatching ordinary names', () => {
-  for (const name of ['api_key', 'api-key', 'apikey', 'access_token', 'access-token', 'accesstoken', 'authorization', 'cookie', 'session']) {
-    assert.equal(redactUrl(`https://api.example.test/x?${name}=secret`).includes('secret'), false, name);
+  for (const name of [
+    'api_key',
+    'api-key',
+    'apikey',
+    'access_token',
+    'access-token',
+    'accesstoken',
+    'authorization',
+    'cookie',
+    'session',
+  ]) {
+    assert.equal(
+      redactUrl(`https://api.example.test/x?${name}=secret`).includes('secret'),
+      false,
+      name,
+    );
   }
-  assert.match(redactUrl('https://api.example.test/x?monkey=banana'), /monkey=banana/);
-  assert.match(redactUrl('https://api.example.test/x?keynote=visible'), /keynote=visible/);
-  assert.deepEqual(redactHeaders({ apikey: 'secret', 'x-visible': 'ordinary' }), { apikey: '[REDACTED]', 'x-visible': 'ordinary' });
+  assert.match(
+    redactUrl('https://api.example.test/x?monkey=banana'),
+    /monkey=banana/,
+  );
+  assert.match(
+    redactUrl('https://api.example.test/x?keynote=visible'),
+    /keynote=visible/,
+  );
+  assert.deepEqual(
+    redactHeaders({ apikey: 'secret', 'x-visible': 'ordinary' }),
+    { apikey: '[REDACTED]', 'x-visible': 'ordinary' },
+  );
 });
 
 test('credential assignment redaction consumes the entire value and preserves safe assignments', () => {
-  assert.equal(redactString('key=secret-value&mode=basic'), 'key=%5BREDACTED%5D&mode=basic');
-  assert.equal(redactString('prefix;password=secret-value;suffix=visible'), 'prefix;password=%5BREDACTED%5D;suffix=visible');
+  assert.equal(
+    redactString('key=secret-value&mode=basic'),
+    'key=%5BREDACTED%5D&mode=basic',
+  );
+  assert.equal(
+    redactString('prefix;password=secret-value;suffix=visible'),
+    'prefix;password=%5BREDACTED%5D;suffix=visible',
+  );
 });
 
 test('explicit secret redaction ignores empty entries without skipping real secrets', () => {
-  assert.equal(redactString('before secret-value after', ['', 'secret-value']), 'before [REDACTED] after');
+  assert.equal(
+    redactString('before secret-value after', ['', 'secret-value']),
+    'before [REDACTED] after',
+  );
 });
 
 test('secret collection includes short known credentials while excluding non-credential fields', () => {
@@ -109,7 +215,12 @@ test('secret collection includes short known credentials while excluding non-cre
       token: 'exact6',
       username: 'public-name',
     },
-    plugins: [{ module: './plugin.mjs', secrets: { EMPTY: '', PLACEHOLDER: '${TOKEN}', SHORT: 'p' } }],
+    plugins: [
+      {
+        module: './plugin.mjs',
+        secrets: { EMPTY: '', PLACEHOLDER: '${TOKEN}', SHORT: 'p' },
+      },
+    ],
     runtimeSecrets: new Set(['runtime']),
   });
   assert.ok(secrets.includes('Bearer abcdef'));
@@ -117,7 +228,10 @@ test('secret collection includes short known credentials while excluding non-cre
   assert.ok(secrets.includes('exact6'));
   assert.ok(secrets.includes('tiny'));
   assert.ok(secrets.includes('x'));
-  assert.ok(secrets.includes('p'), 'declared plugin secrets are collected at any non-zero length');
+  assert.ok(
+    secrets.includes('p'),
+    'declared plugin secrets are collected at any non-zero length',
+  );
   assert.ok(!secrets.includes('public-name'));
   assert.ok(!secrets.includes(''));
   assert.ok(!secrets.includes('${TOKEN}'));
@@ -125,43 +239,108 @@ test('secret collection includes short known credentials while excluding non-cre
 
 test('non-credential headers remain visible while every other configured value is a secret at any length', () => {
   const secrets = collectSecrets({
-    auth: { headers: { accept: 'application/json', 'x-private': 'xy', authorization: 'Bearer x', 'x-api-key': 'k' }, query: { credential: 'qz' } },
+    auth: {
+      headers: {
+        accept: 'application/json',
+        'x-private': 'xy',
+        authorization: 'Bearer x',
+        'x-api-key': 'k',
+      },
+      query: { credential: 'qz' },
+    },
   });
   assert.ok(!secrets.includes('application/json'));
-  assert.ok(secrets.includes('xy'), 'a short value under a custom header name is a credential');
-  assert.ok(secrets.includes('qz'), 'a short value under a custom query name is a credential');
+  assert.ok(
+    secrets.includes('xy'),
+    'a short value under a custom header name is a credential',
+  );
+  assert.ok(
+    secrets.includes('qz'),
+    'a short value under a custom query name is a credential',
+  );
   assert.ok(secrets.includes('x'));
   assert.ok(secrets.includes('k'));
-  assert.equal(redactString('accepts application/json', secrets), 'accepts application/json');
+  assert.equal(
+    redactString('accepts application/json', secrets),
+    'accepts application/json',
+  );
 });
 
 test('short configured static credentials are redacted from URLs, headers, and reflected values', () => {
-  const secrets = collectSecrets({ auth: { headers: { 'X-Private': 'xy' }, query: { credential: 'xy' } } });
-  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=xy', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
-  assert.deepEqual(redactHeaders({ 'X-Private': 'xy' }, secrets), { 'X-Private': '[REDACTED]' });
-  assert.deepEqual(redactDeep({ ok: true, echo: 'xy' }, secrets), { ok: true, echo: '[REDACTED]' });
+  const secrets = collectSecrets({
+    auth: { headers: { 'X-Private': 'xy' }, query: { credential: 'xy' } },
+  });
+  assert.equal(
+    redactUrl('http://127.0.0.1:43182/widgets?credential=xy', secrets),
+    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
+  );
+  assert.deepEqual(redactHeaders({ 'X-Private': 'xy' }, secrets), {
+    'X-Private': '[REDACTED]',
+  });
+  assert.deepEqual(redactDeep({ ok: true, echo: 'xy' }, secrets), {
+    ok: true,
+    echo: '[REDACTED]',
+  });
 });
 
 test('URL-encoded forms of known secrets are redacted wherever they appear', () => {
-  const secrets = collectSecrets({ auth: { headers: {}, query: { credential: 'Ia+Query/37' } } });
-  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=Ia%2BQuery%2F37', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
-  assert.deepEqual(
-    redactDeep({ echo: 'Ia+Query/37', nested: { url: 'http://127.0.0.1:43182/echo?credential=Ia%2bQuery%2f37' } }, secrets),
-    { echo: '[REDACTED]', nested: { url: 'http://127.0.0.1:43182/echo?credential=[REDACTED]' } },
+  const secrets = collectSecrets({
+    auth: { headers: {}, query: { credential: 'Ia+Query/37' } },
+  });
+  assert.equal(
+    redactUrl(
+      'http://127.0.0.1:43182/widgets?credential=Ia%2BQuery%2F37',
+      secrets,
+    ),
+    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
   );
-  const spaced = collectSecrets({ auth: { headers: {}, query: { credential: 'two words!' } } });
-  assert.equal(redactString('a=two+words%21 b=two%20words!', spaced), 'a=[REDACTED] b=[REDACTED]');
+  assert.deepEqual(
+    redactDeep(
+      {
+        echo: 'Ia+Query/37',
+        nested: {
+          url: 'http://127.0.0.1:43182/echo?credential=Ia%2bQuery%2f37',
+        },
+      },
+      secrets,
+    ),
+    {
+      echo: '[REDACTED]',
+      nested: { url: 'http://127.0.0.1:43182/echo?credential=[REDACTED]' },
+    },
+  );
+  const spaced = collectSecrets({
+    auth: { headers: {}, query: { credential: 'two words!' } },
+  });
+  assert.equal(
+    redactString('a=two+words%21 b=two%20words!', spaced),
+    'a=[REDACTED] b=[REDACTED]',
+  );
 });
 
 test('an encoded Basic authorization reflected into a nested URL is redacted', () => {
   const basic = `Basic ${Buffer.from('IaUser:Ia+Pass/37').toString('base64')}`;
-  const secrets = collectSecrets({ auth: { type: 'basic', username: 'IaUser', password: 'Ia+Pass/37', headers: { authorization: basic }, query: {} } });
+  const secrets = collectSecrets({
+    auth: {
+      type: 'basic',
+      username: 'IaUser',
+      password: 'Ia+Pass/37',
+      headers: { authorization: basic },
+      query: {},
+    },
+  });
   const reflected = `http://127.0.0.1:43182/echo?auth=${encodeURIComponent(basic)}`;
-  assert.equal(redactString(reflected, secrets), 'http://127.0.0.1:43182/echo?auth=[REDACTED]');
+  assert.equal(
+    redactString(reflected, secrets),
+    'http://127.0.0.1:43182/echo?auth=[REDACTED]',
+  );
 });
 
 test('a one-character credential is redacted from content without corrupting timestamps or identifiers', () => {
-  const secrets = collectSecrets({ auth: { headers: {}, query: {} }, runtimeSecrets: new Set(['7', '10']) });
+  const secrets = collectSecrets({
+    auth: { headers: {}, query: {} },
+    runtimeSecrets: new Set(['7', '10']),
+  });
   const artifact = {
     startedAt: '2026-10-27T09:11:47.274Z',
     completedAt: '2026-10-07T10:10:07+07:00',
@@ -179,47 +358,114 @@ test('a one-character credential is redacted from content without corrupting tim
 });
 
 test('timestamps and other metadata shapes returned by an API are content, not validator metadata', () => {
-  assert.deepEqual(redactDeep({ body: { echo: '2026-10-27T09:11:47Z' } }, ['7']), { body: { echo: '2026-10-2[REDACTED]T09:11:4[REDACTED]Z' } });
   assert.deepEqual(
-    redactDeep({ json: { id: '7f3c2a77-1a07-4b7e-9c71-27a7d0e1f777', version: '1.7.0' } }, ['7']),
-    { json: { id: '[REDACTED]f3c2a[REDACTED][REDACTED]-1a0[REDACTED]-4b[REDACTED]e-9c[REDACTED]1-2[REDACTED]a[REDACTED]d0e1f[REDACTED][REDACTED][REDACTED]', version: '1.[REDACTED].0' } },
+    redactDeep({ body: { echo: '2026-10-27T09:11:47Z' } }, ['7']),
+    { body: { echo: '2026-10-2[REDACTED]T09:11:4[REDACTED]Z' } },
   );
-  assert.equal(redactString('issued at 2026-10-27T09:11:47Z', ['7']), 'issued at 2026-10-2[REDACTED]T09:11:4[REDACTED]Z', 'free text keeps no timestamp exemption');
+  assert.deepEqual(
+    redactDeep(
+      {
+        json: { id: '7f3c2a77-1a07-4b7e-9c71-27a7d0e1f777', version: '1.7.0' },
+      },
+      ['7'],
+    ),
+    {
+      json: {
+        id: '[REDACTED]f3c2a[REDACTED][REDACTED]-1a0[REDACTED]-4b[REDACTED]e-9c[REDACTED]1-2[REDACTED]a[REDACTED]d0e1f[REDACTED][REDACTED][REDACTED]',
+        version: '1.[REDACTED].0',
+      },
+    },
+  );
+  assert.equal(
+    redactString('issued at 2026-10-27T09:11:47Z', ['7']),
+    'issued at 2026-10-2[REDACTED]T09:11:4[REDACTED]Z',
+    'free text keeps no timestamp exemption',
+  );
 });
 
 test('evidence wrapper references retain short digit matches while captured values remain redacted', () => {
   const id = 'evidence:6da97468182d9e24e0e64ac0';
-  const wrapper = { evidenceIds: [id], value: { evidenceIds: [id], credential: '7' }, body: { evidenceIds: [id] } };
-  for (const key of ['values', 'requestExamples', 'responseExamples', 'examples']) {
+  const wrapper = {
+    evidenceIds: [id],
+    value: { evidenceIds: [id], credential: '7' },
+    body: { evidenceIds: [id] },
+  };
+  for (const key of [
+    'values',
+    'requestExamples',
+    'responseExamples',
+    'examples',
+  ]) {
     const result = redactDeep({ [key]: [wrapper] }, ['7'])[key][0];
     assert.deepEqual(result.evidenceIds, [id]);
     assert.equal(result.value.credential, '[REDACTED]');
     assert.ok(result.value.evidenceIds[0].includes('[REDACTED]'));
     assert.ok(result.body.evidenceIds[0].includes('[REDACTED]'));
-    const captured = redactDeep({ body: { [key]: [wrapper] } }, ['7']).body[key][0];
+    const captured = redactDeep({ body: { [key]: [wrapper] } }, ['7']).body[
+      key
+    ][0];
     assert.ok(captured.evidenceIds[0].includes('[REDACTED]'));
   }
-  assert.ok(redactDeep({ values: [wrapper] }, ['974681']).values[0].evidenceIds[0].includes('[REDACTED]'));
+  assert.ok(
+    redactDeep({ values: [wrapper] }, [
+      '974681',
+    ]).values[0].evidenceIds[0].includes('[REDACTED]'),
+  );
 });
 
 test('percent escapes match in any mix of upper and lower case', () => {
   const secrets = ['Ia+Query/37'];
-  for (const encoded of ['Ia%2BQuery%2F37', 'Ia%2bQuery%2f37', 'Ia%2bQuery%2F37', 'Ia%2BQuery%2f37']) {
-    assert.equal(redactString(`credential=${encoded}`, secrets), 'credential=[REDACTED]', encoded);
-    assert.equal(redactDeep({ executionId: encoded }, secrets).executionId, '[REDACTED]', `${encoded} as a whole metadata value`);
+  for (const encoded of [
+    'Ia%2BQuery%2F37',
+    'Ia%2bQuery%2f37',
+    'Ia%2bQuery%2F37',
+    'Ia%2BQuery%2f37',
+  ]) {
+    assert.equal(
+      redactString(`credential=${encoded}`, secrets),
+      'credential=[REDACTED]',
+      encoded,
+    );
+    assert.equal(
+      redactDeep({ executionId: encoded }, secrets).executionId,
+      '[REDACTED]',
+      `${encoded} as a whole metadata value`,
+    );
   }
-  assert.equal(redactString('x=%2b%2f', ['+/']), 'x=[REDACTED]', 'short secrets match mixed-case escapes too');
+  assert.equal(
+    redactString('x=%2b%2f', ['+/']),
+    'x=[REDACTED]',
+    'short secrets match mixed-case escapes too',
+  );
 });
 
 test('short credentials embedded in surrounding letters or digits are removed from content', () => {
-  assert.equal(redactString('prefixxysuffix', ['xy']), 'prefix[REDACTED]suffix');
+  assert.equal(
+    redactString('prefixxysuffix', ['xy']),
+    'prefix[REDACTED]suffix',
+  );
   assert.equal(redactString('order-17-ok', ['7']), 'order-1[REDACTED]-ok');
   assert.deepEqual(
-    redactDeep({ json: { id: 'prefix-xy-1', status: 'xyz' }, scalarValues: ['axyb'], applicationStatusLiterals: ['zxy'] }, ['xy']),
-    { json: { id: 'prefix-[REDACTED]-1', status: '[REDACTED]z' }, scalarValues: ['a[REDACTED]b'], applicationStatusLiterals: ['z[REDACTED]'] },
+    redactDeep(
+      {
+        json: { id: 'prefix-xy-1', status: 'xyz' },
+        scalarValues: ['axyb'],
+        applicationStatusLiterals: ['zxy'],
+      },
+      ['xy'],
+    ),
+    {
+      json: { id: 'prefix-[REDACTED]-1', status: '[REDACTED]z' },
+      scalarValues: ['a[REDACTED]b'],
+      applicationStatusLiterals: ['z[REDACTED]'],
+    },
     'metadata-shaped values inside captured content are still content',
   );
-  assert.equal(redactDeep('documented-example-1', ['1'], 'body'), 'documented-example-[REDACTED]', 'a top-level request body is content');
+  assert.equal(
+    redactDeep('documented-example-1', ['1'], 'body'),
+    'documented-example-[REDACTED]',
+    'a top-level request body is content',
+  );
 });
 
 test('validator references, IDs, versions, hashes, and vocabulary keep their form under short credentials', () => {
@@ -230,7 +476,10 @@ test('validator references, IDs, versions, hashes, and vocabulary keep their for
     operationId: 'operation:get:/v1/widgets',
     pointer: 'operations/0/responseFields/1/type',
     schemaVersion: '1.1.0',
-    revision: { kind: 'sha256', value: '51f04ee8844b88b94ba5530cbc1671bd9f200e21b68bdc48efc8e3f60608b065' },
+    revision: {
+      kind: 'sha256',
+      value: '51f04ee8844b88b94ba5530cbc1671bd9f200e21b68bdc48efc8e3f60608b065',
+    },
     readiness: 'review-required',
     code: 'PARAMETERS_UNAVAILABLE',
   };
@@ -239,39 +488,87 @@ test('validator references, IDs, versions, hashes, and vocabulary keep their for
 
 test('a credential equal to or longer than a metadata token is still redacted there', () => {
   const timestamp = '2026-10-27T09:11:47.274Z';
-  assert.deepEqual(redactDeep({ startedAt: timestamp, json: { issuedAt: `at ${timestamp}` } }, [timestamp]), { startedAt: '[REDACTED]', json: { issuedAt: 'at [REDACTED]' } });
-  assert.equal(redactDeep('review-required', ['review-required']), '[REDACTED]', 'a whole-value match is redacted at any length');
-  assert.equal(redactDeep('evidence/secret-abcdef.json', ['secret-abcdef']), 'evidence/[REDACTED].json', 'a long secret inside a reference is a leak, not a coincidence');
+  assert.deepEqual(
+    redactDeep(
+      { startedAt: timestamp, json: { issuedAt: `at ${timestamp}` } },
+      [timestamp],
+    ),
+    { startedAt: '[REDACTED]', json: { issuedAt: 'at [REDACTED]' } },
+  );
+  assert.equal(
+    redactDeep('review-required', ['review-required']),
+    '[REDACTED]',
+    'a whole-value match is redacted at any length',
+  );
+  assert.equal(
+    redactDeep('evidence/secret-abcdef.json', ['secret-abcdef']),
+    'evidence/[REDACTED].json',
+    'a long secret inside a reference is a leak, not a coincidence',
+  );
 });
 
 test('validator-built URLs keep their scheme and host; API-supplied URLs keep nothing', () => {
   const secrets = ['1', 'xy'];
-  assert.equal(redactUrl('http://127.0.0.1:43182/widgets?credential=1', secrets), 'http://127.0.0.1:43182/widgets?credential=[REDACTED]');
-  assert.equal(redactUrl('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets), 'https://u:[REDACTED]@proxy.example.test/echo/prefix[REDACTED]suffix');
+  assert.equal(
+    redactUrl('http://127.0.0.1:43182/widgets?credential=1', secrets),
+    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
+  );
+  assert.equal(
+    redactUrl('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets),
+    'https://u:[REDACTED]@proxy.example.test/echo/prefix[REDACTED]suffix',
+  );
   assert.deepEqual(
-    redactDeep({ request: { url: 'http://127.0.0.1:1/a?k=1' }, json: { next: 'http://127.0.0.1:1/a?k=1' } }, ['1']),
-    { request: { url: 'http://127.0.0.1:1/a?k=[REDACTED]' }, json: { next: 'http://[REDACTED]27.0.0.[REDACTED]:[REDACTED]/a?k=[REDACTED]' } },
+    redactDeep(
+      {
+        request: { url: 'http://127.0.0.1:1/a?k=1' },
+        json: { next: 'http://127.0.0.1:1/a?k=1' },
+      },
+      ['1'],
+    ),
+    {
+      request: { url: 'http://127.0.0.1:1/a?k=[REDACTED]' },
+      json: {
+        next: 'http://[REDACTED]27.0.0.[REDACTED]:[REDACTED]/a?k=[REDACTED]',
+      },
+    },
   );
 });
 
 test('validator reports keep relative artifact links while their text loses short credentials', () => {
   assert.equal(
-    redactString('1 decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=1)', ['1'], 'report'),
+    redactString(
+      '1 decision at 2026-10-01T01:01:01Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=1)',
+      ['1'],
+      'report',
+    ),
     '[REDACTED] decision at 2026-[REDACTED]0-0[REDACTED]T0[REDACTED]:0[REDACTED]:0[REDACTED]Z ([report](endpoints/get-widgets-1/report.json)) [ext](https://x.test/?k=[REDACTED])',
   );
-  assert.equal(redactString('[x](endpoints/get-widgets-1/report.json)', ['1']), '[x](endpoints/get-widgets-[REDACTED]/report.json)', 'captured text gets no link exemption');
+  assert.equal(
+    redactString('[x](endpoints/get-widgets-1/report.json)', ['1']),
+    '[x](endpoints/get-widgets-[REDACTED]/report.json)',
+    'captured text gets no link exemption',
+  );
 });
 
 test('one-pass replacement never rewrites a redaction marker that an earlier secret inserted', () => {
-  assert.equal(redactString('token abcdefgh and E', ['abcdefgh', 'E', 'D']), 'token [REDACTED] and [REDACTED]');
+  assert.equal(
+    redactString('token abcdefgh and E', ['abcdefgh', 'E', 'D']),
+    'token [REDACTED] and [REDACTED]',
+  );
 });
 
 test('deep redaction handles nulls, arrays, JSON values, sensitive parents, and scalar values', () => {
   assert.equal(redactDeep(null), null);
   assert.equal(redactDeep(42), 42);
-  assert.deepEqual(redactDeep([{ password: 'secret' }, 'Bearer token-value']), [{ password: '[REDACTED]' }, 'Bearer [REDACTED]']);
+  assert.deepEqual(redactDeep([{ password: 'secret' }, 'Bearer token-value']), [
+    { password: '[REDACTED]' },
+    'Bearer [REDACTED]',
+  ]);
   assert.equal(redactDeep('value', [], 'authorization'), '[REDACTED]');
-  assert.equal(redactDeep('{"nested":{"apiKey":"secret"}}'), '{"nested":{"apiKey":"[REDACTED]"}}');
+  assert.equal(
+    redactDeep('{"nested":{"apiKey":"secret"}}'),
+    '{"nested":{"apiKey":"[REDACTED]"}}',
+  );
   assert.equal(redactDeep('[{"token":"secret"}]'), '[{"token":"[REDACTED]"}]');
   assert.equal(redactDeep('"plain"'), '"plain"');
   assert.equal(redactDeep('42'), '42');
@@ -281,17 +578,32 @@ test('deep redaction handles nulls, arrays, JSON values, sensitive parents, and 
 
 test('bearer tokens and JWT-shaped values are redacted without consuming surrounding text', () => {
   assert.equal(redactString('Bearer   abcdefgh'), 'Bearer [REDACTED]');
-  assert.equal(redactString('prefix Bearer abcdefgh, suffix'), 'prefix Bearer [REDACTED], suffix');
+  assert.equal(
+    redactString('prefix Bearer abcdefgh, suffix'),
+    'prefix Bearer [REDACTED], suffix',
+  );
   assert.equal(redactString('eyJabcde.abcdef.ghijkl'), '[REDACTED_JWT]');
   assert.equal(redactString('eyJx.a.b'), 'eyJx.a.b');
 });
 
 test('only exact credential placeholders are preserved in sensitive parameter examples', () => {
-  for (const placeholder of ['YOURKEY', 'YOUR_API_KEY', 'YOUR_APIKEY', '{{token}}', '${TOKEN}', '<api key>', '<credential for api>']) {
+  for (const placeholder of [
+    'YOURKEY',
+    'YOUR_API_KEY',
+    'YOUR_APIKEY',
+    '{{token}}',
+    '${TOKEN}',
+    '<api key>',
+    '<credential for api>',
+  ]) {
     const value = redactDeep({ name: 'api_key', example: placeholder });
     assert.equal(value.example, placeholder);
   }
-  for (const actual of ['prefix YOUR_API_KEY', 'YOUR_API_KEY suffix', 'real-secret']) {
+  for (const actual of [
+    'prefix YOUR_API_KEY',
+    'YOUR_API_KEY suffix',
+    'real-secret',
+  ]) {
     const value = redactDeep({ name: 'api_key', example: actual });
     assert.equal(value.example, '[REDACTED]');
   }

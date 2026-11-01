@@ -1,5 +1,14 @@
-import type { Confidence, DocumentationAdapter, EvidenceProvider } from '../sources/contracts.js';
-import type { DocumentationContract, JsonValue, MaterializedRequest, RequestInput } from '../types.js';
+import type {
+  Confidence,
+  DocumentationAdapter,
+  EvidenceProvider,
+} from '../sources/contracts.js';
+import type {
+  DocumentationContract,
+  JsonValue,
+  MaterializedRequest,
+  RequestInput,
+} from '../types.js';
 
 export const PLUGIN_CAPABILITIES = [
   'documentation-adapter',
@@ -10,7 +19,7 @@ export const PLUGIN_CAPABILITIES = [
   'probe-provider',
 ] as const;
 
-export type PluginCapability = typeof PLUGIN_CAPABILITIES[number];
+export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 
 /** What a plugin needs beyond local computation. Both are granted only by explicit configuration. */
 export interface PluginRequirements {
@@ -48,7 +57,9 @@ export interface ValidatorPlugin {
   requires?: PluginRequirements;
   /** JSON Schema (draft 2020-12) for the plugin's configuration options. */
   configSchema?: Record<string, unknown>;
-  setup(context: PluginSetupContext): PluginContributions | Promise<PluginContributions>;
+  setup(
+    context: PluginSetupContext,
+  ): PluginContributions | Promise<PluginContributions>;
 }
 
 export type DocumentationAdapterDefinition = DocumentationAdapter;
@@ -71,8 +82,16 @@ export interface RequestBuildInput {
   /** The documented example being materialized; absent when the baseline is synthesized from parameters. */
   example?: Readonly<RequestInput>;
   /** Parameter values selected from documented examples, defaults, and allowed values. */
-  parameters: ReadonlyArray<{ name: string; location: string; value: JsonValue }>;
-  context: Readonly<{ apiBaseUrl: string | null; docsRoot: string | null; userAgent: string }>;
+  parameters: ReadonlyArray<{
+    name: string;
+    location: string;
+    value: JsonValue;
+  }>;
+  context: Readonly<{
+    apiBaseUrl: string | null;
+    docsRoot: string | null;
+    userAgent: string;
+  }>;
 }
 
 export interface RequestDraft {
@@ -111,7 +130,9 @@ export interface AuthenticationProviderDefinition {
   credentialNames?: { headers?: string[]; query?: string[] };
   /** Acquire a credential for every request, for example to sign it. */
   perRequest?: boolean;
-  authenticate(context: AuthenticationContext): Credential | Promise<Credential>;
+  authenticate(
+    context: AuthenticationContext,
+  ): Credential | Promise<Credential>;
 }
 
 export type AcceptanceOutcome = 'accepted' | 'rejected' | 'unknown';

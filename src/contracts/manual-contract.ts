@@ -1,9 +1,15 @@
-import type { DocumentationContract, JsonValue, ParameterContract, ResponseField } from '../types.js';
+import type {
+  DocumentationContract,
+  JsonValue,
+  ParameterContract,
+  ResponseField,
+} from '../types.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
 import { arrayContainerPath, canonicalPath } from '../path-model.js';
 
 export const MANUAL_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;
-export const MANUAL_CONTRACT_SCHEMA_PATH = 'schemas/manual-contract.schema.json' as const;
+export const MANUAL_CONTRACT_SCHEMA_PATH =
+  'schemas/manual-contract.schema.json' as const;
 
 export interface ManualContractParameter {
   name: string;
@@ -33,11 +39,18 @@ export interface ManualContractOperation {
   endpoint: { method: string; path: string };
   authentication?: string[];
   parameters?: ManualContractParameter[];
-  requestExamples?: Array<{ method?: string; url: string; headers?: Record<string, string> }>;
+  requestExamples?: Array<{
+    method?: string;
+    url: string;
+    headers?: Record<string, string>;
+  }>;
   responseExamples?: JsonValue[];
   responseFields?: ManualContractResponseField[];
   /** Authors may assert that a section is exhaustive; otherwise declared sections are partial. */
-  completeness?: { parameters?: 'complete' | 'partial'; responses?: 'complete' | 'partial' };
+  completeness?: {
+    parameters?: 'complete' | 'partial';
+    responses?: 'complete' | 'partial';
+  };
 }
 
 /** A hand-authored contract fragment registered as its own `manual/contract` evidence source. */
@@ -72,7 +85,17 @@ export const manualContractSchema = {
             type: 'object',
             required: ['method', 'path'],
             properties: {
-              method: { enum: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] },
+              method: {
+                enum: [
+                  'GET',
+                  'HEAD',
+                  'POST',
+                  'PUT',
+                  'PATCH',
+                  'DELETE',
+                  'OPTIONS',
+                ],
+              },
               path: { type: 'string', pattern: '^/' },
             },
             additionalProperties: false,
@@ -85,7 +108,9 @@ export const manualContractSchema = {
               required: ['name', 'location'],
               properties: {
                 name: nonEmptyString,
-                location: { enum: ['path', 'query', 'header', 'cookie', 'body'] },
+                location: {
+                  enum: ['path', 'query', 'header', 'cookie', 'body'],
+                },
                 type: nonEmptyString,
                 required: { type: 'boolean' },
                 description: { type: 'string' },
@@ -106,7 +131,10 @@ export const manualContractSchema = {
               properties: {
                 method: nonEmptyString,
                 url: nonEmptyString,
-                headers: { type: 'object', additionalProperties: { type: 'string' } },
+                headers: {
+                  type: 'object',
+                  additionalProperties: { type: 'string' },
+                },
               },
               additionalProperties: false,
             },
@@ -144,7 +172,10 @@ export const manualContractSchema = {
   additionalProperties: false,
 } as const;
 
-function parameter(entry: ManualContractParameter, pointer: string): ParameterContract {
+function parameter(
+  entry: ManualContractParameter,
+  pointer: string,
+): ParameterContract {
   return {
     name: entry.name,
     location: entry.location,
@@ -160,11 +191,18 @@ function parameter(entry: ManualContractParameter, pointer: string): ParameterCo
   };
 }
 
-function responseField(entry: ManualContractResponseField, pointer: string): ResponseField {
+function responseField(
+  entry: ManualContractResponseField,
+  pointer: string,
+): ResponseField {
   const canonical = canonicalPath(entry.path);
-  const path = entry.type === 'array' ? arrayContainerPath(canonical) : canonical;
+  const path =
+    entry.type === 'array' ? arrayContainerPath(canonical) : canonical;
   return {
-    name: path.split('.').at(-1).replace(/(?:\[\])+$/, ''),
+    name: path
+      .split('.')
+      .at(-1)
+      .replace(/(?:\[\])+$/, ''),
     path,
     pathConfidence: 'explicit',
     type: entry.type,
@@ -177,34 +215,68 @@ function responseField(entry: ManualContractResponseField, pointer: string): Res
 }
 
 /** Converts one contract-file operation into the internal documentation contract shape. */
-export function manualOperationContract(operation: ManualContractOperation, index: number, locator: string): DocumentationContract {
+export function manualOperationContract(
+  operation: ManualContractOperation,
+  index: number,
+  locator: string,
+): DocumentationContract {
   const base = `operations/${index}`;
-  const parameters = (operation.parameters ?? []).map((entry, parameterIndex) => parameter(entry, `${base}/parameters/${parameterIndex}`));
-  const responseFields = (operation.responseFields ?? []).map((entry, fieldIndex) => responseField(entry, `${base}/responseFields/${fieldIndex}`));
+  const parameters = (operation.parameters ?? []).map((entry, parameterIndex) =>
+    parameter(entry, `${base}/parameters/${parameterIndex}`),
+  );
+  const responseFields = (operation.responseFields ?? []).map(
+    (entry, fieldIndex) =>
+      responseField(entry, `${base}/responseFields/${fieldIndex}`),
+  );
   return normalizeDocumentedContractValues({
     service: operation.service,
     documentationUrl: operation.documentationUrl ?? `${locator}#/${base}`,
     isEndpointPage: true,
-    endpoint: { method: operation.endpoint.method, path: operation.endpoint.path, evidence: { class: 'manual', source: `${base}/endpoint` } },
+    endpoint: {
+      method: operation.endpoint.method,
+      path: operation.endpoint.path,
+      evidence: { class: 'manual', source: `${base}/endpoint` },
+    },
     authentication: operation.authentication ?? [],
     parameters,
-    sampleRequests: (operation.requestExamples ?? []).map((example, exampleIndex) => ({
-      method: example.method ?? operation.endpoint.method,
-      url: example.url,
-      headers: example.headers,
-      evidence: { class: 'manual', source: `${base}/requestExamples/${exampleIndex}` },
-    })),
-    sampleResponses: (operation.responseExamples ?? []).map((value, exampleIndex) => ({
-      value,
-      likelyResponse: true,
-      evidence: { class: 'manual', source: `${base}/responseExamples/${exampleIndex}` },
-    })),
+    sampleRequests: (operation.requestExamples ?? []).map(
+      (example, exampleIndex) => ({
+        method: example.method ?? operation.endpoint.method,
+        url: example.url,
+        headers: example.headers,
+        evidence: {
+          class: 'manual',
+          source: `${base}/requestExamples/${exampleIndex}`,
+        },
+      }),
+    ),
+    sampleResponses: (operation.responseExamples ?? []).map(
+      (value, exampleIndex) => ({
+        value,
+        likelyResponse: true,
+        evidence: {
+          class: 'manual',
+          source: `${base}/responseExamples/${exampleIndex}`,
+        },
+      }),
+    ),
     documentedResponseFields: responseFields,
     semanticAssertions: [],
     sourceCompleteness: {
       // An explicit contract states what its author chose to declare; it does not claim to be exhaustive.
-      parameters: { status: operation.completeness?.parameters ?? (parameters.length ? 'partial' : 'unavailable'), parsedCount: parameters.length },
-      responses: { status: operation.completeness?.responses ?? (responseFields.length ? 'partial' : 'unavailable'), parsedCount: responseFields.length, unresolvedPathCount: 0 },
+      parameters: {
+        status:
+          operation.completeness?.parameters ??
+          (parameters.length ? 'partial' : 'unavailable'),
+        parsedCount: parameters.length,
+      },
+      responses: {
+        status:
+          operation.completeness?.responses ??
+          (responseFields.length ? 'partial' : 'unavailable'),
+        parsedCount: responseFields.length,
+        unresolvedPathCount: 0,
+      },
       semantics: { status: 'unavailable', assertionCount: 0 },
     },
     behavioralStatements: [],

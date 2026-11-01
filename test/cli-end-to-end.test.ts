@@ -19,7 +19,8 @@ const secret = 'fixture-secret-7f3a91';
 
 function documentationPages(origin: string): Record<string, string> {
   return {
-    '/docs/': '<html><body><a href="/docs/item">Item</a><a href="/docs/multi">Multi</a><a href="/docs/rescue">Rescue</a><a href="/docs/about">About</a></body></html>',
+    '/docs/':
+      '<html><body><a href="/docs/item">Item</a><a href="/docs/multi">Multi</a><a href="/docs/rescue">Rescue</a><a href="/docs/about">About</a></body></html>',
     '/docs/item': `<html><body><main><h1>Item</h1><pre>GET ${origin}/api/item?details=true&amp;limit=1</pre>
       <table><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th></tr>
       <tr><td>details</td><td>boolean</td><td>false</td><td><code>true</code>, <code>false</code></td></tr>
@@ -29,8 +30,10 @@ function documentationPages(origin: string): Record<string, string> {
       <section data-method="GET" data-path="/api/a"><h2>A</h2><pre>GET ${origin}/api/a?x=1</pre><table><tr><th>Parameter</th><th>Type</th></tr><tr><td>x</td><td>integer</td></tr></table></section>
       <section data-method="GET" data-path="/api/b"><h2>B</h2><pre>GET ${origin}/api/b?y=z</pre><table><tr><th>Parameter</th><th>Type</th></tr><tr><td>y</td><td>string</td></tr></table></section>
       </main></body></html>`,
-    '/docs/rescue': '<html><body><main><h1>Mystery</h1><p>Call our thing with a q.</p></main></body></html>',
-    '/docs/about': '<html><body><main><h1>About</h1><p>Hello</p></main></body></html>',
+    '/docs/rescue':
+      '<html><body><main><h1>Mystery</h1><p>Call our thing with a q.</p></main></body></html>',
+    '/docs/about':
+      '<html><body><main><h1>About</h1><p>Hello</p></main></body></html>',
   };
 }
 
@@ -54,7 +57,14 @@ async function startFixtureServer(): Promise<FixtureServer> {
     if (url.pathname.startsWith('/api/')) {
       fixture.onApiRequest?.(url.pathname);
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ id: 1, name: 'fixture', status: 'ok', reflectedCredential: secret }));
+      response.end(
+        JSON.stringify({
+          id: 1,
+          name: 'fixture',
+          status: 'ok',
+          reflectedCredential: secret,
+        }),
+      );
       return;
     }
     response.writeHead(404);
@@ -63,41 +73,89 @@ async function startFixtureServer(): Promise<FixtureServer> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   pages = documentationPages(origin);
-  fixture = { origin, close: () => new Promise((resolve) => {
-    server.closeAllConnections();
-    server.close(() => resolve());
-  }) };
+  fixture = {
+    origin,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
   return fixture;
 }
 
-async function runCli(origin: string, workDir: string, dryRun: boolean): Promise<string> {
+async function runCli(
+  origin: string,
+  workDir: string,
+  dryRun: boolean,
+): Promise<string> {
   const outputDir = path.join(workDir, dryRun ? 'dry' : 'live');
   const postmanCollection = path.join(workDir, 'collection.json');
-  await fs.writeFile(postmanCollection, JSON.stringify({
-    info: { name: 'Fixture', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
-    item: [{
-      name: 'Item',
-      request: { method: 'GET', url: { raw: `${origin}/api/item?details=false&limit=7`, path: ['api', 'item'], query: [{ key: 'details', value: 'false' }, { key: 'limit', value: '7' }] } },
-    }],
-  }));
-  const configPath = path.join(workDir, `${dryRun ? 'dry' : 'live'}.config.json`);
-  await fs.writeFile(configPath, JSON.stringify({
-    docsRoot: `${origin}/docs/`,
-    apiBaseUrl: `${origin}/`,
-    outputDir,
+  await fs.writeFile(
     postmanCollection,
-    dryRun,
-    maxPages: 10,
-    request: { timeoutMs: 3000, retries: 0, concurrency: 1, minIntervalMsPerHost: 0 },
-    auth: { headers: {}, query: { key: secret } },
-    manualOverrides: {
-      [`${origin}/docs/rescue`]: {
-        endpoint: { method: 'GET', path: '/api/rescue' },
-        parameters: [{ name: 'q', location: 'query', type: 'string', required: true, example: 'hi' }],
+    JSON.stringify({
+      info: {
+        name: 'Fixture',
+        schema:
+          'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
       },
-    },
-  }));
-  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+      item: [
+        {
+          name: 'Item',
+          request: {
+            method: 'GET',
+            url: {
+              raw: `${origin}/api/item?details=false&limit=7`,
+              path: ['api', 'item'],
+              query: [
+                { key: 'details', value: 'false' },
+                { key: 'limit', value: '7' },
+              ],
+            },
+          },
+        },
+      ],
+    }),
+  );
+  const configPath = path.join(
+    workDir,
+    `${dryRun ? 'dry' : 'live'}.config.json`,
+  );
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: `${origin}/docs/`,
+      apiBaseUrl: `${origin}/`,
+      outputDir,
+      postmanCollection,
+      dryRun,
+      maxPages: 10,
+      request: {
+        timeoutMs: 3000,
+        retries: 0,
+        concurrency: 1,
+        minIntervalMsPerHost: 0,
+      },
+      auth: { headers: {}, query: { key: secret } },
+      manualOverrides: {
+        [`${origin}/docs/rescue`]: {
+          endpoint: { method: 'GET', path: '/api/rescue' },
+          parameters: [
+            {
+              name: 'q',
+              location: 'query',
+              type: 'string',
+              required: true,
+              example: 'hi',
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+  });
   return outputDir;
 }
 
@@ -106,72 +164,155 @@ async function readJson(file: string): Promise<Record<string, any>> {
 }
 
 async function filesUnder(directory: string): Promise<string[]> {
-  const entries = await fs.readdir(directory, { withFileTypes: true, recursive: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  const entries = await fs.readdir(directory, {
+    withFileTypes: true,
+    recursive: true,
+  });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
 function jsonPointer(document: unknown, pointer: string): unknown {
-  return pointer.split('/').slice(1).reduce<unknown>((value, segment) => {
-    if (value === undefined || value === null) return undefined;
-    return (value as Record<string, unknown>)[segment.replaceAll('~1', '/').replaceAll('~0', '~')];
-  }, document);
+  return pointer
+    .split('/')
+    .slice(1)
+    .reduce<unknown>((value, segment) => {
+      if (value === undefined || value === null) return undefined;
+      return (value as Record<string, unknown>)[
+        segment.replaceAll('~1', '/').replaceAll('~0', '~')
+      ];
+    }, document);
 }
 
 async function assertProvenanceAndCoverage(outputDir: string): Promise<void> {
   const inventory = await readJson(path.join(outputDir, 'inventory.json'));
   const ledger = await readJson(path.join(outputDir, 'evidence-ledger.json'));
   const claimGroups = await readJson(path.join(outputDir, 'claim-groups.json'));
-  const evidenceById = new Map(ledger.evidence.map((item: { id: string }) => [item.id, item]));
-  const groupIds = new Set(claimGroups.claimGroups.map((group: { id: string }) => group.id));
+  const evidenceById = new Map(
+    ledger.evidence.map((item: { id: string }) => [item.id, item]),
+  );
+  const groupIds = new Set(
+    claimGroups.claimGroups.map((group: { id: string }) => group.id),
+  );
   for (const operation of inventory.operations) {
-    assert.ok(operation.artifacts.sourceMap, `missing source map for ${operation.operationId}`);
-    const sourceMap = await readJson(path.join(outputDir, operation.artifacts.sourceMap));
+    assert.ok(
+      operation.artifacts.sourceMap,
+      `missing source map for ${operation.operationId}`,
+    );
+    const sourceMap = await readJson(
+      path.join(outputDir, operation.artifacts.sourceMap),
+    );
     assert.equal(sourceMap.operationId, operation.operationId);
     assert.ok(sourceMap.facts.length > 0);
-    const mapEvidence = new Map(sourceMap.evidence.map((item: { evidenceId: string }) => [item.evidenceId, item]));
+    const mapEvidence = new Map(
+      sourceMap.evidence.map((item: { evidenceId: string }) => [
+        item.evidenceId,
+        item,
+      ]),
+    );
     for (const fact of sourceMap.facts) {
       const projection = await readJson(path.join(outputDir, fact.artifact));
-      const target = jsonPointer(projection, fact.pointer) as { evidenceIds?: string[] } | undefined;
+      const target = jsonPointer(projection, fact.pointer) as
+        { evidenceIds?: string[] } | undefined;
       assert.ok(target, `${fact.artifact}${fact.pointer} does not resolve`);
       for (const evidenceId of fact.evidenceIds) {
-        assert.ok(target.evidenceIds?.includes(evidenceId), `${fact.pointer} does not cite ${evidenceId}`);
-        const ledgerItem = evidenceById.get(evidenceId) as { source: { sourceId: string; pointer?: string }; subject: { id: string } } | undefined;
-        const mapped = mapEvidence.get(evidenceId) as { sourceId: string; pointer?: string; subjectId: string } | undefined;
+        assert.ok(
+          target.evidenceIds?.includes(evidenceId),
+          `${fact.pointer} does not cite ${evidenceId}`,
+        );
+        const ledgerItem = evidenceById.get(evidenceId) as
+          | {
+              source: { sourceId: string; pointer?: string };
+              subject: { id: string };
+            }
+          | undefined;
+        const mapped = mapEvidence.get(evidenceId) as
+          { sourceId: string; pointer?: string; subjectId: string } | undefined;
         assert.ok(ledgerItem && mapped, `unknown evidence ${evidenceId}`);
         assert.equal(mapped.sourceId, ledgerItem.source.sourceId);
         assert.equal(mapped.pointer, ledgerItem.source.pointer);
         assert.ok(fact.subjectIds.includes(ledgerItem.subject.id));
       }
-      for (const resolution of fact.resolutions) assert.ok(groupIds.has(resolution.claimGroupId));
+      for (const resolution of fact.resolutions)
+        assert.ok(groupIds.has(resolution.claimGroupId));
     }
   }
 
-  const coverage = await readJson(path.join(outputDir, 'extraction-coverage.json'));
-  assert.deepEqual(coverage.operations.map((operation: { operationId: string }) => operation.operationId).sort(), inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort());
+  const coverage = await readJson(
+    path.join(outputDir, 'extraction-coverage.json'),
+  );
+  assert.deepEqual(
+    coverage.operations
+      .map((operation: { operationId: string }) => operation.operationId)
+      .sort(),
+    inventory.operations
+      .map((operation: { operationId: string }) => operation.operationId)
+      .sort(),
+  );
   assert.equal(coverage.totals.operations, inventory.operations.length);
   for (const key of ['parameters', 'responses'] as const) {
     const totals = coverage.totals[key];
-    assert.equal(totals.complete + totals.partial + totals.unavailable, coverage.totals.operations);
+    assert.equal(
+      totals.complete + totals.partial + totals.unavailable,
+      coverage.totals.operations,
+    );
   }
   for (const operation of coverage.operations) {
-    const inventoryOperation = inventory.operations.find((candidate: { operationId: string }) => candidate.operationId === operation.operationId);
+    const inventoryOperation = inventory.operations.find(
+      (candidate: { operationId: string }) =>
+        candidate.operationId === operation.operationId,
+    );
     // Inventory reports 'unknown' when a contract records no completeness; coverage counts that as unavailable.
-    assert.equal(operation.responses.status, inventoryOperation.responseExtractionCompleteness === 'unknown' ? 'unavailable' : inventoryOperation.responseExtractionCompleteness);
-    const plan = await readJson(path.join(outputDir, inventoryOperation.artifacts.probePlan));
+    assert.equal(
+      operation.responses.status,
+      inventoryOperation.responseExtractionCompleteness === 'unknown'
+        ? 'unavailable'
+        : inventoryOperation.responseExtractionCompleteness,
+    );
+    const plan = await readJson(
+      path.join(outputDir, inventoryOperation.artifacts.probePlan),
+    );
     assert.equal(operation.reproducibleBaseline, plan.baseline !== null);
     assert.equal(operation.testedClaims.planned, plan.counts.planned);
   }
-  const review = await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8');
-  assert.match(review, new RegExp(`Operations: \\*\\*${inventory.operations.length}\\*\\*`));
-  assert.match(review, new RegExp(`Inputs with operations: \\*\\*${coverage.totals.inputsWithOperations} of ${coverage.totals.inputs}\\*\\*`));
+  const review = await fs.readFile(
+    path.join(outputDir, 'run-review.md'),
+    'utf8',
+  );
+  assert.match(
+    review,
+    new RegExp(`Operations: \\*\\*${inventory.operations.length}\\*\\*`),
+  );
+  assert.match(
+    review,
+    new RegExp(
+      `Inputs with operations: \\*\\*${coverage.totals.inputsWithOperations} of ${coverage.totals.inputs}\\*\\*`,
+    ),
+  );
   assert.match(review, /\[Extraction coverage\]\(extraction-coverage\.json\)/);
   const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-  assert.equal(manifest.artifacts.extractionCoverage, 'extraction-coverage.json');
+  assert.equal(
+    manifest.artifacts.extractionCoverage,
+    'extraction-coverage.json',
+  );
 }
 
 async function assertCorePackage(outputDir: string): Promise<void> {
   await assertProvenanceAndCoverage(outputDir);
-  for (const artifact of ['manifest.json', 'inventory.json', 'index.json', 'sources.json', 'evidence-ledger.json', 'claim-groups.json', 'source-conflicts.json', 'findings.json', 'decisions.json', 'release-readiness.json', 'run-review.md']) {
+  for (const artifact of [
+    'manifest.json',
+    'inventory.json',
+    'index.json',
+    'sources.json',
+    'evidence-ledger.json',
+    'claim-groups.json',
+    'source-conflicts.json',
+    'findings.json',
+    'decisions.json',
+    'release-readiness.json',
+    'run-review.md',
+  ]) {
     await fs.access(path.join(outputDir, artifact));
   }
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
@@ -179,152 +320,434 @@ async function assertCorePackage(outputDir: string): Promise<void> {
   const inventory = await readJson(path.join(outputDir, 'inventory.json'));
   const index = await readJson(path.join(outputDir, 'index.json'));
   assert.deepEqual(
-    inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(),
-    ['operation:get:/api/a', 'operation:get:/api/b', 'operation:get:/api/item', 'operation:get:/api/rescue'],
+    inventory.operations
+      .map((operation: { operationId: string }) => operation.operationId)
+      .sort(),
+    [
+      'operation:get:/api/a',
+      'operation:get:/api/b',
+      'operation:get:/api/item',
+      'operation:get:/api/rescue',
+    ],
   );
   assert.deepEqual(
     index.endpoints.map((endpoint: { slug: string }) => endpoint.slug),
     inventory.operations.map((operation: { slug: string }) => operation.slug),
   );
   for (const operation of inventory.operations) {
-    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'planning-contract.json'));
-    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'resolved-contract.json'));
-    await fs.access(path.join(outputDir, 'endpoints', operation.slug, 'evidence', 'index.json'));
-    for (const artifactName of ['openapiInput', 'report', 'review', 'evidenceIndex'] as const) {
-      assert.ok(operation.artifacts[artifactName], `missing compatibility artifact ${artifactName} for ${operation.operationId}`);
+    await fs.access(
+      path.join(
+        outputDir,
+        'endpoints',
+        operation.slug,
+        'planning-contract.json',
+      ),
+    );
+    await fs.access(
+      path.join(
+        outputDir,
+        'endpoints',
+        operation.slug,
+        'resolved-contract.json',
+      ),
+    );
+    await fs.access(
+      path.join(
+        outputDir,
+        'endpoints',
+        operation.slug,
+        'evidence',
+        'index.json',
+      ),
+    );
+    for (const artifactName of [
+      'openapiInput',
+      'report',
+      'review',
+      'evidenceIndex',
+    ] as const) {
+      assert.ok(
+        operation.artifacts[artifactName],
+        `missing compatibility artifact ${artifactName} for ${operation.operationId}`,
+      );
       await fs.access(path.join(outputDir, operation.artifacts[artifactName]));
     }
-    assert.equal(operation.artifacts.probePlan, `endpoints/${operation.slug}/probe-plan.json`);
-    const plan = await readJson(path.join(outputDir, operation.artifacts.probePlan));
-    const evidenceIndex = await readJson(path.join(outputDir, operation.artifacts.evidenceIndex));
-    const report = await readJson(path.join(outputDir, operation.artifacts.report));
+    assert.equal(
+      operation.artifacts.probePlan,
+      `endpoints/${operation.slug}/probe-plan.json`,
+    );
+    const plan = await readJson(
+      path.join(outputDir, operation.artifacts.probePlan),
+    );
+    const evidenceIndex = await readJson(
+      path.join(outputDir, operation.artifacts.evidenceIndex),
+    );
+    const report = await readJson(
+      path.join(outputDir, operation.artifacts.report),
+    );
     assert.equal(report.openapiInputRef, 'openapi-input.json');
     for (const execution of report.executions ?? []) {
       assert.equal(execution.evidenceRef, `evidence/${execution.id}.json`);
-      await fs.access(path.join(outputDir, 'endpoints', operation.slug, execution.evidenceRef));
+      await fs.access(
+        path.join(
+          outputDir,
+          'endpoints',
+          operation.slug,
+          execution.evidenceRef,
+        ),
+      );
     }
     assert.equal(plan.operationId, operation.operationId);
     assert.equal(plan.counts.planned, evidenceIndex.executions.length);
-    if (plan.mode === 'dry-run') assert.equal(plan.counts.blocked, plan.counts.planned);
+    if (plan.mode === 'dry-run')
+      assert.equal(plan.counts.blocked, plan.counts.planned);
   }
 
   const discovery = await readJson(path.join(outputDir, 'discovery.json'));
-  assert.ok(discovery.configuredOverrides.some((override: { diagnostics: Array<{ code: string }> }) => override.diagnostics.some((diagnostic) => diagnostic.code === 'MANUAL_OVERRIDE_RESCUED_OPERATION')));
+  assert.ok(
+    discovery.configuredOverrides.some(
+      (override: { diagnostics: Array<{ code: string }> }) =>
+        override.diagnostics.some(
+          (diagnostic) =>
+            diagnostic.code === 'MANUAL_OVERRIDE_RESCUED_OPERATION',
+        ),
+    ),
+  );
   const sources = await readJson(path.join(outputDir, 'sources.json'));
-  const kinds = new Set(sources.sources.map((source: { kind: string }) => source.kind));
-  for (const kind of ['documentation/html', 'collection/postman', 'manual/override']) assert.ok(kinds.has(kind), `missing source kind ${kind}`);
+  const kinds = new Set(
+    sources.sources.map((source: { kind: string }) => source.kind),
+  );
+  for (const kind of [
+    'documentation/html',
+    'collection/postman',
+    'manual/override',
+  ])
+    assert.ok(kinds.has(kind), `missing source kind ${kind}`);
 
   for (const file of await filesUnder(outputDir)) {
-    assert.equal((await fs.readFile(file, 'utf8')).includes(secret), false, `secret leaked into ${path.relative(outputDir, file)}`);
+    assert.equal(
+      (await fs.readFile(file, 'utf8')).includes(secret),
+      false,
+      `secret leaked into ${path.relative(outputDir, file)}`,
+    );
   }
 }
 
 test('CLI registers arbitrary configured sources with stable identities and lineage', async (t) => {
   const server = await startFixtureServer();
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-sources-'));
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-cli-sources-'),
+  );
   t.after(async () => {
     await server.close();
     await fs.rm(workDir, { recursive: true, force: true });
   });
   const collection = path.join(workDir, 'collection.json');
-  await fs.writeFile(collection, JSON.stringify({ info: { name: 'Fixture' }, item: [{ name: 'Item', request: { method: 'GET', url: `${server.origin}/api/item?limit=7` } }] }));
+  await fs.writeFile(
+    collection,
+    JSON.stringify({
+      info: { name: 'Fixture' },
+      item: [
+        {
+          name: 'Item',
+          request: { method: 'GET', url: `${server.origin}/api/item?limit=7` },
+        },
+      ],
+    }),
+  );
   const contract = path.join(workDir, 'contract.json');
-  await fs.writeFile(contract, JSON.stringify({
-    schemaVersion: '1.0.0',
-    operations: [
-      { endpoint: { method: 'GET', path: '/api/item' }, parameters: [{ name: 'limit', location: 'query', type: 'string', enum: ['5', '6'] }, { name: 'verbose', location: 'query', type: 'boolean' }] },
-      { documentationUrl: `${server.origin}/docs/about`, service: 'About', endpoint: { method: 'GET', path: '/api/about' }, requestExamples: [{ url: `${server.origin}/api/about?lang=en` }] },
-    ],
-  }));
+  await fs.writeFile(
+    contract,
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [
+        {
+          endpoint: { method: 'GET', path: '/api/item' },
+          parameters: [
+            {
+              name: 'limit',
+              location: 'query',
+              type: 'string',
+              enum: ['5', '6'],
+            },
+            { name: 'verbose', location: 'query', type: 'boolean' },
+          ],
+        },
+        {
+          documentationUrl: `${server.origin}/docs/about`,
+          service: 'About',
+          endpoint: { method: 'GET', path: '/api/about' },
+          requestExamples: [{ url: `${server.origin}/api/about?lang=en` }],
+        },
+      ],
+    }),
+  );
   const outputDir = path.join(workDir, 'out');
   const configPath = path.join(workDir, 'sources.config.json');
-  await fs.writeFile(configPath, JSON.stringify({
-    outputDir,
-    dryRun: true,
-    sources: [
-      { id: 'docs-release-a', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['item'], revision: 'release-a', environment: 'staging', label: 'Release A' },
-      { id: 'docs-release-b', kind: 'documentation/html', location: `${server.origin}/docs/`, pages: ['multi', 'about'], revision: 'release-b', lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }] },
-      { id: 'supporting-collection', kind: 'collection/postman', location: collection, revision: 'export-a' },
-      { id: 'manual-contract-fragment', kind: 'manual/contract', location: contract, revision: 'review-draft-1' },
-    ],
-    reconciliation: {
-      policies: [
-        { id: 'contract-parameter-types', match: { subject: 'operation:get:/api/item#parameter:*:type' }, prefer: { sources: ['manual-contract-fragment'] } },
-        { id: 'contract-parameter-enums', match: { subject: 'operation:get:/api/item#parameter:*:enum' }, prefer: { sources: ['manual-contract-fragment'] } },
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      outputDir,
+      dryRun: true,
+      sources: [
+        {
+          id: 'docs-release-a',
+          kind: 'documentation/html',
+          location: `${server.origin}/docs/`,
+          pages: ['item'],
+          revision: 'release-a',
+          environment: 'staging',
+          label: 'Release A',
+        },
+        {
+          id: 'docs-release-b',
+          kind: 'documentation/html',
+          location: `${server.origin}/docs/`,
+          pages: ['multi', 'about'],
+          revision: 'release-b',
+          lineage: [{ relation: 'supersedes', sourceId: 'docs-release-a' }],
+        },
+        {
+          id: 'supporting-collection',
+          kind: 'collection/postman',
+          location: collection,
+          revision: 'export-a',
+        },
+        {
+          id: 'manual-contract-fragment',
+          kind: 'manual/contract',
+          location: contract,
+          revision: 'review-draft-1',
+        },
       ],
-    },
-  }));
-  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000 });
+      reconciliation: {
+        policies: [
+          {
+            id: 'contract-parameter-types',
+            match: { subject: 'operation:get:/api/item#parameter:*:type' },
+            prefer: { sources: ['manual-contract-fragment'] },
+          },
+          {
+            id: 'contract-parameter-enums',
+            match: { subject: 'operation:get:/api/item#parameter:*:enum' },
+            prefer: { sources: ['manual-contract-fragment'] },
+          },
+        ],
+      },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+  });
 
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
   await assertProvenanceAndCoverage(outputDir);
-  const sources = (await readJson(path.join(outputDir, 'sources.json'))).sources as Array<Record<string, any>>;
+  const sources = (await readJson(path.join(outputDir, 'sources.json')))
+    .sources as Array<Record<string, any>>;
   const byId = new Map(sources.map((source) => [source.id, source]));
-  assert.deepEqual(byId.get('docs-release-a')?.revision, { kind: 'label', value: 'release-a' });
-  assert.deepEqual(byId.get('docs-release-a')?.scope, { environment: 'staging' });
-  assert.deepEqual(byId.get('docs-release-b')?.lineage, [{ relation: 'supersedes', sourceId: 'docs-release-a' }]);
+  assert.deepEqual(byId.get('docs-release-a')?.revision, {
+    kind: 'label',
+    value: 'release-a',
+  });
+  assert.deepEqual(byId.get('docs-release-a')?.scope, {
+    environment: 'staging',
+  });
+  assert.deepEqual(byId.get('docs-release-b')?.lineage, [
+    { relation: 'supersedes', sourceId: 'docs-release-a' },
+  ]);
   assert.equal(byId.get('supporting-collection')?.kind, 'collection/postman');
-  const members = (id: string) => sources.filter((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === id));
-  assert.deepEqual(members('docs-release-a').map((source) => source.locator), [`${server.origin}/docs/item`]);
-  assert.deepEqual(members('docs-release-b').map((source) => source.locator).sort(), [`${server.origin}/docs/about`, `${server.origin}/docs/multi`]);
+  const members = (id: string) =>
+    sources.filter((source) =>
+      source.lineage?.some(
+        (entry: { relation: string; sourceId: string }) =>
+          entry.relation === 'member-of' && entry.sourceId === id,
+      ),
+    );
+  assert.deepEqual(
+    members('docs-release-a').map((source) => source.locator),
+    [`${server.origin}/docs/item`],
+  );
+  assert.deepEqual(
+    members('docs-release-b')
+      .map((source) => source.locator)
+      .sort(),
+    [`${server.origin}/docs/about`, `${server.origin}/docs/multi`],
+  );
   assert.equal(members('supporting-collection').length, 1);
-  assert.deepEqual(members('manual-contract-fragment').map((source) => source.kind), ['manual/contract']);
+  assert.deepEqual(
+    members('manual-contract-fragment').map((source) => source.kind),
+    ['manual/contract'],
+  );
 
   const discovery = await readJson(path.join(outputDir, 'discovery.json'));
-  assert.deepEqual(discovery.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
+  assert.deepEqual(
+    discovery.sources.map((source: { id: string }) => source.id),
+    [
+      'docs-release-a',
+      'docs-release-b',
+      'supporting-collection',
+      'manual-contract-fragment',
+    ],
+  );
   assert.equal(discovery.sources[1].operationCandidates, 2);
   assert.equal(discovery.nonEndpointPages, 0);
-  const contractCodes = discovery.manualContracts[0].diagnostics.map((diagnostic: { code: string }) => diagnostic.code);
-  assert.ok(contractCodes.includes('MANUAL_CONTRACT_ATTACHED') && contractCodes.includes('MANUAL_CONTRACT_RESCUED_PAGE'), contractCodes.join(','));
+  const contractCodes = discovery.manualContracts[0].diagnostics.map(
+    (diagnostic: { code: string }) => diagnostic.code,
+  );
+  assert.ok(
+    contractCodes.includes('MANUAL_CONTRACT_ATTACHED') &&
+      contractCodes.includes('MANUAL_CONTRACT_RESCUED_PAGE'),
+    contractCodes.join(','),
+  );
   const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-  assert.deepEqual(manifest.configuration.sources.map((source: { id: string }) => source.id), ['docs-release-a', 'docs-release-b', 'supporting-collection', 'manual-contract-fragment']);
-  assert.ok(manifest.providers.some((provider: { name: string }) => provider.name === 'manual-contract'));
+  assert.deepEqual(
+    manifest.configuration.sources.map((source: { id: string }) => source.id),
+    [
+      'docs-release-a',
+      'docs-release-b',
+      'supporting-collection',
+      'manual-contract-fragment',
+    ],
+  );
+  assert.ok(
+    manifest.providers.some(
+      (provider: { name: string }) => provider.name === 'manual-contract',
+    ),
+  );
   const inventory = await readJson(path.join(outputDir, 'inventory.json'));
-  assert.deepEqual(inventory.operations.map((operation: { operationId: string }) => operation.operationId).sort(), ['operation:get:/api/a', 'operation:get:/api/about', 'operation:get:/api/b', 'operation:get:/api/item']);
+  assert.deepEqual(
+    inventory.operations
+      .map((operation: { operationId: string }) => operation.operationId)
+      .sort(),
+    [
+      'operation:get:/api/a',
+      'operation:get:/api/about',
+      'operation:get:/api/b',
+      'operation:get:/api/item',
+    ],
+  );
 
   // The explicit contract participates in planning, conflicts, probes, and reporting.
-  const about = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/about');
+  const about = inventory.operations.find(
+    (operation: { operationId: string }) =>
+      operation.operationId === 'operation:get:/api/about',
+  );
   assert.equal(about.documentationUrl, `${server.origin}/docs/about`);
-  const aboutReport = await readJson(path.join(outputDir, about.artifacts.report));
+  const aboutReport = await readJson(
+    path.join(outputDir, about.artifacts.report),
+  );
   assert.equal(aboutReport.operation.path, '/api/about');
-  const item = inventory.operations.find((operation: { operationId: string }) => operation.operationId === 'operation:get:/api/item');
-  const itemPlanning = await readJson(path.join(outputDir, item.artifacts.planningContract));
-  assert.ok(itemPlanning.contract.parameters.some((parameter: { name: string }) => parameter.name === 'verbose'));
-  const conflicts = await readJson(path.join(outputDir, 'source-conflicts.json'));
-  assert.ok(conflicts.sourceConflicts.some((conflict: { subjectId: string }) => conflict.subjectId === 'operation:get:/api/item#parameter:query:limit:type'));
+  const item = inventory.operations.find(
+    (operation: { operationId: string }) =>
+      operation.operationId === 'operation:get:/api/item',
+  );
+  const itemPlanning = await readJson(
+    path.join(outputDir, item.artifacts.planningContract),
+  );
+  assert.ok(
+    itemPlanning.contract.parameters.some(
+      (parameter: { name: string }) => parameter.name === 'verbose',
+    ),
+  );
+  const conflicts = await readJson(
+    path.join(outputDir, 'source-conflicts.json'),
+  );
+  assert.ok(
+    conflicts.sourceConflicts.some(
+      (conflict: { subjectId: string }) =>
+        conflict.subjectId ===
+        'operation:get:/api/item#parameter:query:limit:type',
+    ),
+  );
 
   // The configured policy resolves the conflict visibly without erasing it.
-  const itemResolved = await readJson(path.join(outputDir, item.artifacts.resolvedContract));
-  const policyResolution = itemResolved.reconciliationBasis.find((resolution: { ruleId: string }) => resolution.ruleId === 'config:contract-parameter-types');
+  const itemResolved = await readJson(
+    path.join(outputDir, item.artifacts.resolvedContract),
+  );
+  const policyResolution = itemResolved.reconciliationBasis.find(
+    (resolution: { ruleId: string }) =>
+      resolution.ruleId === 'config:contract-parameter-types',
+  );
   assert.equal(policyResolution?.status, 'selected');
   assert.equal(policyResolution?.selectedValue, 'string');
-  assert.equal(itemResolved.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit').type, 'string');
-  assert.equal(manifest.configuration.reconciliation.policies[0].id, 'contract-parameter-types');
+  assert.equal(
+    itemResolved.contract.parameters.find(
+      (parameter: { name: string }) => parameter.name === 'limit',
+    ).type,
+    'string',
+  );
+  assert.equal(
+    manifest.configuration.reconciliation.policies[0].id,
+    'contract-parameter-types',
+  );
 
   // Planning policies drive the probes that are actually planned and sent.
-  const itemPlanningLimit = itemPlanning.contract.parameters.find((parameter: { name: string }) => parameter.name === 'limit');
+  const itemPlanningLimit = itemPlanning.contract.parameters.find(
+    (parameter: { name: string }) => parameter.name === 'limit',
+  );
   assert.deepEqual(itemPlanningLimit.enum, ['5', '6']);
-  const itemPlan = await readJson(path.join(outputDir, item.artifacts.probePlan));
+  const itemPlan = await readJson(
+    path.join(outputDir, item.artifacts.probePlan),
+  );
   const enumValues = itemPlan.cases
-    .filter((testCase: { rule: string; change?: { parameter: string } }) => testCase.rule === 'documented-enum' && testCase.change?.parameter === 'limit')
-    .map((testCase: { change: { value: unknown } }) => String(testCase.change.value));
+    .filter(
+      (testCase: { rule: string; change?: { parameter: string } }) =>
+        testCase.rule === 'documented-enum' &&
+        testCase.change?.parameter === 'limit',
+    )
+    .map((testCase: { change: { value: unknown } }) =>
+      String(testCase.change.value),
+    );
   assert.deepEqual(enumValues.sort(), ['5', '6']);
 
   // Selecting only the newer release keeps the superseded release registered so lineage resolves.
   const selectedOutput = path.join(workDir, 'selected');
-  await execFileAsync(process.execPath, [cliPath, '--config', configPath, '--source', 'docs-release-b', '--out', selectedOutput], { timeout: 60_000 });
+  await execFileAsync(
+    process.execPath,
+    [
+      cliPath,
+      '--config',
+      configPath,
+      '--source',
+      'docs-release-b',
+      '--out',
+      selectedOutput,
+    ],
+    { timeout: 60_000 },
+  );
   assert.deepEqual(await validateOutputPackageReferences(selectedOutput), []);
-  const selectedSources = (await readJson(path.join(selectedOutput, 'sources.json'))).sources as Array<Record<string, any>>;
-  const releaseA = selectedSources.find((source) => source.id === 'docs-release-a');
+  const selectedSources = (
+    await readJson(path.join(selectedOutput, 'sources.json'))
+  ).sources as Array<Record<string, any>>;
+  const releaseA = selectedSources.find(
+    (source) => source.id === 'docs-release-a',
+  );
   assert.deepEqual(releaseA?.revision, { kind: 'label', value: 'release-a' });
-  assert.equal(selectedSources.some((source) => source.lineage?.some((entry: { relation: string; sourceId: string }) => entry.relation === 'member-of' && entry.sourceId === 'docs-release-a')), false);
-  const selectedManifest = await readJson(path.join(selectedOutput, 'manifest.json'));
-  assert.deepEqual(selectedManifest.configuration.referencedSources.map((source: { id: string }) => source.id), ['docs-release-a']);
+  assert.equal(
+    selectedSources.some((source) =>
+      source.lineage?.some(
+        (entry: { relation: string; sourceId: string }) =>
+          entry.relation === 'member-of' && entry.sourceId === 'docs-release-a',
+      ),
+    ),
+    false,
+  );
+  const selectedManifest = await readJson(
+    path.join(selectedOutput, 'manifest.json'),
+  );
+  assert.deepEqual(
+    selectedManifest.configuration.referencedSources.map(
+      (source: { id: string }) => source.id,
+    ),
+    ['docs-release-a'],
+  );
 });
 
 test('CLI writes a complete, referentially valid package for dry and live runs', async (t) => {
   const server = await startFixtureServer();
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-cli-'),
+  );
   t.after(async () => {
     await server.close();
     await fs.rm(workDir, { recursive: true, force: true });
@@ -332,29 +755,52 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
 
   const dryOutput = await runCli(server.origin, workDir, true);
   await assertCorePackage(dryOutput);
-  assert.equal((await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode, 'dry-run');
+  assert.equal(
+    (await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode,
+    'dry-run',
+  );
 
   const plansAtRequestTime: boolean[] = [];
   const liveDir = path.join(workDir, 'live');
   server.onApiRequest = (pathname) => {
     const slug = `get-${pathname.replace(/^\//, '').replaceAll('/', '-')}`;
-    plansAtRequestTime.push(existsSync(path.join(liveDir, 'endpoints', slug, 'probe-plan.json')));
+    plansAtRequestTime.push(
+      existsSync(path.join(liveDir, 'endpoints', slug, 'probe-plan.json')),
+    );
   };
   const liveOutput = await runCli(server.origin, workDir, false);
   assert.ok(plansAtRequestTime.length > 0);
-  assert.ok(plansAtRequestTime.every(Boolean), 'every live request must have a persisted probe plan');
+  assert.ok(
+    plansAtRequestTime.every(Boolean),
+    'every live request must have a persisted probe plan',
+  );
   await assertCorePackage(liveOutput);
-  assert.equal((await readJson(path.join(liveOutput, 'manifest.json'))).execution.mode, 'live');
+  assert.equal(
+    (await readJson(path.join(liveOutput, 'manifest.json'))).execution.mode,
+    'live',
+  );
   const findings = await readJson(path.join(liveOutput, 'findings.json'));
-  assert.ok(findings.findings.length > 0, 'live fixture run should produce probe findings');
-  assert.deepEqual(validateArtifact(FINDINGS_CATALOG_SCHEMA_PATH, findings), []);
+  assert.ok(
+    findings.findings.length > 0,
+    'live fixture run should produce probe findings',
+  );
+  assert.deepEqual(
+    validateArtifact(FINDINGS_CATALOG_SCHEMA_PATH, findings),
+    [],
+  );
   const ledger = await readJson(path.join(liveOutput, 'evidence-ledger.json'));
-  assert.ok(ledger.evidence.some((item: { modality: string }) => item.modality === 'observed'));
+  assert.ok(
+    ledger.evidence.some(
+      (item: { modality: string }) => item.modality === 'observed',
+    ),
+  );
 });
 
 test('CLI sends no API request while a configured credential names an unset environment variable', async (t) => {
   const server = await startFixtureServer();
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-cli-'));
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-cli-'),
+  );
   t.after(async () => {
     await server.close();
     await fs.rm(workDir, { recursive: true, force: true });
@@ -363,86 +809,176 @@ test('CLI sends no API request while a configured credential names an unset envi
   server.onApiRequest = (pathname) => apiRequests.push(pathname);
   const outputDir = path.join(workDir, 'out');
   const configPath = path.join(workDir, 'unset.config.json');
-  await fs.writeFile(configPath, JSON.stringify({
-    docsRoot: `${server.origin}/docs/`,
-    apiBaseUrl: `${server.origin}/`,
-    outputDir,
-    pages: [`${server.origin}/docs/item`],
-    request: { timeoutMs: 3000, retries: 0, concurrency: 1, minIntervalMsPerHost: 0 },
-    auth: { type: 'bearer', token: '${DOC_VALIDATOR_CLI_UNSET_TOKEN}' },
-  }));
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: `${server.origin}/docs/`,
+      apiBaseUrl: `${server.origin}/`,
+      outputDir,
+      pages: [`${server.origin}/docs/item`],
+      request: {
+        timeoutMs: 3000,
+        retries: 0,
+        concurrency: 1,
+        minIntervalMsPerHost: 0,
+      },
+      auth: { type: 'bearer', token: '${DOC_VALIDATOR_CLI_UNSET_TOKEN}' },
+    }),
+  );
   const env = { ...process.env };
   delete env.DOC_VALIDATOR_CLI_UNSET_TOKEN;
-  const { stderr } = await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, env, cwd: workDir });
+  const { stderr } = await execFileAsync(
+    process.execPath,
+    [cliPath, '--config', configPath],
+    { timeout: 60_000, env, cwd: workDir },
+  );
   assert.deepEqual(apiRequests, []);
-  assert.match(stderr, /auth\.token references unset environment variable DOC_VALIDATOR_CLI_UNSET_TOKEN; no API request will be sent/);
+  assert.match(
+    stderr,
+    /auth\.token references unset environment variable DOC_VALIDATOR_CLI_UNSET_TOKEN; no API request will be sent/,
+  );
   const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-  assert.deepEqual(manifest.warnings.find((warning: { code: string }) => warning.code === 'UNRESOLVED_CREDENTIALS'), { code: 'UNRESOLVED_CREDENTIALS', count: 1 });
-  const plan = await readJson(path.join(outputDir, 'endpoints', 'get-api-item', 'probe-plan.json'));
+  assert.deepEqual(
+    manifest.warnings.find(
+      (warning: { code: string }) => warning.code === 'UNRESOLVED_CREDENTIALS',
+    ),
+    { code: 'UNRESOLVED_CREDENTIALS', count: 1 },
+  );
+  const plan = await readJson(
+    path.join(outputDir, 'endpoints', 'get-api-item', 'probe-plan.json'),
+  );
   assert.equal(plan.counts.executable, 0);
-  assert.ok(plan.cases.every((testCase: { safety: { code?: string } }) => testCase.safety.code === 'unresolved-placeholder'));
+  assert.ok(
+    plan.cases.every(
+      (testCase: { safety: { code?: string } }) =>
+        testCase.safety.code === 'unresolved-placeholder',
+    ),
+  );
 });
 
-async function runReadinessFixture(t: { after: (fn: () => Promise<void>) => void }, body: unknown, responseFields: unknown[]): Promise<{ readiness: Record<string, any>; resolved: Record<string, any>; unresolvedSubjects: string[] }> {
+async function runReadinessFixture(
+  t: { after: (fn: () => Promise<void>) => void },
+  body: unknown,
+  responseFields: unknown[],
+): Promise<{
+  readiness: Record<string, any>;
+  resolved: Record<string, any>;
+  unresolvedSubjects: string[];
+}> {
   const server = http.createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify(body));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-readiness-'));
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-readiness-'),
+  );
   t.after(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(workDir, { recursive: true, force: true });
   });
-  await fs.writeFile(path.join(workDir, 'manual.json'), JSON.stringify({ schemaVersion: '1.0.0', operations: [{
-    endpoint: { method: 'GET', path: '/widgets' },
-    parameters: [],
-    requestExamples: [{ url: `${origin}/widgets` }],
-    responseFields,
-    completeness: { parameters: 'complete', responses: 'complete' },
-  }] }));
-  await fs.writeFile(path.join(workDir, 'collection.json'), JSON.stringify({
-    info: { name: 'Widgets', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
-    item: [{ name: 'Widgets', request: { method: 'GET', url: `${origin}/widgets` } }],
-  }));
+  await fs.writeFile(
+    path.join(workDir, 'manual.json'),
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [
+        {
+          endpoint: { method: 'GET', path: '/widgets' },
+          parameters: [],
+          requestExamples: [{ url: `${origin}/widgets` }],
+          responseFields,
+          completeness: { parameters: 'complete', responses: 'complete' },
+        },
+      ],
+    }),
+  );
+  await fs.writeFile(
+    path.join(workDir, 'collection.json'),
+    JSON.stringify({
+      info: {
+        name: 'Widgets',
+        schema:
+          'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+      },
+      item: [
+        {
+          name: 'Widgets',
+          request: { method: 'GET', url: `${origin}/widgets` },
+        },
+      ],
+    }),
+  );
   const configPath = path.join(workDir, 'config.json');
-  await fs.writeFile(configPath, JSON.stringify({
-    apiBaseUrl: origin,
-    outputDir: path.join(workDir, 'out'),
-    sources: [
-      { id: 'manual', kind: 'manual/contract', location: path.join(workDir, 'manual.json') },
-      { id: 'postman', kind: 'collection/postman', location: path.join(workDir, 'collection.json') },
-    ],
-    acceptance: { classifier: 'http-status' },
-    probe: { maxGeneratedPerEndpoint: 0 },
-    request: { retries: 0, minIntervalMsPerHost: 0 },
-  }));
-  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, cwd: workDir });
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      apiBaseUrl: origin,
+      outputDir: path.join(workDir, 'out'),
+      sources: [
+        {
+          id: 'manual',
+          kind: 'manual/contract',
+          location: path.join(workDir, 'manual.json'),
+        },
+        {
+          id: 'postman',
+          kind: 'collection/postman',
+          location: path.join(workDir, 'collection.json'),
+        },
+      ],
+      acceptance: { classifier: 'http-status' },
+      probe: { maxGeneratedPerEndpoint: 0 },
+      request: { retries: 0, minIntervalMsPerHost: 0 },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+    cwd: workDir,
+  });
   const out = path.join(workDir, 'out');
   const readiness = await readJson(path.join(out, 'release-readiness.json'));
-  const resolvedFiles = (await filesUnder(out)).filter((file) => file.endsWith('resolved-contract.json'));
+  const resolvedFiles = (await filesUnder(out)).filter((file) =>
+    file.endsWith('resolved-contract.json'),
+  );
   const resolved = await readJson(resolvedFiles[0]);
-  const groups = (await readJson(path.join(out, 'claim-groups.json'))).claimGroups as Array<{ id: string; subject: { id: string } }>;
-  const unresolvedSubjects = resolved.unresolvedClaimGroupIds.map((id: string) => groups.find((group) => group.id === id)?.subject.id ?? id);
+  const groups = (await readJson(path.join(out, 'claim-groups.json')))
+    .claimGroups as Array<{ id: string; subject: { id: string } }>;
+  const unresolvedSubjects = resolved.unresolvedClaimGroupIds.map(
+    (id: string) => groups.find((group) => group.id === id)?.subject.id ?? id,
+  );
   return { readiness, resolved, unresolvedSubjects };
 }
 
 test('runtime containers implied by documented fields do not hold a complete agreeing contract for review', async (t) => {
-  const root = await runReadinessFixture(t, { ok: true }, [{ path: 'ok', type: 'boolean', required: true }]);
+  const root = await runReadinessFixture(t, { ok: true }, [
+    { path: 'ok', type: 'boolean', required: true },
+  ]);
   assert.deepEqual(root.resolved.unresolvedClaimGroupIds, []);
   assert.equal(root.readiness.outcome, 'candidate-ready');
 
-  const nested = await runReadinessFixture(t, { items: [{ id: 1 }] }, [{ path: 'items', type: 'array', required: true }, { path: 'items[].id', type: 'integer', required: true }]);
+  const nested = await runReadinessFixture(t, { items: [{ id: 1 }] }, [
+    { path: 'items', type: 'array', required: true },
+    { path: 'items[].id', type: 'integer', required: true },
+  ]);
   assert.deepEqual(nested.resolved.unresolvedClaimGroupIds, []);
   assert.equal(nested.readiness.outcome, 'candidate-ready');
 });
 
 test('undocumented runtime containers remain unresolved rather than becoming contract facts', async (t) => {
-  const run = await runReadinessFixture(t, { ok: true, extra: { a: 1 } }, [{ path: 'ok', type: 'boolean', required: true }]);
-  assert.ok(run.unresolvedSubjects.some((id) => id.endsWith('#response-field:extra:type')), run.unresolvedSubjects.join());
-  assert.ok(!run.unresolvedSubjects.some((id) => id.endsWith('#response-field:$:type')));
+  const run = await runReadinessFixture(t, { ok: true, extra: { a: 1 } }, [
+    { path: 'ok', type: 'boolean', required: true },
+  ]);
+  assert.ok(
+    run.unresolvedSubjects.some((id) =>
+      id.endsWith('#response-field:extra:type'),
+    ),
+    run.unresolvedSubjects.join(),
+  );
+  assert.ok(
+    !run.unresolvedSubjects.some((id) => id.endsWith('#response-field:$:type')),
+  );
   assert.notEqual(run.readiness.outcome, 'candidate-ready');
 });
 
@@ -453,25 +989,52 @@ test('a completed run exits 0 even when release readiness is blocked', async (t)
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'doc-validator-exit-'));
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-exit-'),
+  );
   t.after(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(workDir, { recursive: true, force: true });
   });
-  await fs.writeFile(path.join(workDir, 'manual.json'), JSON.stringify({ schemaVersion: '1.0.0', operations: [{
-    endpoint: { method: 'GET', path: '/widgets' }, requestExamples: [{ url: `${origin}/widgets` }],
-  }] }));
+  await fs.writeFile(
+    path.join(workDir, 'manual.json'),
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [
+        {
+          endpoint: { method: 'GET', path: '/widgets' },
+          requestExamples: [{ url: `${origin}/widgets` }],
+        },
+      ],
+    }),
+  );
   const configPath = path.join(workDir, 'config.json');
-  await fs.writeFile(configPath, JSON.stringify({
-    apiBaseUrl: origin,
-    outputDir: path.join(workDir, 'out'),
-    sources: [{ id: 'manual', kind: 'manual/contract', location: path.join(workDir, 'manual.json') }],
-    acceptance: { classifier: 'http-status' },
-    probe: { maxGeneratedPerEndpoint: 0 },
-    request: { retries: 0, minIntervalMsPerHost: 0 },
-  }));
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      apiBaseUrl: origin,
+      outputDir: path.join(workDir, 'out'),
+      sources: [
+        {
+          id: 'manual',
+          kind: 'manual/contract',
+          location: path.join(workDir, 'manual.json'),
+        },
+      ],
+      acceptance: { classifier: 'http-status' },
+      probe: { maxGeneratedPerEndpoint: 0 },
+      request: { retries: 0, minIntervalMsPerHost: 0 },
+    }),
+  );
   // execFile rejects on a non-zero exit, so resolving is the exit-status assertion.
-  await execFileAsync(process.execPath, [cliPath, '--config', configPath], { timeout: 60_000, cwd: workDir });
-  assert.equal((await readJson(path.join(workDir, 'out', 'release-readiness.json'))).outcome, 'blocked');
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+    cwd: workDir,
+  });
+  assert.equal(
+    (await readJson(path.join(workDir, 'out', 'release-readiness.json')))
+      .outcome,
+    'blocked',
+  );
 });

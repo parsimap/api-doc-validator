@@ -8,33 +8,57 @@ export interface RecordedCodeBlock {
   requestCandidate?: boolean;
 }
 
-type ContractEvidenceView = Pick<DocumentationContract, 'endpoint' | 'sampleRequests' | 'sampleResponses' | 'source'>;
+type ContractEvidenceView = Pick<
+  DocumentationContract,
+  'endpoint' | 'sampleRequests' | 'sampleResponses' | 'source'
+>;
 
 function codeReferences(items: readonly object[] | undefined): Set<string> {
-  return new Set((items ?? [])
-    .map((item) => String((item as { evidence?: { source?: unknown } }).evidence?.source ?? ''))
-    .filter((reference) => reference.startsWith('code:')));
+  return new Set(
+    (items ?? [])
+      .map((item) =>
+        String(
+          (item as { evidence?: { source?: unknown } }).evidence?.source ?? '',
+        ),
+      )
+      .filter((reference) => reference.startsWith('code:')),
+  );
 }
 
 /**
  * Request-like code blocks that did not become executable requests. Blocks a request selector
  * excludes and blocks already parsed as response examples are not request examples.
  */
-export function unparsedRequestCodeBlocks(contract: ContractEvidenceView): RecordedCodeBlock[] {
-  const blocks = ((contract.source ?? {}) as { codeBlocks?: RecordedCodeBlock[] }).codeBlocks ?? [];
+export function unparsedRequestCodeBlocks(
+  contract: ContractEvidenceView,
+): RecordedCodeBlock[] {
+  const blocks =
+    ((contract.source ?? {}) as { codeBlocks?: RecordedCodeBlock[] })
+      .codeBlocks ?? [];
   const parsedRequestBlocks = codeReferences(contract.sampleRequests);
   const parsedResponseBlocks = codeReferences(contract.sampleResponses);
   return blocks.filter((block) => {
     const reference = `code:${block.index}`;
-    if (block.requestCandidate === false || parsedResponseBlocks.has(reference)) return false;
-    const looksLikeRequest = /request|example/i.test(block.heading ?? '') || /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(block.text ?? '');
+    if (block.requestCandidate === false || parsedResponseBlocks.has(reference))
+      return false;
+    const looksLikeRequest =
+      /request|example/i.test(block.heading ?? '') ||
+      /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(
+        block.text ?? '',
+      );
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });
 }
 
 /** Distinct `METHOD path` identities the page offered for its operation, including the parsed requests. */
-export function endpointIdentityCandidates(contract: ContractEvidenceView): Set<string> {
-  const alternatives = ((contract.endpoint as { alternatives?: Array<{ method?: string; raw?: string }> } | undefined)?.alternatives ?? []);
+export function endpointIdentityCandidates(
+  contract: ContractEvidenceView,
+): Set<string> {
+  const alternatives =
+    (
+      contract.endpoint as
+        { alternatives?: Array<{ method?: string; raw?: string }> } | undefined
+    )?.alternatives ?? [];
   const requestIdentities = (contract.sampleRequests ?? []).map((request) => {
     try {
       return `${request.method ?? 'GET'} ${new URL(request.url).pathname}`;
@@ -43,7 +67,9 @@ export function endpointIdentityCandidates(contract: ContractEvidenceView): Set<
     }
   });
   return new Set([
-    ...alternatives.map((candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`),
+    ...alternatives.map(
+      (candidate) => `${candidate.method ?? '?'} ${candidate.raw ?? '?'}`,
+    ),
     ...requestIdentities,
   ]);
 }
@@ -54,7 +80,9 @@ export function endpointIdentityCandidates(contract: ContractEvidenceView): Set<
  * the extractor failed to read and named one operation: otherwise the guess may be a different
  * request, or a different operation, than the one documented.
  */
-export function synthesizedBaselineBlocker(contract: ContractEvidenceView): string | null {
+export function synthesizedBaselineBlocker(
+  contract: ContractEvidenceView,
+): string | null {
   if (contract.sampleRequests?.length) return null;
   const unparsed = unparsedRequestCodeBlocks(contract).length;
   if (unparsed) {

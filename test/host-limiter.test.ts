@@ -4,15 +4,29 @@ import { loadConfig } from '../src/config.js';
 import { createHttpExecutor } from '../src/http.js';
 
 async function limiterConfig() {
-  const base = await loadConfig(undefined, { docsRoot: 'https://docs.example.test/', apiBaseUrl: 'https://api.example.test/', dryRun: false });
-  return { ...base, request: { ...base.request, retries: 0, timeoutMs: 1000, minIntervalMsPerHost: 100 } };
+  const base = await loadConfig(undefined, {
+    docsRoot: 'https://docs.example.test/',
+    apiBaseUrl: 'https://api.example.test/',
+    dryRun: false,
+  });
+  return {
+    ...base,
+    request: {
+      ...base.request,
+      retries: 0,
+      timeoutMs: 1000,
+      minIntervalMsPerHost: 100,
+    },
+  };
 }
 
 function virtualTime() {
   let current = 0;
   return {
     now: () => current,
-    sleep: async (milliseconds: number) => { current += milliseconds; },
+    sleep: async (milliseconds: number) => {
+      current += milliseconds;
+    },
   };
 }
 
@@ -22,13 +36,28 @@ test('same-host requests start at the configured virtual-time interval', async (
   const executor = createHttpExecutor(await limiterConfig(), {
     nowMs: time.now,
     sleep: time.sleep,
-    fetch: async () => { starts.push(time.now()); return new Response('ok', { status: 200 }); },
+    fetch: async () => {
+      starts.push(time.now());
+      return new Response('ok', { status: 200 });
+    },
   });
 
   await Promise.all([
-    executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} }),
-    executor.execute({ method: 'GET', url: 'https://api.example.test/two', headers: {} }),
-    executor.execute({ method: 'GET', url: 'https://api.example.test/three', headers: {} }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/one',
+      headers: {},
+    }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/two',
+      headers: {},
+    }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/three',
+      headers: {},
+    }),
   ]);
 
   assert.deepEqual(starts, [0, 100, 200]);
@@ -47,8 +76,16 @@ test('different hosts do not share a throttle queue', async () => {
   });
 
   await Promise.all([
-    executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} }),
-    executor.execute({ method: 'GET', url: 'https://other.example.test/two', headers: {} }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/one',
+      headers: {},
+    }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://other.example.test/two',
+      headers: {},
+    }),
   ]);
 
   assert.deepEqual(starts, [
@@ -74,7 +111,11 @@ test('every redirect hop enters the same host throttle queue', async () => {
     },
   });
 
-  await executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} });
+  await executor.execute({
+    method: 'GET',
+    url: 'https://api.example.test/one',
+    headers: {},
+  });
 
   assert.deepEqual(starts, [
     { path: '/one', at: 0 },
@@ -98,8 +139,16 @@ test('initial throttle wait is outside the attempt timeout and latency window', 
     },
   });
 
-  const first = await executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} });
-  const second = await executor.execute({ method: 'GET', url: 'https://api.example.test/two', headers: {} });
+  const first = await executor.execute({
+    method: 'GET',
+    url: 'https://api.example.test/one',
+    headers: {},
+  });
+  const second = await executor.execute({
+    method: 'GET',
+    url: 'https://api.example.test/two',
+    headers: {},
+  });
 
   assert.deepEqual(signals, [false, false]);
   assert.equal(first.response.status, 200);
@@ -124,8 +173,16 @@ test('a failed request does not retain the host queue', async () => {
   });
 
   const [failed, succeeded] = await Promise.all([
-    executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} }),
-    executor.execute({ method: 'GET', url: 'https://api.example.test/two', headers: {} }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/one',
+      headers: {},
+    }),
+    executor.execute({
+      method: 'GET',
+      url: 'https://api.example.test/two',
+      headers: {},
+    }),
   ]);
 
   assert.deepEqual(starts, [0, 100]);
@@ -145,6 +202,10 @@ test('an injected dispatcher is passed only when explicitly configured', async (
       return new Response('ok', { status: 200 });
     },
   });
-  await executor.execute({ method: 'GET', url: 'https://api.example.test/one', headers: {} });
+  await executor.execute({
+    method: 'GET',
+    url: 'https://api.example.test/one',
+    headers: {},
+  });
   assert.deepEqual(seen, [dispatcher]);
 });

@@ -1,5 +1,12 @@
-import type { DocumentationPage, Endpoint, PostmanCollectionEvidence } from '../types.js';
-import type { ExtractionDiagnostic, ExtractionResult } from '../evidence/model.js';
+import type {
+  DocumentationPage,
+  Endpoint,
+  PostmanCollectionEvidence,
+} from '../types.js';
+import type {
+  ExtractionDiagnostic,
+  ExtractionResult,
+} from '../evidence/model.js';
 import type { HtmlExtractionSettings } from '../configuration/model.js';
 import type { ConfiguredSourceReference } from './configured.js';
 import type { ManualContractDocument } from '../contracts/manual-contract.js';
@@ -21,7 +28,10 @@ export interface DocumentationAdapter {
   name: string;
   version: string;
   canHandle(input: DocumentationPage): boolean | Confidence;
-  extract(input: DocumentationPage, context: AdapterContext): Promise<ExtractionResult>;
+  extract(
+    input: DocumentationPage,
+    context: AdapterContext,
+  ): Promise<ExtractionResult>;
 }
 
 export type HandlerTier = 'registered' | 'built-in-format' | 'fallback';
@@ -44,7 +54,11 @@ export interface SourceInput {
   selectedAdapter?: string;
   htmlSettings?: HtmlExtractionSettings;
   configuredSource?: ConfiguredSourceReference;
-  manualContract?: { locator: string; revision: string; document: ManualContractDocument };
+  manualContract?: {
+    locator: string;
+    revision: string;
+    document: ManualContractDocument;
+  };
   openapiDocument?: OpenApiDocumentInput;
   document?: SourceDocument;
 }
@@ -57,7 +71,10 @@ export interface EvidenceProvider {
   name: string;
   version: string;
   canHandle(input: SourceInput): boolean | Confidence;
-  extract(input: SourceInput, context: EvidenceProviderContext): Promise<ExtractionResult>;
+  extract(
+    input: SourceInput,
+    context: EvidenceProviderContext,
+  ): Promise<ExtractionResult>;
 }
 
 export interface SelectedHandler<T> {

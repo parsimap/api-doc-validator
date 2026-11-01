@@ -1,12 +1,26 @@
 import { normalizeWhitespace, unique } from './util.js';
-import type { DocumentationContract, OptionalJsonValue, OptionalScalar } from './types.js';
+import type {
+  DocumentationContract,
+  OptionalJsonValue,
+  OptionalScalar,
+} from './types.js';
 
-const SIMPLE_TYPES = new Set(['string', 'boolean', 'bool', 'number', 'integer', 'int', 'object', 'json', 'array']);
+const SIMPLE_TYPES = new Set([
+  'string',
+  'boolean',
+  'bool',
+  'number',
+  'integer',
+  'int',
+  'object',
+  'json',
+  'array',
+]);
 
 // Extended Arabic-Indic (Persian, U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits map to ASCII.
 export function normalizeDigits(value: OptionalScalar): string {
   return String(value)
-    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06F0))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
 }
 
@@ -36,14 +50,17 @@ export function isQuotedLiteral(value: OptionalScalar): boolean {
 
 function rawLiteralParts(rawType: OptionalScalar): string[] {
   const raw = arrayInnerType(rawType) ?? normalizeWhitespace(rawType);
-  if (raw.includes('|')) return raw.split('|').map(normalizeWhitespace).filter(Boolean);
+  if (raw.includes('|'))
+    return raw.split('|').map(normalizeWhitespace).filter(Boolean);
   return isQuotedLiteral(raw) ? [raw] : [];
 }
 
 export function parseUnionValues(rawType: string): string[] {
-  return unique(rawLiteralParts(rawType)
-    .map((part) => part.replace(/^["'`]|["'`]$/g, ''))
-    .filter(Boolean));
+  return unique(
+    rawLiteralParts(rawType)
+      .map((part) => part.replace(/^["'`]|["'`]$/g, ''))
+      .filter(Boolean),
+  );
 }
 
 export function isTypeExpression(value: OptionalScalar): boolean {
@@ -53,10 +70,19 @@ export function isTypeExpression(value: OptionalScalar): boolean {
   if (arrayInnerType(raw)) return true;
   if (isQuotedLiteral(raw)) return true;
   const values = parseUnionValues(raw);
-  return values.length >= 2 && values.every((v) => /^-?\d+(?:\.\d+)?$/.test(normalizeDigits(v)) || /^[A-Za-z_][\w.-]*$/.test(v));
+  return (
+    values.length >= 2 &&
+    values.every(
+      (v) =>
+        /^-?\d+(?:\.\d+)?$/.test(normalizeDigits(v)) ||
+        /^[A-Za-z_][\w.-]*$/.test(v),
+    )
+  );
 }
 
-export function normalizeDocumentedType(rawType: OptionalScalar): string | undefined {
+export function normalizeDocumentedType(
+  rawType: OptionalScalar,
+): string | undefined {
   const raw = normalizeWhitespace(rawType);
   const lower = raw.toLowerCase();
   if (/^array(?:\s*<|\s*\[|$)/i.test(raw)) return 'array';
@@ -78,10 +104,16 @@ export function normalizeDocumentedType(rawType: OptionalScalar): string | undef
   return lower || undefined;
 }
 
-export function normalizeDocumentedValue(value: OptionalJsonValue, declaredType?: string): OptionalJsonValue {
+export function normalizeDocumentedValue(
+  value: OptionalJsonValue,
+  declaredType?: string,
+): OptionalJsonValue {
   if (value === undefined || value === null) return value;
   const type = normalizeDocumentedType(declaredType) ?? declaredType;
-  const text = typeof value === 'string' ? normalizeDigits(normalizeWhitespace(value)) : String(value);
+  const text =
+    typeof value === 'string'
+      ? normalizeDigits(normalizeWhitespace(value))
+      : String(value);
 
   if (type === 'boolean') {
     if (typeof value === 'boolean') return value;
@@ -108,18 +140,28 @@ export function normalizeDocumentedValue(value: OptionalJsonValue, declaredType?
     return value;
   }
 
-  if (type === 'string') return typeof value === 'string' ? value : String(value);
+  if (type === 'string')
+    return typeof value === 'string' ? value : String(value);
 
   if ((type === 'array' || type === 'object') && typeof value === 'string') {
     try {
       const parsed = JSON.parse(value);
-      if (type === 'array' ? Array.isArray(parsed) : parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-    } catch { /* retain non-JSON documented examples */ }
+      if (
+        type === 'array'
+          ? Array.isArray(parsed)
+          : parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      )
+        return parsed;
+    } catch {
+      /* retain non-JSON documented examples */
+    }
   }
   return value;
 }
 
-export function normalizeDocumentedContractValues(contract: DocumentationContract): DocumentationContract {
+export function normalizeDocumentedContractValues(
+  contract: DocumentationContract,
+): DocumentationContract {
   const parameters = (contract.parameters ?? []).map((parameter) => ({
     ...parameter,
     example: normalizeDocumentedValue(parameter.example, parameter.type),
@@ -127,10 +169,16 @@ export function normalizeDocumentedContractValues(contract: DocumentationContrac
     min: normalizeDocumentedValue(parameter.min, parameter.type),
     max: normalizeDocumentedValue(parameter.max, parameter.type),
     allowedValues: parameter.allowedValues
-      ? unique(parameter.allowedValues.map((value) => normalizeDocumentedValue(value, parameter.type)))
+      ? unique(
+          parameter.allowedValues.map((value) =>
+            normalizeDocumentedValue(value, parameter.type),
+          ),
+        )
       : undefined,
   }));
-  const documentedResponseFields = (contract.documentedResponseFields ?? []).map((field) => ({
+  const documentedResponseFields = (
+    contract.documentedResponseFields ?? []
+  ).map((field) => ({
     ...field,
     example: normalizeDocumentedValue(field.example, field.type),
   }));
@@ -141,6 +189,11 @@ export function documentedArrayItemType(rawType: string): string | undefined {
   const inner = arrayInnerType(rawType);
   if (!inner) return undefined;
   const normalized = normalizeDocumentedType(inner);
-  if (['string', 'boolean', 'integer', 'number', 'array', 'object'].includes(normalized)) return normalized;
+  if (
+    ['string', 'boolean', 'integer', 'number', 'array', 'object'].includes(
+      normalized,
+    )
+  )
+    return normalized;
   return 'object';
 }

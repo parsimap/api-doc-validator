@@ -14,7 +14,9 @@ import { validateOutputPackageReferences } from '../src/output/package-integrity
 
 const execFileAsync = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
-const pluginModule = fileURLToPath(new URL('../../examples/plugins/acme/plugin.mjs', import.meta.url));
+const pluginModule = fileURLToPath(
+  new URL('../../examples/plugins/acme/plugin.mjs', import.meta.url),
+);
 const clientSecret = 'acme-client-secret-5b8e21';
 const accessToken = 'acme-access-token-9f2c44';
 
@@ -41,7 +43,13 @@ interface AcmeServer {
 }
 
 async function startAcme(): Promise<AcmeServer> {
-  const state = { tokenRequests: 0, apiRequests: [] as string[], failTokens: false, activeApiRequests: 0, maxActiveApiRequests: 0 };
+  const state = {
+    tokenRequests: 0,
+    apiRequests: [] as string[],
+    failTokens: false,
+    activeApiRequests: 0,
+    maxActiveApiRequests: 0,
+  };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://acme.invalid');
     if (pages[url.pathname]) {
@@ -53,21 +61,40 @@ async function startAcme(): Promise<AcmeServer> {
       state.tokenRequests += 1;
       let body = '';
       for await (const chunk of request) body += chunk;
-      const granted = !state.failTokens && JSON.parse(body).client_secret === clientSecret;
-      response.writeHead(granted ? 200 : 500, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(granted ? { access_token: accessToken, expires_in: 600 } : { error: 'unavailable' }));
+      const granted =
+        !state.failTokens && JSON.parse(body).client_secret === clientSecret;
+      response.writeHead(granted ? 200 : 500, {
+        'content-type': 'application/json',
+      });
+      response.end(
+        JSON.stringify(
+          granted
+            ? { access_token: accessToken, expires_in: 600 }
+            : { error: 'unavailable' },
+        ),
+      );
       return;
     }
     if (url.pathname.startsWith('/v1/')) {
       state.apiRequests.push(`${request.method} ${url.pathname}${url.search}`);
       state.activeApiRequests += 1;
-      state.maxActiveApiRequests = Math.max(state.maxActiveApiRequests, state.activeApiRequests);
+      state.maxActiveApiRequests = Math.max(
+        state.maxActiveApiRequests,
+        state.activeApiRequests,
+      );
       await new Promise((resolve) => setTimeout(resolve, 15));
-      const authorized = request.headers.authorization === `Bearer ${accessToken}`;
+      const authorized =
+        request.headers.authorization === `Bearer ${accessToken}`;
       const versioned = request.headers['x-acme-api-version'] === '2024-06';
       response.writeHead(200, { 'content-type': 'application/json' });
       // The API reflects the caller's credential, as some real APIs do; it must still never be persisted.
-      response.end(JSON.stringify({ result: { code: authorized && versioned ? 0 : 401 }, orders: [], caller: request.headers.authorization ?? null }));
+      response.end(
+        JSON.stringify({
+          result: { code: authorized && versioned ? 0 : 401 },
+          orders: [],
+          caller: request.headers.authorization ?? null,
+        }),
+      );
       state.activeApiRequests -= 1;
       return;
     }
@@ -76,36 +103,62 @@ async function startAcme(): Promise<AcmeServer> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return Object.assign(state, { origin, close: () => new Promise<void>((resolve) => {
-    server.closeAllConnections();
-    server.close(() => resolve());
-  }) }) as AcmeServer;
+  return Object.assign(state, {
+    origin,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  }) as AcmeServer;
 }
 
-async function runAcme(server: AcmeServer, workDir: string, name: string, dryRun: boolean): Promise<string> {
+async function runAcme(
+  server: AcmeServer,
+  workDir: string,
+  name: string,
+  dryRun: boolean,
+): Promise<string> {
   const outputDir = path.join(workDir, name);
   const catalog = path.join(workDir, 'catalog.txt');
-  await fs.writeFile(catalog, '# Acme operation catalog\nGET /v1/customers locale:string\n');
+  await fs.writeFile(
+    catalog,
+    '# Acme operation catalog\nGET /v1/customers locale:string\n',
+  );
   const configPath = path.join(workDir, `${name}.config.json`);
-  await fs.writeFile(configPath, JSON.stringify({
-    sources: [
-      { id: 'docs', kind: 'documentation/html', location: `${server.origin}/docs/` },
-      { id: 'catalog', kind: 'acme/catalog', location: catalog },
-    ],
-    apiBaseUrl: `${server.origin}/`,
-    outputDir,
-    dryRun,
-    maxPages: 10,
-    request: { timeoutMs: 5000, retries: 0, concurrency: 2, minIntervalMsPerHost: 0 },
-    auth: { type: 'plugin', provider: 'acme-token' },
-    acceptance: { classifier: 'acme-envelope' },
-    plugins: [{
-      module: pluginModule,
-      options: { tokenUrl: `${server.origin}/oauth/token` },
-      allowNetwork: true,
-      secrets: { ACME_CLIENT_SECRET: '${ACME_CLIENT_SECRET}' },
-    }],
-  }));
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      sources: [
+        {
+          id: 'docs',
+          kind: 'documentation/html',
+          location: `${server.origin}/docs/`,
+        },
+        { id: 'catalog', kind: 'acme/catalog', location: catalog },
+      ],
+      apiBaseUrl: `${server.origin}/`,
+      outputDir,
+      dryRun,
+      maxPages: 10,
+      request: {
+        timeoutMs: 5000,
+        retries: 0,
+        concurrency: 2,
+        minIntervalMsPerHost: 0,
+      },
+      auth: { type: 'plugin', provider: 'acme-token' },
+      acceptance: { classifier: 'acme-envelope' },
+      plugins: [
+        {
+          module: pluginModule,
+          options: { tokenUrl: `${server.origin}/oauth/token` },
+          allowNetwork: true,
+          secrets: { ACME_CLIENT_SECRET: '${ACME_CLIENT_SECRET}' },
+        },
+      ],
+    }),
+  );
   await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
     cwd: workDir,
     timeout: 90_000,
@@ -119,20 +172,38 @@ async function readJson(file: string): Promise<Record<string, any>> {
 }
 
 async function filesUnder(directory: string): Promise<string[]> {
-  const entries = await fs.readdir(directory, { withFileTypes: true, recursive: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
+  const entries = await fs.readdir(directory, {
+    withFileTypes: true,
+    recursive: true,
+  });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-async function operations(outputDir: string): Promise<Map<string, Record<string, any>>> {
+async function operations(
+  outputDir: string,
+): Promise<Map<string, Record<string, any>>> {
   const inventory = await readJson(path.join(outputDir, 'inventory.json'));
-  return new Map(inventory.operations.map((operation: Record<string, any>) => [operation.operationId, operation]));
+  return new Map(
+    inventory.operations.map((operation: Record<string, any>) => [
+      operation.operationId,
+      operation,
+    ]),
+  );
 }
 
 async function assertNoSecrets(outputDir: string): Promise<void> {
   for (const file of await filesUnder(outputDir)) {
     const text = await fs.readFile(file, 'utf8');
-    assert.ok(!text.includes(clientSecret), `${file} contains the client secret`);
-    assert.ok(!text.includes(accessToken), `${file} contains the acquired access token`);
+    assert.ok(
+      !text.includes(clientSecret),
+      `${file} contains the client secret`,
+    );
+    assert.ok(
+      !text.includes(accessToken),
+      `${file} contains the acquired access token`,
+    );
   }
 }
 
@@ -148,34 +219,101 @@ test('the example plugin runs through a dry run without network activity beyond 
     const plugins = await readJson(path.join(outputDir, 'plugins.json'));
     assert.deepEqual(validateArtifact(PLUGINS_SCHEMA_PATH, plugins), []);
     assert.equal(plugins.plugins[0].name, 'acme-validator-plugin');
-    assert.deepEqual(plugins.plugins[0].extensions.map((extension: { kind: string }) => extension.kind), ['documentation-adapter', 'evidence-provider', 'request-builder', 'authentication-provider', 'acceptance-classifier', 'probe-provider']);
-    assert.deepEqual(plugins.plugins[0].requires, { network: true, credentials: ['ACME_CLIENT_SECRET'] });
+    assert.deepEqual(
+      plugins.plugins[0].extensions.map(
+        (extension: { kind: string }) => extension.kind,
+      ),
+      [
+        'documentation-adapter',
+        'evidence-provider',
+        'request-builder',
+        'authentication-provider',
+        'acceptance-classifier',
+        'probe-provider',
+      ],
+    );
+    assert.deepEqual(plugins.plugins[0].requires, {
+      network: true,
+      credentials: ['ACME_CLIENT_SECRET'],
+    });
     assert.deepEqual(plugins.diagnostics, []);
 
     const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-    assert.deepEqual(manifest.plugins, [{ name: 'acme-validator-plugin', version: '1.0.0', apiVersion: '1.0' }]);
+    assert.deepEqual(manifest.plugins, [
+      { name: 'acme-validator-plugin', version: '1.0.0', apiVersion: '1.0' },
+    ]);
     assert.equal(manifest.artifacts.plugins, 'plugins.json');
-    assert.deepEqual(manifest.configuration.authentication, { type: 'plugin', provider: 'acme-token', headerNames: [], queryNames: [] });
-    assert.deepEqual(manifest.configuration.acceptance, { classifier: 'acme-envelope' });
-    assert.ok(manifest.providers.some((provider: { name: string }) => provider.name === 'acme-catalog'));
+    assert.deepEqual(manifest.configuration.authentication, {
+      type: 'plugin',
+      provider: 'acme-token',
+      headerNames: [],
+      queryNames: [],
+    });
+    assert.deepEqual(manifest.configuration.acceptance, {
+      classifier: 'acme-envelope',
+    });
+    assert.ok(
+      manifest.providers.some(
+        (provider: { name: string }) => provider.name === 'acme-catalog',
+      ),
+    );
 
     const byOperation = await operations(outputDir);
-    assert.deepEqual([...byOperation.keys()].sort(), ['operation:get:/v1/customers', 'operation:get:/v1/orders', 'operation:get:/v1/orders/{orderId}']);
+    assert.deepEqual([...byOperation.keys()].sort(), [
+      'operation:get:/v1/customers',
+      'operation:get:/v1/orders',
+      'operation:get:/v1/orders/{orderId}',
+    ]);
 
     const sources = await readJson(path.join(outputDir, 'sources.json'));
-    const attributed = sources.sources.filter((source: { plugin?: { name: string } }) => source.plugin?.name === 'acme-validator-plugin');
-    assert.deepEqual(attributed.map((source: { kind: string }) => source.kind).sort(), ['acme/catalog', 'acme/catalog', 'documentation/html']);
+    const attributed = sources.sources.filter(
+      (source: { plugin?: { name: string } }) =>
+        source.plugin?.name === 'acme-validator-plugin',
+    );
+    assert.deepEqual(
+      attributed.map((source: { kind: string }) => source.kind).sort(),
+      ['acme/catalog', 'acme/catalog', 'documentation/html'],
+    );
     const ledger = await readJson(path.join(outputDir, 'evidence-ledger.json'));
-    const pageSource = attributed.find((source: { kind: string }) => source.kind === 'documentation/html');
-    assert.ok(ledger.evidence.filter((item: { source: { sourceId: string } }) => item.source.sourceId === pageSource.id).every((item: { provenance: { adapter: string } }) => item.provenance.adapter === 'acme-docs'));
+    const pageSource = attributed.find(
+      (source: { kind: string }) => source.kind === 'documentation/html',
+    );
+    assert.ok(
+      ledger.evidence
+        .filter(
+          (item: { source: { sourceId: string } }) =>
+            item.source.sourceId === pageSource.id,
+        )
+        .every(
+          (item: { provenance: { adapter: string } }) =>
+            item.provenance.adapter === 'acme-docs',
+        ),
+    );
 
-    const plan = await readJson(path.join(outputDir, byOperation.get('operation:get:/v1/orders')!.artifacts.probePlan));
+    const plan = await readJson(
+      path.join(
+        outputDir,
+        byOperation.get('operation:get:/v1/orders')!.artifacts.probePlan,
+      ),
+    );
     assert.equal(plan.mode, 'dry-run');
     assert.ok(plan.baseline.headerNames.includes('x-acme-api-version'));
     assert.ok(!plan.baseline.headerNames.includes('authorization'));
-    const pluginCases = plan.cases.filter((testCase: { origin?: unknown }) => testCase.origin);
-    assert.deepEqual(pluginCases.map((testCase: { origin: { probeId: string } }) => testCase.origin.probeId), ['locale-fa-ir', 'locale-de-de']);
-    assert.match(plan.omitted.find((entry: { id: string }) => entry.id.endsWith('locale-en-us')).reason, /duplicates documented-example-1/);
+    const pluginCases = plan.cases.filter(
+      (testCase: { origin?: unknown }) => testCase.origin,
+    );
+    assert.deepEqual(
+      pluginCases.map(
+        (testCase: { origin: { probeId: string } }) => testCase.origin.probeId,
+      ),
+      ['locale-fa-ir', 'locale-de-de'],
+    );
+    assert.match(
+      plan.omitted.find((entry: { id: string }) =>
+        entry.id.endsWith('locale-en-us'),
+      ).reason,
+      /duplicates documented-example-1/,
+    );
     await assertNoSecrets(outputDir);
   } finally {
     await server.close();
@@ -188,26 +326,68 @@ test('the example plugin authenticates once, classifies responses, and runs its 
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acme-plugin-'));
     const outputDir = await runAcme(server, workDir, 'live', false);
     assert.equal(server.tokenRequests, 1);
-    assert.equal(server.maxActiveApiRequests, 2, 'the configured concurrency is reached but never exceeded');
+    assert.equal(
+      server.maxActiveApiRequests,
+      2,
+      'the configured concurrency is reached but never exceeded',
+    );
     assert.ok(server.apiRequests.includes('GET /v1/orders/o-1'));
-    assert.ok(server.apiRequests.some((request) => request.startsWith('GET /v1/orders?') && request.includes('locale=fa-IR')));
+    assert.ok(
+      server.apiRequests.some(
+        (request) =>
+          request.startsWith('GET /v1/orders?') &&
+          request.includes('locale=fa-IR'),
+      ),
+    );
     assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
 
     const byOperation = await operations(outputDir);
     const orders = byOperation.get('operation:get:/v1/orders')!;
     assert.equal(orders.validationResult, 'pass');
-    const evidenceIndex = await readJson(path.join(outputDir, orders.artifacts.evidenceIndex));
-    const executions = await Promise.all(evidenceIndex.executions.map((entry: { artifact: string }) => readJson(path.join(outputDir, path.dirname(path.dirname(orders.artifacts.evidenceIndex)), entry.artifact))));
+    const evidenceIndex = await readJson(
+      path.join(outputDir, orders.artifacts.evidenceIndex),
+    );
+    const executions = await Promise.all(
+      evidenceIndex.executions.map((entry: { artifact: string }) =>
+        readJson(
+          path.join(
+            outputDir,
+            path.dirname(path.dirname(orders.artifacts.evidenceIndex)),
+            entry.artifact,
+          ),
+        ),
+      ),
+    );
     assert.ok(executions.length >= 3);
     for (const execution of executions) {
-      assert.equal(execution.validation.acceptance.result, 'accepted', execution.id);
-      assert.deepEqual(execution.validation.acceptance.classifier, { name: 'acme-envelope', plugin: 'acme-validator-plugin' });
-      assert.equal(execution.validation.acceptance.classification, 'envelope-success');
+      assert.equal(
+        execution.validation.acceptance.result,
+        'accepted',
+        execution.id,
+      );
+      assert.deepEqual(execution.validation.acceptance.classifier, {
+        name: 'acme-envelope',
+        plugin: 'acme-validator-plugin',
+      });
+      assert.equal(
+        execution.validation.acceptance.classification,
+        'envelope-success',
+      );
     }
-    assert.ok(executions.some((execution) => execution.rule === 'plugin:acme-locales' && execution.probe.plugin === 'acme-validator-plugin'));
+    assert.ok(
+      executions.some(
+        (execution) =>
+          execution.rule === 'plugin:acme-locales' &&
+          execution.probe.plugin === 'acme-validator-plugin',
+      ),
+    );
 
     const manifest = await readJson(path.join(outputDir, 'manifest.json'));
-    assert.ok(!manifest.warnings.some((warning: { code: string }) => warning.code === 'PLUGIN_FAILURES'));
+    assert.ok(
+      !manifest.warnings.some(
+        (warning: { code: string }) => warning.code === 'PLUGIN_FAILURES',
+      ),
+    );
     await assertNoSecrets(outputDir);
   } finally {
     await server.close();
@@ -220,36 +400,81 @@ test('a recoverable plugin failure completes the run and is reported where it ap
   try {
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'acme-plugin-'));
     const outputDir = await runAcme(server, workDir, 'failing', false);
-    assert.equal(server.tokenRequests, 1, 'a failed acquisition is not retried');
-    assert.deepEqual(server.apiRequests, [], 'no unauthenticated request is sent');
+    assert.equal(
+      server.tokenRequests,
+      1,
+      'a failed acquisition is not retried',
+    );
+    assert.deepEqual(
+      server.apiRequests,
+      [],
+      'no unauthenticated request is sent',
+    );
     assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
 
     const plugins = await readJson(path.join(outputDir, 'plugins.json'));
     assert.deepEqual(validateArtifact(PLUGINS_SCHEMA_PATH, plugins), []);
-    const affected = plugins.diagnostics.map((diagnostic: { operationId: string }) => diagnostic.operationId).sort();
-    assert.deepEqual(affected, ['operation:get:/v1/customers', 'operation:get:/v1/orders', 'operation:get:/v1/orders/{orderId}']);
+    const affected = plugins.diagnostics
+      .map((diagnostic: { operationId: string }) => diagnostic.operationId)
+      .sort();
+    assert.deepEqual(affected, [
+      'operation:get:/v1/customers',
+      'operation:get:/v1/orders',
+      'operation:get:/v1/orders/{orderId}',
+    ]);
     for (const diagnostic of plugins.diagnostics) {
       assert.equal(diagnostic.code, 'PLUGIN_EXTENSION_FAILED');
-      assert.deepEqual(diagnostic.extension, { kind: 'authentication-provider', name: 'acme-token' });
+      assert.deepEqual(diagnostic.extension, {
+        kind: 'authentication-provider',
+        name: 'acme-token',
+      });
       assert.match(diagnostic.message, /token endpoint returned HTTP 500/);
       assert.ok(diagnostic.endpointReport);
     }
 
     const manifest = await readJson(path.join(outputDir, 'manifest.json'));
     assert.equal(manifest.run.status, 'completed-with-warnings');
-    assert.deepEqual(manifest.warnings.find((warning: { code: string }) => warning.code === 'PLUGIN_FAILURES'), { code: 'PLUGIN_FAILURES', count: 3 });
+    assert.deepEqual(
+      manifest.warnings.find(
+        (warning: { code: string }) => warning.code === 'PLUGIN_FAILURES',
+      ),
+      { code: 'PLUGIN_FAILURES', count: 3 },
+    );
 
     const byOperation = await operations(outputDir);
     const orders = byOperation.get('operation:get:/v1/orders')!;
     assert.ok(orders.pendingDecisionCount >= 1);
-    const report = await readJson(path.join(outputDir, orders.artifacts.report));
-    const decision = report.decisions.find((entry: { id: string }) => entry.id === 'plugin-failure-acme-validator-plugin-authentication-provider-acme-token');
+    const report = await readJson(
+      path.join(outputDir, orders.artifacts.report),
+    );
+    const decision = report.decisions.find(
+      (entry: { id: string }) =>
+        entry.id ===
+        'plugin-failure-acme-validator-plugin-authentication-provider-acme-token',
+    );
     assert.equal(decision.status, 'pending');
-    assert.match(decision.question, /Requests for this operation were not sent/);
+    assert.match(
+      decision.question,
+      /Requests for this operation were not sent/,
+    );
     const decisions = await readJson(path.join(outputDir, 'decisions.json'));
-    assert.ok(decisions.decisions.some((entry: { reportId: string; operationId: string }) => entry.reportId === decision.id && entry.operationId === 'operation:get:/v1/orders'));
-    const evidenceIndex = await readJson(path.join(outputDir, orders.artifacts.evidenceIndex));
-    const first = await readJson(path.join(outputDir, path.dirname(path.dirname(orders.artifacts.evidenceIndex)), evidenceIndex.executions[0].artifact));
+    assert.ok(
+      decisions.decisions.some(
+        (entry: { reportId: string; operationId: string }) =>
+          entry.reportId === decision.id &&
+          entry.operationId === 'operation:get:/v1/orders',
+      ),
+    );
+    const evidenceIndex = await readJson(
+      path.join(outputDir, orders.artifacts.evidenceIndex),
+    );
+    const first = await readJson(
+      path.join(
+        outputDir,
+        path.dirname(path.dirname(orders.artifacts.evidenceIndex)),
+        evidenceIndex.executions[0].artifact,
+      ),
+    );
     assert.equal(first.response.skipped, true);
     assert.match(first.response.reason, /authentication failed/);
     await assertNoSecrets(outputDir);

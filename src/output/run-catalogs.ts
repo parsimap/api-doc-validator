@@ -1,8 +1,14 @@
 import { operationId } from '../evidence/identity.js';
 import type { CompactFinding, Decision, ReportEntry } from '../types.js';
-import { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
+import {
+  DECISIONS_CATALOG_SCHEMA_VERSION,
+  FINDINGS_CATALOG_SCHEMA_VERSION,
+} from './artifact-schemas.js';
 
-export { DECISIONS_CATALOG_SCHEMA_VERSION, FINDINGS_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';
+export {
+  DECISIONS_CATALOG_SCHEMA_VERSION,
+  FINDINGS_CATALOG_SCHEMA_VERSION,
+} from './artifact-schemas.js';
 
 /**
  * Run-level catalog context. `id` is unique within the catalog (`<endpointSlug>/<reportId>`);
@@ -41,10 +47,15 @@ export interface DecisionsCatalog {
 function entryOperationId(entry: ReportEntry): string {
   const method = entry.report.operation?.method;
   const endpointPath = entry.report.operation?.path;
-  return method && endpointPath ? operationId(method, endpointPath) : `operation:unknown:${entry.slug}`;
+  return method && endpointPath
+    ? operationId(method, endpointPath)
+    : `operation:unknown:${entry.slug}`;
 }
 
-export function buildRunCatalogs(entries: readonly ReportEntry[]): { findings: FindingsCatalog; decisions: DecisionsCatalog } {
+export function buildRunCatalogs(entries: readonly ReportEntry[]): {
+  findings: FindingsCatalog;
+  decisions: DecisionsCatalog;
+} {
   const findings: RunFinding[] = [];
   const decisions: RunDecision[] = [];
   for (const entry of entries) {
@@ -55,9 +66,22 @@ export function buildRunCatalogs(entries: readonly ReportEntry[]): { findings: F
       endpointReport: `endpoints/${entry.slug}/report.json`,
     };
     // Endpoint slugs are unique within a run, so qualifying by slug makes every catalog ID unique.
-    const identity = (reportId: string) => ({ id: `${entry.slug}/${reportId}`, reportId });
-    for (const finding of entry.report.findings ?? []) findings.push({ ...structuredClone(finding), ...identity(finding.id), ...context });
-    for (const decision of entry.report.decisions ?? []) decisions.push({ ...structuredClone(decision), ...identity(decision.id), ...context });
+    const identity = (reportId: string) => ({
+      id: `${entry.slug}/${reportId}`,
+      reportId,
+    });
+    for (const finding of entry.report.findings ?? [])
+      findings.push({
+        ...structuredClone(finding),
+        ...identity(finding.id),
+        ...context,
+      });
+    for (const decision of entry.report.decisions ?? [])
+      decisions.push({
+        ...structuredClone(decision),
+        ...identity(decision.id),
+        ...context,
+      });
   }
   return {
     findings: { schemaVersion: FINDINGS_CATALOG_SCHEMA_VERSION, findings },

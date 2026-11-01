@@ -3,24 +3,81 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
 import { parseRequestCode } from './request-parser.js';
-import { deriveSemanticAssertions, parseParameterTokenSection, parseResponseFieldTokenSection } from './html-sections.js';
+import {
+  deriveSemanticAssertions,
+  parseParameterTokenSection,
+  parseResponseFieldTokenSection,
+} from './html-sections.js';
 import { normalizeDocumentedValue } from './value-normalization.js';
 import { arrayContainerPath, canonicalPath } from './path-model.js';
-import type { DocumentedResponseSample, DocumentationContract, DocumentationPage, Endpoint, Evidence, JsonValue, ParameterContract, RequestInput, ResponseField, SemanticToken } from './types.js';
-import type { HeadingRole, HtmlExtractionSettings, ParameterColumnRole, ResponseColumnRole } from './configuration/model.js';
+import type {
+  DocumentedResponseSample,
+  DocumentationContract,
+  DocumentationPage,
+  Endpoint,
+  Evidence,
+  JsonValue,
+  ParameterContract,
+  RequestInput,
+  ResponseField,
+  SemanticToken,
+} from './types.js';
+import type {
+  HeadingRole,
+  HtmlExtractionSettings,
+  ParameterColumnRole,
+  ResponseColumnRole,
+} from './configuration/model.js';
 
-interface Cell { text: string; code: string[] }
-interface ParsedTable { index: number; heading: string; role: 'parameters' | 'response' | 'application-status'; headers: string[]; rawHeaders: string[]; rows: Cell[][] }
-interface CodeText { index: number; heading: string; text: string; requestCandidate?: boolean; responseCandidate?: boolean }
-interface RequestExample extends RequestInput { method: string; url: string; heading: string; evidence: Evidence & { source: string } }
-interface ResponseExample extends DocumentedResponseSample { heading: string; evidence: Evidence }
-interface EndpointCandidate { method: string; raw: string; source: string }
-interface DiscoveredEndpoint extends Endpoint { raw: string; alternatives: Array<{ method?: string; raw: string; source: string }> }
-interface BehavioralStatement { text: string; evidence: Evidence }
+interface Cell {
+  text: string;
+  code: string[];
+}
+interface ParsedTable {
+  index: number;
+  heading: string;
+  role: 'parameters' | 'response' | 'application-status';
+  headers: string[];
+  rawHeaders: string[];
+  rows: Cell[][];
+}
+interface CodeText {
+  index: number;
+  heading: string;
+  text: string;
+  requestCandidate?: boolean;
+  responseCandidate?: boolean;
+}
+interface RequestExample extends RequestInput {
+  method: string;
+  url: string;
+  heading: string;
+  evidence: Evidence & { source: string };
+}
+interface ResponseExample extends DocumentedResponseSample {
+  heading: string;
+  evidence: Evidence;
+}
+interface EndpointCandidate {
+  method: string;
+  raw: string;
+  source: string;
+}
+interface DiscoveredEndpoint extends Endpoint {
+  raw: string;
+  alternatives: Array<{ method?: string; raw: string; source: string }>;
+}
+interface BehavioralStatement {
+  text: string;
+  evidence: Evidence;
+}
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
-const METHOD_PATH_RE = new RegExp(`\\b(${METHODS.join('|')})\\s+((?:https?:\\/\\/[^\\s"'<>]+)|(?:\\/[A-Za-z0-9_./:{}?&=%+,-]+))`, 'ig');
-const URL_RE = /https?:\/\/[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%\-]+/ig;
+const METHOD_PATH_RE = new RegExp(
+  `\\b(${METHODS.join('|')})\\s+((?:https?:\\/\\/[^\\s"'<>]+)|(?:\\/[A-Za-z0-9_./:{}?&=%+,-]+))`,
+  'ig',
+);
+const URL_RE = /https?:\/\/[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%\-]+/gi;
 const STATUS_LITERAL_RE = /\b[A-Z][A-Z0-9_]{1,79}\b/g;
 
 const HEADER_ALIASES: Record<ParameterColumnRole, string[]> = {
@@ -39,7 +96,18 @@ const HEADER_ALIASES: Record<ParameterColumnRole, string[]> = {
 // Response-table columns. Order matters for substring matching: "field path" is a path column.
 const RESPONSE_HEADER_ALIASES: Array<[ResponseColumnRole, string[]]> = [
   ['path', ['path', 'field path', 'json path', 'jsonpath']],
-  ['name', ['field', 'field name', 'name', 'property', 'parameter', 'key', 'attribute']],
+  [
+    'name',
+    [
+      'field',
+      'field name',
+      'name',
+      'property',
+      'parameter',
+      'key',
+      'attribute',
+    ],
+  ],
   ['type', ['type', 'datatype', 'data type']],
   ['required', ['required', 'mandatory', 'optional', 'always present']],
   ['description', ['description', 'details', 'meaning']],
@@ -54,31 +122,48 @@ const DEFAULT_HEADINGS: Record<HeadingRole, RegExp> = {
 };
 const RESPONSE_TABLE_HEADING = /^response\b/i;
 // The first column of a table that lists application status values rather than response fields.
-const STATUS_VALUE_HEADER = /^(?:application\s+|response\s+)?(?:status|state|result)(?:\s+(?:code|value))?s?$|^(?:code|value)s?$/;
+const STATUS_VALUE_HEADER =
+  /^(?:application\s+|response\s+)?(?:status|state|result)(?:\s+(?:code|value))?s?$|^(?:code|value)s?$/;
 
 function normalizedLabel(text: string): string {
   return normalizeWhitespace(text).toLowerCase();
 }
 
-function exactAlias<Role extends string>(normalized: string, configured: Partial<Record<Role, string[]>> = {}): Role | undefined {
-  for (const [role, aliases] of Object.entries(configured) as Array<[Role, string[] | undefined]>) {
-    if ((aliases ?? []).some((alias) => normalizedLabel(alias) === normalized)) return role;
+function exactAlias<Role extends string>(
+  normalized: string,
+  configured: Partial<Record<Role, string[]>> = {},
+): Role | undefined {
+  for (const [role, aliases] of Object.entries(configured) as Array<
+    [Role, string[] | undefined]
+  >) {
+    if ((aliases ?? []).some((alias) => normalizedLabel(alias) === normalized))
+      return role;
   }
   return undefined;
 }
 
-function canonicalHeader(text: string, configured?: HtmlExtractionSettings['tableColumns']): string {
+function canonicalHeader(
+  text: string,
+  configured?: HtmlExtractionSettings['tableColumns'],
+): string {
   const normalized = normalizedLabel(text);
   const explicit = exactAlias<ParameterColumnRole>(normalized, configured);
   if (explicit) return explicit;
   // Exact labels win before substrings, so "Minimum" is min rather than location (via "in").
   const roles = Object.entries(HEADER_ALIASES);
-  return roles.find(([, aliases]) => aliases.includes(normalized))?.[0]
-    ?? roles.find(([, aliases]) => aliases.some((alias) => normalized.includes(alias)))?.[0]
-    ?? normalized;
+  return (
+    roles.find(([, aliases]) => aliases.includes(normalized))?.[0] ??
+    roles.find(([, aliases]) =>
+      aliases.some((alias) => normalized.includes(alias)),
+    )?.[0] ??
+    normalized
+  );
 }
 
-function canonicalResponseHeader(text: string, configured?: HtmlExtractionSettings['responseTableColumns']): string {
+function canonicalResponseHeader(
+  text: string,
+  configured?: HtmlExtractionSettings['responseTableColumns'],
+): string {
   const normalized = normalizedLabel(text);
   const explicit = exactAlias<ResponseColumnRole>(normalized, configured);
   if (explicit) return explicit;
@@ -93,13 +178,24 @@ function canonicalResponseHeader(text: string, configured?: HtmlExtractionSettin
 
 type HeadingMatcher = (text: string) => boolean;
 
-function headingMatcher(role: HeadingRole, settings: HtmlExtractionSettings): HeadingMatcher {
+function headingMatcher(
+  role: HeadingRole,
+  settings: HtmlExtractionSettings,
+): HeadingMatcher {
   const aliases = (settings.headings?.[role] ?? []).map(normalizedLabel);
-  return (text) => DEFAULT_HEADINGS[role].test(text) || aliases.includes(normalizedLabel(text));
+  return (text) =>
+    DEFAULT_HEADINGS[role].test(text) ||
+    aliases.includes(normalizedLabel(text));
 }
 
-function isResponseTableHeading(heading: string, settings: HtmlExtractionSettings): boolean {
-  return RESPONSE_TABLE_HEADING.test(heading) || headingMatcher('responseSchema', settings)(heading);
+function isResponseTableHeading(
+  heading: string,
+  settings: HtmlExtractionSettings,
+): boolean {
+  return (
+    RESPONSE_TABLE_HEADING.test(heading) ||
+    headingMatcher('responseSchema', settings)(heading)
+  );
 }
 
 function nearestHeading($: CheerioAPI, el: AnyNode): string {
@@ -139,14 +235,21 @@ function parseRequired(value?: string, headerText = ''): boolean | undefined {
 }
 
 function extractDefault(text: string): string | undefined {
-  const m = String(text).match(/default(?:\s+value)?\s*[:=]?\s*[`"']?([^,;\s`"']+)/i);
+  const m = String(text).match(
+    /default(?:\s+value)?\s*[:=]?\s*[`"']?([^,;\s`"']+)/i,
+  );
   // Sentence punctuation after the value ("Default: 20.") is not part of it.
   return m?.[1].replace(/(?<=\w)[.)]+$/, '');
 }
 
-function extractAllowedValues(text: string, codeValues: string[] = []): string[] {
+function extractAllowedValues(
+  text: string,
+  codeValues: string[] = [],
+): string[] {
   const out = [...codeValues];
-  const m = String(text).match(/(?:allowed values?|values?|enum)\s*[:=]?\s*([^.;\n]+)/i);
+  const m = String(text).match(
+    /(?:allowed values?|values?|enum)\s*[:=]?\s*([^.;\n]+)/i,
+  );
   if (m) {
     for (const token of m[1].split(/[,|]/)) {
       const cleaned = normalizeWhitespace(token).replace(/^[`"']|[`"']$/g, '');
@@ -156,17 +259,30 @@ function extractAllowedValues(text: string, codeValues: string[] = []): string[]
   return unique(out);
 }
 
-function inferLocation(name: string, endpointPath: string, examples: RequestExample[], explicit?: string): string {
+function inferLocation(
+  name: string,
+  endpointPath: string,
+  examples: RequestExample[],
+  explicit?: string,
+): string {
   const e = normalizeWhitespace(explicit).toLowerCase();
   if (/path/.test(e)) return 'path';
   if (/head/.test(e)) return 'header';
   if (/body|json|payload/.test(e)) return 'body';
   if (/query/.test(e)) return 'query';
-  if (endpointPath && new RegExp(`[{:][^}]*${name}[^}]*[}]|:${name}(?:/|$)`, 'i').test(endpointPath)) return 'path';
+  if (
+    endpointPath &&
+    new RegExp(`[{:][^}]*${name}[^}]*[}]|:${name}(?:/|$)`, 'i').test(
+      endpointPath,
+    )
+  )
+    return 'path';
   for (const ex of examples) {
     try {
       if (new URL(ex.url).searchParams.has(name)) return 'query';
-    } catch { /* noop */ }
+    } catch {
+      /* noop */
+    }
   }
   return 'query';
 }
@@ -177,30 +293,59 @@ function inferLocation(name: string, endpointPath: string, examples: RequestExam
  * field column stays a response-field table, so an unrecognized field layout is still reported.
  */
 function isApplicationStatusTable(headers: string[]): boolean {
-  if (headers.includes('name') || headers.includes('path') || headers.includes('type')) return false;
+  if (
+    headers.includes('name') ||
+    headers.includes('path') ||
+    headers.includes('type')
+  )
+    return false;
   return STATUS_VALUE_HEADER.test(headers[0] ?? '');
 }
 
-function parseTables($: CheerioAPI, settings: HtmlExtractionSettings): ParsedTable[] {
+function parseTables(
+  $: CheerioAPI,
+  settings: HtmlExtractionSettings,
+): ParsedTable[] {
   const tables: ParsedTable[] = [];
   $('table').each((index, table) => {
     const rows: Cell[][] = [];
-    $(table).find('tr').each((_, tr) => {
-      const cells = $(tr).find('th,td').map((__, td) => ({
-        text: normalizeWhitespace($(td).text()),
-        code: $(td).find('code').map((___, c) => normalizeWhitespace($(c).text())).get(),
-      })).get();
-      if (cells.length) rows.push(cells);
-    });
+    $(table)
+      .find('tr')
+      .each((_, tr) => {
+        const cells = $(tr)
+          .find('th,td')
+          .map((__, td) => ({
+            text: normalizeWhitespace($(td).text()),
+            code: $(td)
+              .find('code')
+              .map((___, c) => normalizeWhitespace($(c).text()))
+              .get(),
+          }))
+          .get();
+        if (cells.length) rows.push(cells);
+      });
     if (rows.length < 2) return;
     const rawHeaders = rows[0].map((c) => c.text);
     const heading = nearestHeading($, table);
     const responseSection = isResponseTableHeading(heading, settings);
-    const headers = rawHeaders.map((header) => responseSection
-      ? canonicalResponseHeader(header, settings.responseTableColumns)
-      : canonicalHeader(header, settings.tableColumns));
-    const role = responseSection ? (isApplicationStatusTable(headers) ? 'application-status' : 'response') : 'parameters';
-    tables.push({ index, heading, role, headers, rawHeaders, rows: rows.slice(1) });
+    const headers = rawHeaders.map((header) =>
+      responseSection
+        ? canonicalResponseHeader(header, settings.responseTableColumns)
+        : canonicalHeader(header, settings.tableColumns),
+    );
+    const role = responseSection
+      ? isApplicationStatusTable(headers)
+        ? 'application-status'
+        : 'response'
+      : 'parameters';
+    tables.push({
+      index,
+      heading,
+      role,
+      headers,
+      rawHeaders,
+      rows: rows.slice(1),
+    });
   });
   return tables;
 }
@@ -211,31 +356,50 @@ function parseTables($: CheerioAPI, settings: HtmlExtractionSettings): ParsedTab
  */
 function tableBound(cell: Cell | undefined): string | undefined {
   const text = normalizeWhitespace(cell?.text);
-  return !text || /^(?:[-–—]|n\/?a|none|no limit|unbounded)$/i.test(text) ? undefined : text;
+  return !text || /^(?:[-–—]|n\/?a|none|no limit|unbounded)$/i.test(text)
+    ? undefined
+    : text;
 }
 
 function tableParameters(tables: ParsedTable[]): ParameterContract[] {
   const params: ParameterContract[] = [];
   for (const table of tables) {
-    if (table.role !== 'parameters' || !table.headers.includes('name')) continue;
+    if (table.role !== 'parameters' || !table.headers.includes('name'))
+      continue;
     for (const cells of table.rows) {
       const get = (key: string): Cell | undefined => {
         const i = table.headers.indexOf(key);
         return i >= 0 ? cells[i] : undefined;
       };
-      const name = normalizeWhitespace(get('name')?.text).replace(/^[-`]|[-`]$/g, '');
+      const name = normalizeWhitespace(get('name')?.text).replace(
+        /^[-`]|[-`]$/g,
+        '',
+      );
       if (!name || name.length > 100) continue;
       const description = get('description')?.text ?? '';
       const requiredCell = get('required');
-      const descriptionDeclaresValues = /(?:allowed values?|enum|one of)/i.test(description);
-      const allowed = extractAllowedValues(get('allowed')?.text ?? description, [
-        ...(get('allowed')?.code ?? []),
-        ...(descriptionDeclaresValues ? (get('description')?.code ?? []) : []),
-      ]);
+      const descriptionDeclaresValues = /(?:allowed values?|enum|one of)/i.test(
+        description,
+      );
+      const allowed = extractAllowedValues(
+        get('allowed')?.text ?? description,
+        [
+          ...(get('allowed')?.code ?? []),
+          ...(descriptionDeclaresValues
+            ? (get('description')?.code ?? [])
+            : []),
+        ],
+      );
       params.push({
         name,
         type: normalizeType(get('type')?.text),
-        required: parseRequired(requiredCell?.text, (() => { const i = table.headers.indexOf('required'); return i >= 0 ? table.rawHeaders[i] : ''; })()),
+        required: parseRequired(
+          requiredCell?.text,
+          (() => {
+            const i = table.headers.indexOf('required');
+            return i >= 0 ? table.rawHeaders[i] : '';
+          })(),
+        ),
         description,
         example: get('example')?.text || undefined,
         default: get('default')?.text || extractDefault(description),
@@ -243,49 +407,88 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         min: tableBound(get('min')),
         max: tableBound(get('max')),
         location: get('location')?.text || undefined,
-        evidence: { class: 'documented', source: `table:${table.index}`, heading: table.heading },
+        evidence: {
+          class: 'documented',
+          source: `table:${table.index}`,
+          heading: table.heading,
+        },
       });
     }
   }
   return params;
 }
 
-function getCodeBlocks($: CheerioAPI, settings: HtmlExtractionSettings): CodeText[] {
+function getCodeBlocks(
+  $: CheerioAPI,
+  settings: HtmlExtractionSettings,
+): CodeText[] {
   const requestSelector = settings.requestExampleSelector;
   const responseSelector = settings.responseExampleSelector;
   if (!requestSelector && !responseSelector) {
-    return $('pre').map((index, pre) => {
-      const raw = ($(pre).find('code').length ? $(pre).find('code').text() : $(pre).text()).trim();
-      return raw ? { index, heading: nearestHeading($, pre), text: raw } : null;
-    }).get().filter((item): item is CodeText => Boolean(item));
+    return $('pre')
+      .map((index, pre) => {
+        const raw = (
+          $(pre).find('code').length
+            ? $(pre).find('code').text()
+            : $(pre).text()
+        ).trim();
+        return raw
+          ? { index, heading: nearestHeading($, pre), text: raw }
+          : null;
+      })
+      .get()
+      .filter((item): item is CodeText => Boolean(item));
   }
-  const selector = ['pre', requestSelector, responseSelector].filter(Boolean).join(', ');
+  const selector = ['pre', requestSelector, responseSelector]
+    .filter(Boolean)
+    .join(', ');
   const matched = $(selector).toArray();
   // A configured container and the <pre> inside it describe the same example; keep the outermost.
-  const outermost = matched.filter((element) => !matched.some((other) => other !== element && $.contains(other, element)));
+  const outermost = matched.filter(
+    (element) =>
+      !matched.some((other) => other !== element && $.contains(other, element)),
+  );
   // The kept outermost node is classified by the selector whether it matches the node, a container around it, or a <code> inside it.
-  const within = (element: AnyNode, target?: string): boolean => Boolean(target) && ($(element).is(target) || $(element).closest(target).length > 0 || $(element).find(target).length > 0);
-  return outermost.map((element, index): CodeText | null => {
-    const node = $(element);
-    const codeText = node.is('pre') && node.find('code').length ? node.find('code').text() : node.find('pre').length ? node.find('pre').text() : node.text();
-    const raw = codeText.trim();
-    if (!raw) return null;
-    return {
-      index,
-      heading: nearestHeading($, element),
-      text: raw,
-      requestCandidate: requestSelector ? within(element, requestSelector) : true,
-      responseCandidate: responseSelector ? within(element, responseSelector) : true,
-    };
-  }).filter((item): item is CodeText => Boolean(item));
+  const within = (element: AnyNode, target?: string): boolean =>
+    Boolean(target) &&
+    ($(element).is(target) ||
+      $(element).closest(target).length > 0 ||
+      $(element).find(target).length > 0);
+  return outermost
+    .map((element, index): CodeText | null => {
+      const node = $(element);
+      const codeText =
+        node.is('pre') && node.find('code').length
+          ? node.find('code').text()
+          : node.find('pre').length
+            ? node.find('pre').text()
+            : node.text();
+      const raw = codeText.trim();
+      if (!raw) return null;
+      return {
+        index,
+        heading: nearestHeading($, element),
+        text: raw,
+        requestCandidate: requestSelector
+          ? within(element, requestSelector)
+          : true,
+        responseCandidate: responseSelector
+          ? within(element, responseSelector)
+          : true,
+      };
+    })
+    .filter((item): item is CodeText => Boolean(item));
 }
 
 function getInlineCode($: CheerioAPI): CodeText[] {
-  return $('code').map((index, el) => {
-    if ($(el).closest('pre').length) return null;
-    const text = normalizeWhitespace($(el).text());
-    return text ? { index, heading: nearestHeading($, el), text } : null;
-  }).get().filter((item): item is CodeText => Boolean(item));
+  return $('code')
+    .map((index, el) => {
+      if ($(el).closest('pre').length) return null;
+      const text = normalizeWhitespace($(el).text());
+      return text ? { index, heading: nearestHeading($, el), text } : null;
+    })
+    .get()
+    .filter((item): item is CodeText => Boolean(item));
 }
 
 function collectSemanticTokens($: CheerioAPI): SemanticToken[] {
@@ -293,40 +496,72 @@ function collectSemanticTokens($: CheerioAPI): SemanticToken[] {
   const tokens: SemanticToken[] = [];
   if (!root) return tokens;
 
-  function walk(node: AnyNode, context: { listDepth: number } = { listDepth: 0 }): void {
+  function walk(
+    node: AnyNode,
+    context: { listDepth: number } = { listDepth: 0 },
+  ): void {
     if (!node) return;
     if (node.type === 'text') {
       const text = normalizeWhitespace(node.data ?? '');
-      if (text) tokens.push({ kind: 'text', text, listDepth: context.listDepth });
+      if (text)
+        tokens.push({ kind: 'text', text, listDepth: context.listDepth });
       return;
     }
     if (node.type !== 'tag') return;
     const tag = String(node.name ?? '').toLowerCase();
-    if (['script', 'style', 'noscript', 'template', 'svg', 'button', 'select', 'option'].includes(tag)) return;
+    if (
+      [
+        'script',
+        'style',
+        'noscript',
+        'template',
+        'svg',
+        'button',
+        'select',
+        'option',
+      ].includes(tag)
+    )
+      return;
     if (/^h[1-6]$/.test(tag)) {
       const text = normalizeWhitespace($(node).text());
-      if (text) tokens.push({ kind: 'heading', level: Number(tag.slice(1)), text, listDepth: context.listDepth });
+      if (text)
+        tokens.push({
+          kind: 'heading',
+          level: Number(tag.slice(1)),
+          text,
+          listDepth: context.listDepth,
+        });
       return;
     }
     if (tag === 'pre') {
-      const text = ($(node).find('code').length ? $(node).find('code').text() : $(node).text()).trim();
-      if (text) tokens.push({ kind: 'pre', text, listDepth: context.listDepth });
+      const text = (
+        $(node).find('code').length
+          ? $(node).find('code').text()
+          : $(node).text()
+      ).trim();
+      if (text)
+        tokens.push({ kind: 'pre', text, listDepth: context.listDepth });
       return;
     }
     if (tag === 'code') {
       const text = normalizeWhitespace($(node).text());
-      if (text) tokens.push({ kind: 'code', text, listDepth: context.listDepth });
+      if (text)
+        tokens.push({ kind: 'code', text, listDepth: context.listDepth });
       return;
     }
     if (tag === 'input') {
       const value = $(node).attr('value');
-      if (value) tokens.push({ kind: 'text', text: normalizeWhitespace(value), listDepth: context.listDepth });
+      if (value)
+        tokens.push({
+          kind: 'text',
+          text: normalizeWhitespace(value),
+          listDepth: context.listDepth,
+        });
       return;
     }
 
-    const nextContext = tag === 'li'
-      ? { ...context, listDepth: context.listDepth + 1 }
-      : context;
+    const nextContext =
+      tag === 'li' ? { ...context, listDepth: context.listDepth + 1 } : context;
     for (const child of node.children ?? []) walk(child, nextContext);
   }
 
@@ -334,8 +569,13 @@ function collectSemanticTokens($: CheerioAPI): SemanticToken[] {
   return tokens;
 }
 
-function sectionTokens(tokens: SemanticToken[], matches: HeadingMatcher): SemanticToken[] {
-  const start = tokens.findIndex((t) => t.kind === 'heading' && matches(t.text));
+function sectionTokens(
+  tokens: SemanticToken[],
+  matches: HeadingMatcher,
+): SemanticToken[] {
+  const start = tokens.findIndex(
+    (t) => t.kind === 'heading' && matches(t.text),
+  );
   if (start < 0) return [];
   const level = tokens[start].level;
   let end = tokens.length;
@@ -348,44 +588,105 @@ function sectionTokens(tokens: SemanticToken[], matches: HeadingMatcher): Semant
   return tokens.slice(start + 1, end);
 }
 
-function semanticParameters(tokens: SemanticToken[], settings: HtmlExtractionSettings): { parameters: ParameterContract[]; sectionsPresent: boolean } {
-  const generalTokens = sectionTokens(tokens, headingMatcher('request', settings));
-  const requiredTokens = sectionTokens(tokens, headingMatcher('requiredParameters', settings));
-  const optionalTokens = sectionTokens(tokens, headingMatcher('optionalParameters', settings));
-  const general = parseParameterTokenSection(generalTokens, undefined).map((p) => ({ ...p, evidence: { class: 'documented', source: 'section:request' } }));
-  const required = parseParameterTokenSection(requiredTokens, true).map((p) => ({ ...p, evidence: { class: 'documented', source: 'section:required-parameters' } }));
-  const optional = parseParameterTokenSection(optionalTokens, false).map((p) => ({ ...p, evidence: { class: 'documented', source: 'section:optional-parameters' } }));
+function semanticParameters(
+  tokens: SemanticToken[],
+  settings: HtmlExtractionSettings,
+): { parameters: ParameterContract[]; sectionsPresent: boolean } {
+  const generalTokens = sectionTokens(
+    tokens,
+    headingMatcher('request', settings),
+  );
+  const requiredTokens = sectionTokens(
+    tokens,
+    headingMatcher('requiredParameters', settings),
+  );
+  const optionalTokens = sectionTokens(
+    tokens,
+    headingMatcher('optionalParameters', settings),
+  );
+  const general = parseParameterTokenSection(generalTokens, undefined).map(
+    (p) => ({
+      ...p,
+      evidence: { class: 'documented', source: 'section:request' },
+    }),
+  );
+  const required = parseParameterTokenSection(requiredTokens, true).map(
+    (p) => ({
+      ...p,
+      evidence: { class: 'documented', source: 'section:required-parameters' },
+    }),
+  );
+  const optional = parseParameterTokenSection(optionalTokens, false).map(
+    (p) => ({
+      ...p,
+      evidence: { class: 'documented', source: 'section:optional-parameters' },
+    }),
+  );
   const parameters = [...general];
   for (const parameter of [...required, ...optional]) {
-    const index = parameters.findIndex((candidate) => candidate.name === parameter.name);
+    const index = parameters.findIndex(
+      (candidate) => candidate.name === parameter.name,
+    );
     if (index < 0) parameters.push(parameter);
     else parameters[index] = { ...parameters[index], ...parameter };
   }
   return {
     parameters,
-    sectionsPresent: Boolean(generalTokens.length || requiredTokens.length || optionalTokens.length),
+    sectionsPresent: Boolean(
+      generalTokens.length || requiredTokens.length || optionalTokens.length,
+    ),
   };
 }
 
-function semanticResponseFields(tokens: SemanticToken[], settings: HtmlExtractionSettings): { fields: ResponseField[]; sectionPresent: boolean } {
-  const responseTokens = sectionTokens(tokens, headingMatcher('responseSchema', settings));
-  const fields = parseResponseFieldTokenSection(responseTokens).map((f) => ({ ...f, evidence: { class: 'documented', source: 'section:response-structure' } }));
+function semanticResponseFields(
+  tokens: SemanticToken[],
+  settings: HtmlExtractionSettings,
+): { fields: ResponseField[]; sectionPresent: boolean } {
+  const responseTokens = sectionTokens(
+    tokens,
+    headingMatcher('responseSchema', settings),
+  );
+  const fields = parseResponseFieldTokenSection(responseTokens).map((f) => ({
+    ...f,
+    evidence: { class: 'documented', source: 'section:response-structure' },
+  }));
   return { fields, sectionPresent: Boolean(responseTokens.length) };
 }
 
-function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: CodeText[], examples: RequestExample[]): DiscoveredEndpoint | null {
+function discoverEndpoint(
+  text: string,
+  codeBlocks: CodeText[],
+  inlineCode: CodeText[],
+  examples: RequestExample[],
+): DiscoveredEndpoint | null {
   const explicitTemplate = inlineCode
-    .map((item) => ({ ...item, raw: item.text.match(/https?:\/\/[^\s"'<>]+/i)?.[0] }))
-    .find((item) => item.raw && /\{[^}]+\}|:[A-Za-z0-9_]+(?:\/|$)/.test(item.raw));
+    .map((item) => ({
+      ...item,
+      raw: item.text.match(/https?:\/\/[^\s"'<>]+/i)?.[0],
+    }))
+    .find(
+      (item) => item.raw && /\{[^}]+\}|:[A-Za-z0-9_]+(?:\/|$)/.test(item.raw),
+    );
   if (explicitTemplate) {
     let path = explicitTemplate.raw;
-    try { path = decodeURIComponent(new URL(explicitTemplate.raw).pathname); } catch { path = explicitTemplate.raw.split('?')[0]; }
+    try {
+      path = decodeURIComponent(new URL(explicitTemplate.raw).pathname);
+    } catch {
+      path = explicitTemplate.raw.split('?')[0];
+    }
     return {
       method: examples[0]?.method ?? 'GET',
       path,
       raw: explicitTemplate.raw,
-      evidence: { class: 'documented', source: `inline-code:${explicitTemplate.index}` },
-      alternatives: examples.map((example) => ({ method: example.method, raw: example.url, source: example.evidence?.source ?? 'example' })),
+      evidence: {
+        class: 'documented',
+        source: `inline-code:${explicitTemplate.index}`,
+      },
+      alternatives: examples.map((example) => ({
+        method: example.method,
+        raw: example.url,
+        source: example.evidence?.source ?? 'example',
+      })),
     };
   }
 
@@ -394,14 +695,30 @@ function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: Code
     try {
       const u = new URL(first.url);
       let examplePath = u.pathname;
-      try { examplePath = decodeURIComponent(u.pathname); } catch { /* keep encoded path */ }
-      return { method: first.method, path: examplePath, raw: `${u.origin}${u.pathname}`, evidence: { class: 'documented', source: first.evidence?.source ?? 'example' }, alternatives: [] };
-    } catch { /* fall through */ }
+      try {
+        examplePath = decodeURIComponent(u.pathname);
+      } catch {
+        /* keep encoded path */
+      }
+      return {
+        method: first.method,
+        path: examplePath,
+        raw: `${u.origin}${u.pathname}`,
+        evidence: {
+          class: 'documented',
+          source: first.evidence?.source ?? 'example',
+        },
+        alternatives: [],
+      };
+    } catch {
+      /* fall through */
+    }
   }
 
   const candidates: EndpointCandidate[] = [];
   const scan = (value: string, source: string): void => {
-    for (const m of String(value).matchAll(METHOD_PATH_RE)) candidates.push({ method: m[1].toUpperCase(), raw: m[2], source });
+    for (const m of String(value).matchAll(METHOD_PATH_RE))
+      candidates.push({ method: m[1].toUpperCase(), raw: m[2], source });
   };
   for (const block of codeBlocks) scan(block.text, `code:${block.index}`);
   scan(text, 'page-text');
@@ -409,26 +726,50 @@ function discoverEndpoint(text: string, codeBlocks: CodeText[], inlineCode: Code
 
   const preferred = candidates.find((c) => /^\//.test(c.raw)) ?? candidates[0];
   let path = preferred.raw;
-  try { path = new URL(preferred.raw).pathname; } catch { path = preferred.raw.split('?')[0]; }
-  return { method: preferred.method, path, raw: preferred.raw, evidence: { class: 'documented', source: preferred.source }, alternatives: candidates };
+  try {
+    path = new URL(preferred.raw).pathname;
+  } catch {
+    path = preferred.raw.split('?')[0];
+  }
+  return {
+    method: preferred.method,
+    path,
+    raw: preferred.raw,
+    evidence: { class: 'documented', source: preferred.source },
+    alternatives: candidates,
+  };
 }
 
 // One list for both predicates, so a representation the word test accepts is also one a body can be.
 const BINARY_REPRESENTATIONS = String.raw`binary|blob|byte\s+array|raw\s+bytes|octet-stream`;
-const BINARY_WORD = new RegExp(String.raw`\b(?:${BINARY_REPRESENTATIONS})\b`, 'i');
+const BINARY_WORD = new RegExp(
+  String.raw`\b(?:${BINARY_REPRESENTATIONS})\b`,
+  'i',
+);
 const NOT_JSON = /\bnot\s+(?:an?\s+)?json\b/i;
-const BODY_IS_BINARY = new RegExp(String.raw`\b(?:response|body|returns?|returned)\b[^.;]*\b(?:${BINARY_REPRESENTATIONS})\b`, 'i');
+const BODY_IS_BINARY = new RegExp(
+  String.raw`\b(?:response|body|returns?|returned)\b[^.;]*\b(?:${BINARY_REPRESENTATIONS})\b`,
+  'i',
+);
 
 /**
  * Response-section sentences that state the body is binary: they name a binary representation and
  * either say the body is not JSON or say the response or body is that representation.
  */
-function binaryResponseStatements($: CheerioAPI, settings: HtmlExtractionSettings): string[] {
+function binaryResponseStatements(
+  $: CheerioAPI,
+  settings: HtmlExtractionSettings,
+): string[] {
   const statements: string[] = [];
   $('p,li').each((_, element) => {
     const text = normalizeWhitespace($(element).text());
-    if (!BINARY_WORD.test(text) || !(NOT_JSON.test(text) || BODY_IS_BINARY.test(text))) return;
-    if (isResponseTableHeading(nearestHeading($, element), settings)) statements.push(text);
+    if (
+      !BINARY_WORD.test(text) ||
+      !(NOT_JSON.test(text) || BODY_IS_BINARY.test(text))
+    )
+      return;
+    if (isResponseTableHeading(nearestHeading($, element), settings))
+      statements.push(text);
   });
   return statements;
 }
@@ -437,15 +778,26 @@ function binaryResponseStatements($: CheerioAPI, settings: HtmlExtractionSetting
  * A binary success body, from an inline `blob`/`binary` marker or, when the page documents no JSON
  * response fields or examples, from an explicit binary statement in the response section.
  */
-function documentedBinaryResponse(inlineCode: CodeText[], codeBlocks: CodeText[], statements: string[], jsonDocumented: boolean): DocumentationContract['documentedResponse'] | undefined {
-  const blob = inlineCode.find((item) => /^(?:blob|binary|binary\s+image)$/i.test(normalizeWhitespace(item.text))
-    && /response/i.test(item.heading));
+function documentedBinaryResponse(
+  inlineCode: CodeText[],
+  codeBlocks: CodeText[],
+  statements: string[],
+  jsonDocumented: boolean,
+): DocumentationContract['documentedResponse'] | undefined {
+  const blob = inlineCode.find(
+    (item) =>
+      /^(?:blob|binary|binary\s+image)$/i.test(
+        normalizeWhitespace(item.text),
+      ) && /response/i.test(item.heading),
+  );
   if (!blob && (jsonDocumented || !statements.length)) return undefined;
-  const imageEvidence = /image|\.png\b|\.jpe?g\b|\.webp\b/i.test([
-    ...inlineCode.map((item) => `${item.heading} ${item.text}`),
-    ...codeBlocks.map((item) => `${item.heading} ${item.text}`),
-    ...statements,
-  ].join(' '));
+  const imageEvidence = /image|\.png\b|\.jpe?g\b|\.webp\b/i.test(
+    [
+      ...inlineCode.map((item) => `${item.heading} ${item.text}`),
+      ...codeBlocks.map((item) => `${item.heading} ${item.text}`),
+      ...statements,
+    ].join(' '),
+  );
   return {
     kind: 'binary',
     type: 'string',
@@ -465,43 +817,77 @@ function uniqueBy<T>(items: T[], keyFn: (item: T) => string): T[] {
   });
 }
 
-function extractExamples(codeBlocks: CodeText[], pageUrl: string): { requests: RequestExample[]; responses: ResponseExample[] } {
+function extractExamples(
+  codeBlocks: CodeText[],
+  pageUrl: string,
+): { requests: RequestExample[]; responses: ResponseExample[] } {
   const requests: RequestExample[] = [];
   const responses: ResponseExample[] = [];
   for (const block of codeBlocks) {
-    const request = block.requestCandidate === false ? null : parseRequestCode(block.text);
+    const request =
+      block.requestCandidate === false ? null : parseRequestCode(block.text);
     if (request) {
-      if (request.url.startsWith('/')) request.url = new URL(request.url, pageUrl).toString();
-      requests.push({ ...request, method: request.method ?? 'GET', url: request.url, heading: block.heading, evidence: { class: 'documented', source: `code:${block.index}` } });
+      if (request.url.startsWith('/'))
+        request.url = new URL(request.url, pageUrl).toString();
+      requests.push({
+        ...request,
+        method: request.method ?? 'GET',
+        url: request.url,
+        heading: block.heading,
+        evidence: { class: 'documented', source: `code:${block.index}` },
+      });
       continue;
     }
     if (block.responseCandidate === false) continue;
     const parsed = safeJsonParse(block.text);
     if (parsed.ok && parsed.value && typeof parsed.value === 'object') {
       const heading = block.heading.toLowerCase();
-      responses.push({ value: parsed.value, heading: block.heading, evidence: { class: 'documented', source: `code:${block.index}` }, likelyResponse: /response|result|output/.test(heading) });
+      responses.push({
+        value: parsed.value,
+        heading: block.heading,
+        evidence: { class: 'documented', source: `code:${block.index}` },
+        likelyResponse: /response|result|output/.test(heading),
+      });
     }
   }
-  return { requests: uniqueBy(requests, (r) => `${r.method} ${r.url}`), responses };
+  return {
+    requests: uniqueBy(requests, (r) => `${r.method} ${r.url}`),
+    responses,
+  };
 }
 
 function extractStatements($: CheerioAPI): BehavioralStatement[] {
   const statements: BehavioralStatement[] = [];
   $('p,li').each((index, el) => {
-    const text = normalizeWhitespace($(el).clone().children('ul,ol').remove().end().text());
+    const text = normalizeWhitespace(
+      $(el).clone().children('ul,ol').remove().end().text(),
+    );
     if (text.length < 15 || text.length > 800) return;
-    if (/(?:\bif\b|\bwhen\b|\bonly\b|\bdefault\b|\bomit|\bmust\b|\brequired\b|\boptional\b)/i.test(text)) {
-      statements.push({ text, evidence: { class: 'documented', source: `text:${index}` } });
+    if (
+      /(?:\bif\b|\bwhen\b|\bonly\b|\bdefault\b|\bomit|\bmust\b|\brequired\b|\boptional\b)/i.test(
+        text,
+      )
+    ) {
+      statements.push({
+        text,
+        evidence: { class: 'documented', source: `text:${index}` },
+      });
     }
   });
   return statements.slice(0, 100);
 }
 
-function contextualStatusLiterals($: CheerioAPI, responseFields: ResponseField[]): string[] {
+function contextualStatusLiterals(
+  $: CheerioAPI,
+  responseFields: ResponseField[],
+): string[] {
   const excluded = new Set([...METHODS, 'HTTP', 'HTTPS', 'JSON', 'API', 'URL']);
   const values: string[] = [];
-  for (const field of responseFields.filter((f) => (f.path && /(^|\.)status$/i.test(f.path)) || /status/i.test(f.name))) {
-    if (field.example && STATUS_LITERAL_RE.test(String(field.example))) values.push(String(field.example).replace(/^["']|["']$/g, ''));
+  for (const field of responseFields.filter(
+    (f) => (f.path && /(^|\.)status$/i.test(f.path)) || /status/i.test(f.name),
+  )) {
+    if (field.example && STATUS_LITERAL_RE.test(String(field.example)))
+      values.push(String(field.example).replace(/^["']|["']$/g, ''));
     STATUS_LITERAL_RE.lastIndex = 0;
   }
   $('p,li').each((_, el) => {
@@ -514,10 +900,22 @@ function contextualStatusLiterals($: CheerioAPI, responseFields: ResponseField[]
   return unique(values).slice(0, 100);
 }
 
-function successCriteria(responseFields: ResponseField[], statusLiterals: string[]): DocumentationContract['successCriteria'] {
-  const statusField = responseFields.find((f) => /status/i.test(f.name) || (f.path && /(^|\.)status$/i.test(f.path)));
-  const explicitOk = statusField?.example && /^OK$/i.test(String(statusField.example)) ? String(statusField.example).toUpperCase() : undefined;
-  const successValues = unique([explicitOk, ...statusLiterals.filter((x) => /^OK$/i.test(x))].filter(Boolean));
+function successCriteria(
+  responseFields: ResponseField[],
+  statusLiterals: string[],
+): DocumentationContract['successCriteria'] {
+  const statusField = responseFields.find(
+    (f) => /status/i.test(f.name) || (f.path && /(^|\.)status$/i.test(f.path)),
+  );
+  const explicitOk =
+    statusField?.example && /^OK$/i.test(String(statusField.example))
+      ? String(statusField.example).toUpperCase()
+      : undefined;
+  const successValues = unique(
+    [explicitOk, ...statusLiterals.filter((x) => /^OK$/i.test(x))].filter(
+      Boolean,
+    ),
+  );
   if (!successValues.length) return { http: '2xx-3xx' };
   return {
     http: '2xx-3xx',
@@ -527,12 +925,19 @@ function successCriteria(responseFields: ResponseField[], statusLiterals: string
       pathConfidence: statusField?.pathConfidence ?? 'unresolved',
       successValues,
       failureValues: [] as JsonValue[],
-      evidence: statusField?.evidence ?? { class: 'documented', source: 'response-status-context' },
+      evidence: statusField?.evidence ?? {
+        class: 'documented',
+        source: 'response-status-context',
+      },
     },
   };
 }
 
-function extractReferencedUrls($: CheerioAPI, codeBlocks: CodeText[], inlineCode: CodeText[]): string[] {
+function extractReferencedUrls(
+  $: CheerioAPI,
+  codeBlocks: CodeText[],
+  inlineCode: CodeText[],
+): string[] {
   const urls: string[] = [];
   $('a[href]').each((_, el) => {
     const href = $(el).attr('href');
@@ -540,7 +945,8 @@ function extractReferencedUrls($: CheerioAPI, codeBlocks: CodeText[], inlineCode
     urls.push(href);
   });
   for (const source of [...codeBlocks, ...inlineCode]) {
-    for (const url of source.text.match(URL_RE) ?? []) urls.push(url.replace(/[),.;]+$/, ''));
+    for (const url of source.text.match(URL_RE) ?? [])
+      urls.push(url.replace(/[),.;]+$/, ''));
   }
   return unique(urls);
 }
@@ -548,32 +954,68 @@ function extractReferencedUrls($: CheerioAPI, codeBlocks: CodeText[], inlineCode
 function tableResponseFields(tables: ParsedTable[]): ResponseField[] {
   const fields: ResponseField[] = [];
   for (const table of tables) {
-    if (table.role !== 'response' || !(table.headers.includes('name') || table.headers.includes('path'))) continue;
+    if (
+      table.role !== 'response' ||
+      !(table.headers.includes('name') || table.headers.includes('path'))
+    )
+      continue;
     for (const cells of table.rows) {
       const get = (key: string): Cell | undefined => {
         const i = table.headers.indexOf(key);
         return i >= 0 ? cells[i] : undefined;
       };
-      const rawPath = normalizeWhitespace(get('path')?.text ?? '').replace(/^`|`$/g, '');
-      const rawName = normalizeWhitespace(get('name')?.text ?? '').replace(/^`|`$/g, '');
+      const rawPath = normalizeWhitespace(get('path')?.text ?? '').replace(
+        /^`|`$/g,
+        '',
+      );
+      const rawName = normalizeWhitespace(get('name')?.text ?? '').replace(
+        /^`|`$/g,
+        '',
+      );
       const pathText = rawPath || (/[.[]/.test(rawName) ? rawName : '');
       const type = normalizeType(get('type')?.text);
       // Only explicit dotted or bracketed paths are trusted; table order never invents a parent.
       const explicit = pathText ? canonicalPath(pathText) : null;
-      const path = explicit && explicit !== '$' ? (type === 'array' ? arrayContainerPath(explicit) : explicit) : null;
-      const name = rawName && !/[.[]/.test(rawName) ? rawName : (path ? path.split('.').at(-1).replace(/(?:\[\])+$/, '') : rawName);
+      const path =
+        explicit && explicit !== '$'
+          ? type === 'array'
+            ? arrayContainerPath(explicit)
+            : explicit
+          : null;
+      const name =
+        rawName && !/[.[]/.test(rawName)
+          ? rawName
+          : path
+            ? path
+                .split('.')
+                .at(-1)
+                .replace(/(?:\[\])+$/, '')
+            : rawName;
       if (!name || name.length > 100) continue;
       const description = get('description')?.text || undefined;
       fields.push({
         name,
         type,
         rawType: get('type')?.text || undefined,
-        required: parseRequired(get('required')?.text, (() => { const i = table.headers.indexOf('required'); return i >= 0 ? table.rawHeaders[i] : ''; })()),
+        required: parseRequired(
+          get('required')?.text,
+          (() => {
+            const i = table.headers.indexOf('required');
+            return i >= 0 ? table.rawHeaders[i] : '';
+          })(),
+        ),
         description,
-        example: normalizeDocumentedValue(get('example')?.text || undefined, type),
+        example: normalizeDocumentedValue(
+          get('example')?.text || undefined,
+          type,
+        ),
         path,
         pathConfidence: path ? 'explicit' : 'unresolved',
-        evidence: { class: 'documented', source: `table:${table.index}`, heading: table.heading },
+        evidence: {
+          class: 'documented',
+          source: `table:${table.index}`,
+          heading: table.heading,
+        },
       });
     }
   }
@@ -591,8 +1033,12 @@ export interface PreparedDocumentationPage {
  * Applies the configured content root and ignored regions before extraction. Without those
  * settings the page is returned unchanged so default extraction stays byte-for-byte stable.
  */
-export function prepareDocumentationPage(page: DocumentationPage, settings: HtmlExtractionSettings = {}): PreparedDocumentationPage {
-  if (!settings.contentSelector && !settings.ignoreSelectors?.length) return { page, ignoredElementCount: 0 };
+export function prepareDocumentationPage(
+  page: DocumentationPage,
+  settings: HtmlExtractionSettings = {},
+): PreparedDocumentationPage {
+  if (!settings.contentSelector && !settings.ignoreSelectors?.length)
+    return { page, ignoredElementCount: 0 };
   const $ = cheerio.load(page.html);
   let ignoredElementCount = 0;
   for (const selector of settings.ignoreSelectors ?? []) {
@@ -600,25 +1046,49 @@ export function prepareDocumentationPage(page: DocumentationPage, settings: Html
     ignoredElementCount += ignored.length;
     ignored.remove();
   }
-  if (!settings.contentSelector) return { page: { ...page, html: $.html() }, ignoredElementCount };
+  if (!settings.contentSelector)
+    return { page: { ...page, html: $.html() }, ignoredElementCount };
   const root = $(settings.contentSelector).first();
-  if (!root.length) return { page: { ...page, html: $.html() }, contentSelectorMatched: false, ignoredElementCount };
-  const title = normalizeWhitespace(root.find('h1').first().text()) || normalizeWhitespace($('h1').first().text()) || normalizeWhitespace($('title').text());
-  const escapedTitle = title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  if (!root.length)
+    return {
+      page: { ...page, html: $.html() },
+      contentSelectorMatched: false,
+      ignoredElementCount,
+    };
+  const title =
+    normalizeWhitespace(root.find('h1').first().text()) ||
+    normalizeWhitespace($('h1').first().text()) ||
+    normalizeWhitespace($('title').text());
+  const escapedTitle = title
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
   return {
-    page: { ...page, html: `<html><head><title>${escapedTitle}</title></head><body><main>${root.html() ?? ''}</main></body></html>` },
+    page: {
+      ...page,
+      html: `<html><head><title>${escapedTitle}</title></head><body><main>${root.html() ?? ''}</main></body></html>`,
+    },
     contentSelectorMatched: true,
     ignoredElementCount,
   };
 }
 
-export function extractDocumentationPage(page: DocumentationPage, settings: HtmlExtractionSettings = {}): DocumentationContract {
+export function extractDocumentationPage(
+  page: DocumentationPage,
+  settings: HtmlExtractionSettings = {},
+): DocumentationContract {
   const prepared = prepareDocumentationPage(page, settings);
   const contract = extractPreparedDocumentationPage(prepared.page, settings);
-  if (prepared.contentSelectorMatched !== undefined || prepared.ignoredElementCount) {
+  if (
+    prepared.contentSelectorMatched !== undefined ||
+    prepared.ignoredElementCount
+  ) {
     contract.source = {
       ...contract.source,
-      configuredStructure: { contentSelectorMatched: prepared.contentSelectorMatched, ignoredElementCount: prepared.ignoredElementCount },
+      configuredStructure: {
+        contentSelectorMatched: prepared.contentSelectorMatched,
+        ignoredElementCount: prepared.ignoredElementCount,
+      },
     };
   }
   return contract;
@@ -630,17 +1100,32 @@ export interface ExtractionHints {
 }
 
 /** Extracts a page whose content root and ignored regions have already been applied. */
-export function extractPreparedDocumentationPage(page: DocumentationPage, settings: HtmlExtractionSettings = {}, hints: ExtractionHints = {}): DocumentationContract {
+export function extractPreparedDocumentationPage(
+  page: DocumentationPage,
+  settings: HtmlExtractionSettings = {},
+  hints: ExtractionHints = {},
+): DocumentationContract {
   const $ = cheerio.load(page.html);
   $('script,style,noscript,template,svg').remove();
-  const title = normalizeWhitespace($('h1').first().text()) || normalizeWhitespace($('title').text()) || page.url;
-  const text = normalizeWhitespace($('main').length ? $('main').text() : $('body').text());
+  const title =
+    normalizeWhitespace($('h1').first().text()) ||
+    normalizeWhitespace($('title').text()) ||
+    page.url;
+  const text = normalizeWhitespace(
+    $('main').length ? $('main').text() : $('body').text(),
+  );
   const codeBlocks = getCodeBlocks($, settings);
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
   const examples = extractExamples(codeBlocks, page.url);
   const endpoint: DiscoveredEndpoint | null = hints.endpoint
-    ? { method: hints.endpoint.method, path: hints.endpoint.path, raw: hints.endpoint.path, evidence: { class: 'documented', source: hints.endpoint.source }, alternatives: [] }
+    ? {
+        method: hints.endpoint.method,
+        path: hints.endpoint.path,
+        raw: hints.endpoint.path,
+        evidence: { class: 'documented', source: hints.endpoint.source },
+        alternatives: [],
+      }
     : discoverEndpoint(text, codeBlocks, inlineCode, examples.requests);
   const tables = parseTables($, settings);
 
@@ -648,10 +1133,17 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
   const semanticParams = semanticParamResult.parameters;
   const tableParams = tableParameters(tables);
   const parameters: ParameterContract[] = [...semanticParams];
-  for (const p of tableParams) if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
+  for (const p of tableParams)
+    if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
 
   if (endpoint) {
-    for (const p of parameters) p.location = inferLocation(p.name, endpoint.path, examples.requests, p.location);
+    for (const p of parameters)
+      p.location = inferLocation(
+        p.name,
+        endpoint.path,
+        examples.requests,
+        p.location,
+      );
   }
 
   // Documented executable examples are strong evidence for example values, but do not override
@@ -670,20 +1162,36 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
             location: 'query',
             example: value,
             required: undefined,
-            evidence: { class: 'documented', source: ex.evidence.source, note: 'Observed in documented request example' },
+            evidence: {
+              class: 'documented',
+              source: ex.evidence.source,
+              note: 'Observed in documented request example',
+            },
           });
         }
       }
-    } catch { /* ignore relative/unparseable sample */ }
+    } catch {
+      /* ignore relative/unparseable sample */
+    }
   }
 
   for (const parameter of parameters) {
-    parameter.example = normalizeDocumentedValue(parameter.example, parameter.type);
-    parameter.default = normalizeDocumentedValue(parameter.default, parameter.type);
+    parameter.example = normalizeDocumentedValue(
+      parameter.example,
+      parameter.type,
+    );
+    parameter.default = normalizeDocumentedValue(
+      parameter.default,
+      parameter.type,
+    );
     parameter.min = normalizeDocumentedValue(parameter.min, parameter.type);
     parameter.max = normalizeDocumentedValue(parameter.max, parameter.type);
     if (parameter.allowedValues) {
-      parameter.allowedValues = unique(parameter.allowedValues.map((value) => normalizeDocumentedValue(value, parameter.type)));
+      parameter.allowedValues = unique(
+        parameter.allowedValues.map((value) =>
+          normalizeDocumentedValue(value, parameter.type),
+        ),
+      );
     }
   }
 
@@ -691,27 +1199,64 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
   const responseTableFields = tableResponseFields(tables);
   const responseFields = [...responseResult.fields];
   for (const field of responseTableFields) {
-    if (!responseFields.some((existing) => (existing.path ?? existing.name) === (field.path ?? field.name))) responseFields.push(field);
+    if (
+      !responseFields.some(
+        (existing) =>
+          (existing.path ?? existing.name) === (field.path ?? field.name),
+      )
+    )
+      responseFields.push(field);
   }
-  const jsonDocumented = responseFields.length > 0 || examples.responses.length > 0;
-  const documentedResponse = documentedBinaryResponse(inlineCode, codeBlocks, binaryResponseStatements($, settings), jsonDocumented);
+  const jsonDocumented =
+    responseFields.length > 0 || examples.responses.length > 0;
+  const documentedResponse = documentedBinaryResponse(
+    inlineCode,
+    codeBlocks,
+    binaryResponseStatements($, settings),
+    jsonDocumented,
+  );
   const statusLiterals = contextualStatusLiterals($, responseFields);
-  const authText = $('p,li,td').map((_, el) => normalizeWhitespace($(el).clone().children('ul,ol').remove().end().text())).get()
+  const authText = $('p,li,td')
+    .map((_, el) =>
+      normalizeWhitespace(
+        $(el).clone().children('ul,ol').remove().end().text(),
+      ),
+    )
+    .get()
     .filter((t) => /(api.?key|authorization|bearer|token|referer)/i.test(t))
     .slice(0, 20);
 
-  const semanticAssertions = deriveSemanticAssertions(parameters, responseFields);
+  const semanticAssertions = deriveSemanticAssertions(
+    parameters,
+    responseFields,
+  );
   const hasSectionedParams = semanticParamResult.sectionsPresent;
   const responseTables = tables.filter((table) => table.role === 'response');
-  const hasSectionedResponse = responseResult.sectionPresent || responseTables.length > 0;
-  const unresolvedResponsePaths = responseFields.filter((f) => !f.synthetic && (!f.path || f.pathConfidence === 'unresolved')).length;
+  const hasSectionedResponse =
+    responseResult.sectionPresent || responseTables.length > 0;
+  const unresolvedResponsePaths = responseFields.filter(
+    (f) => !f.synthetic && (!f.path || f.pathConfidence === 'unresolved'),
+  ).length;
   const sourceCompleteness = {
     parameters: {
-      status: hasSectionedParams && parameters.length ? 'complete' : (parameters.length ? 'partial' : 'unavailable'),
+      status:
+        hasSectionedParams && parameters.length
+          ? 'complete'
+          : parameters.length
+            ? 'partial'
+            : 'unavailable',
       parsedCount: parameters.length,
     },
     responses: {
-      status: documentedResponse || (hasSectionedResponse && responseFields.length && unresolvedResponsePaths === 0) ? 'complete' : (responseFields.length ? 'partial' : 'unavailable'),
+      status:
+        documentedResponse ||
+        (hasSectionedResponse &&
+          responseFields.length &&
+          unresolvedResponsePaths === 0)
+          ? 'complete'
+          : responseFields.length
+            ? 'partial'
+            : 'unavailable',
       parsedCount: responseFields.length,
       unresolvedPathCount: unresolvedResponsePaths,
       kind: documentedResponse?.kind,
@@ -721,7 +1266,15 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
       assertionCount: semanticAssertions.length,
     },
   };
-  const isEndpointPage = Boolean(endpoint) && Boolean(parameters.length > 0 || examples.requests.length > 0 || examples.responses.length > 0 || responseFields.length > 0 || documentedResponse);
+  const isEndpointPage =
+    Boolean(endpoint) &&
+    Boolean(
+      parameters.length > 0 ||
+      examples.requests.length > 0 ||
+      examples.responses.length > 0 ||
+      responseFields.length > 0 ||
+      documentedResponse,
+    );
 
   return {
     service: title,
@@ -744,15 +1297,35 @@ export function extractPreparedDocumentationPage(page: DocumentationPage, settin
       title,
       textLength: text.length,
       staticContentLikelyIncomplete: text.length < 200,
-      format: hasSectionedParams || responseResult.sectionPresent ? 'sectioned-api' : (tables.length ? 'table-api' : 'generic'),
+      format:
+        hasSectionedParams || responseResult.sectionPresent
+          ? 'sectioned-api'
+          : tables.length
+            ? 'table-api'
+            : 'generic',
       formatEvidence: {
         parameterSections: hasSectionedParams,
         responseStructureSection: hasSectionedResponse,
         responseTables: responseTables.length,
       },
-      tables: tables.map((t) => ({ heading: t.heading, role: t.role, headers: t.rawHeaders, normalizedHeaders: t.headers, rowCount: t.rows.length })),
-      codeBlocks: codeBlocks.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 8000), requestCandidate: b.requestCandidate })),
-      inlineCode: inlineCode.map((b) => ({ index: b.index, heading: b.heading, text: b.text.slice(0, 1000) })),
+      tables: tables.map((t) => ({
+        heading: t.heading,
+        role: t.role,
+        headers: t.rawHeaders,
+        normalizedHeaders: t.headers,
+        rowCount: t.rows.length,
+      })),
+      codeBlocks: codeBlocks.map((b) => ({
+        index: b.index,
+        heading: b.heading,
+        text: b.text.slice(0, 8000),
+        requestCandidate: b.requestCandidate,
+      })),
+      inlineCode: inlineCode.map((b) => ({
+        index: b.index,
+        heading: b.heading,
+        text: b.text.slice(0, 1000),
+      })),
     },
   };
 }

@@ -29,25 +29,55 @@ const layoutPage = `<html><head><title>Docs</title></head><body>
 </body></html>`;
 
 test('a custom content root and ignored regions keep navigation out of extraction', () => {
-  const contract = extractDocumentationPage({ url: 'https://docs.example.test/widgets', html: layoutPage }, {
-    contentSelector: 'div.content',
-    ignoreSelectors: ['nav'],
-  });
+  const contract = extractDocumentationPage(
+    { url: 'https://docs.example.test/widgets', html: layoutPage },
+    {
+      contentSelector: 'div.content',
+      ignoreSelectors: ['nav'],
+    },
+  );
   assert.equal(contract.service, 'Widgets');
-  assert.deepEqual(contract.parameters.map((parameter) => parameter.name), ['limit']);
-  assert.equal((contract.referencedUrls as string[]).some((url) => url.includes('nav.example.test')), false);
-  assert.equal(contract.sampleRequests.some((request) => request.url.includes('sidebar')), false);
-  assert.equal((contract.applicationStatusLiterals as string[]).includes('NAVSTATUS'), false);
+  assert.deepEqual(
+    contract.parameters.map((parameter) => parameter.name),
+    ['limit'],
+  );
+  assert.equal(
+    (contract.referencedUrls as string[]).some((url) =>
+      url.includes('nav.example.test'),
+    ),
+    false,
+  );
+  assert.equal(
+    contract.sampleRequests.some((request) => request.url.includes('sidebar')),
+    false,
+  );
+  assert.equal(
+    (contract.applicationStatusLiterals as string[]).includes('NAVSTATUS'),
+    false,
+  );
 });
 
 test('without settings, navigation regions still contaminate extraction (baseline)', () => {
-  const contract = extractDocumentationPage({ url: 'https://docs.example.test/widgets', html: layoutPage });
-  assert.ok(contract.parameters.some((parameter) => parameter.name === 'nav_param'));
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/widgets',
+    html: layoutPage,
+  });
+  assert.ok(
+    contract.parameters.some((parameter) => parameter.name === 'nav_param'),
+  );
 });
 
 test('response tables are not misclassified as request parameters', () => {
-  const contract = extractDocumentationPage({ url: 'https://docs.example.test/widgets', html: layoutPage }, { contentSelector: 'div.content' });
-  assert.equal(contract.parameters.some((parameter) => ['items[].id', 'total', 'id'].includes(parameter.name)), false);
+  const contract = extractDocumentationPage(
+    { url: 'https://docs.example.test/widgets', html: layoutPage },
+    { contentSelector: 'div.content' },
+  );
+  assert.equal(
+    contract.parameters.some((parameter) =>
+      ['items[].id', 'total', 'id'].includes(parameter.name),
+    ),
+    false,
+  );
   const fields = contract.documentedResponseFields;
   const id = fields.find((field) => field.name === 'id');
   assert.equal(id?.path, 'items[].id');
@@ -61,10 +91,21 @@ test('response tables are not misclassified as request parameters', () => {
 
 test('custom parameter column aliases recognize unfamiliar headers', () => {
   const page = { url: 'https://docs.example.test/widgets', html: layoutPage };
-  const withoutAlias = extractDocumentationPage(page, { contentSelector: 'div.content' });
-  assert.equal(withoutAlias.parameters.find((parameter) => parameter.name === 'limit')?.type, undefined);
-  const withAlias = extractDocumentationPage(page, { contentSelector: 'div.content', tableColumns: { name: ['Field'], type: ['Data kind'] } });
-  const limit = withAlias.parameters.find((parameter) => parameter.name === 'limit');
+  const withoutAlias = extractDocumentationPage(page, {
+    contentSelector: 'div.content',
+  });
+  assert.equal(
+    withoutAlias.parameters.find((parameter) => parameter.name === 'limit')
+      ?.type,
+    undefined,
+  );
+  const withAlias = extractDocumentationPage(page, {
+    contentSelector: 'div.content',
+    tableColumns: { name: ['Field'], type: ['Data kind'] },
+  });
+  const limit = withAlias.parameters.find(
+    (parameter) => parameter.name === 'limit',
+  );
   assert.equal(limit?.type, 'integer');
   assert.equal(limit?.required, true);
 });
@@ -76,12 +117,26 @@ test('heading aliases select request and response-structure sections', () => {
     <pre>GET https://api.example.test/lookup?q=a</pre></main>`;
   const page = { url: 'https://docs.example.test/lookup', html };
   const plain = extractDocumentationPage(page);
-  assert.equal((plain.sourceCompleteness.parameters as { status: string }).status, 'partial');
+  assert.equal(
+    (plain.sourceCompleteness.parameters as { status: string }).status,
+    'partial',
+  );
   assert.equal(plain.documentedResponseFields.length, 0);
-  const aliased = extractDocumentationPage(page, { headings: { request: ['Inputs'], responseSchema: ['Output shape'] } });
-  assert.equal((aliased.sourceCompleteness.parameters as { status: string }).status, 'complete');
-  assert.equal(aliased.parameters.find((parameter) => parameter.name === 'q')?.type, 'string');
-  assert.deepEqual(aliased.documentedResponseFields.map((field) => [field.name, field.path]), [['result', 'result']]);
+  const aliased = extractDocumentationPage(page, {
+    headings: { request: ['Inputs'], responseSchema: ['Output shape'] },
+  });
+  assert.equal(
+    (aliased.sourceCompleteness.parameters as { status: string }).status,
+    'complete',
+  );
+  assert.equal(
+    aliased.parameters.find((parameter) => parameter.name === 'q')?.type,
+    'string',
+  );
+  assert.deepEqual(
+    aliased.documentedResponseFields.map((field) => [field.name, field.path]),
+    [['result', 'result']],
+  );
 });
 
 test('request and response example selectors restrict which code blocks are interpreted', () => {
@@ -90,46 +145,77 @@ test('request and response example selectors restrict which code blocks are inte
     <pre>GET https://api.example.test/not-a-request</pre>
     <div class="response-sample"><pre>{"echo": 1}</pre></div>
     <pre>{"unrelated": true}</pre></main>`;
-  const contract = extractDocumentationPage({ url: 'https://docs.example.test/echo', html }, {
-    requestExampleSelector: '.request-sample',
-    responseExampleSelector: '.response-sample',
-  });
-  assert.deepEqual(contract.sampleRequests.map((request) => request.url), ['https://api.example.test/echo?v=1']);
-  assert.deepEqual(contract.sampleResponses.map((response) => response.value), [{ echo: 1 }]);
+  const contract = extractDocumentationPage(
+    { url: 'https://docs.example.test/echo', html },
+    {
+      requestExampleSelector: '.request-sample',
+      responseExampleSelector: '.response-sample',
+    },
+  );
+  assert.deepEqual(
+    contract.sampleRequests.map((request) => request.url),
+    ['https://api.example.test/echo?v=1'],
+  );
+  assert.deepEqual(
+    contract.sampleResponses.map((response) => response.value),
+    [{ echo: 1 }],
+  );
 });
 
 test('configured endpoint containers and attributes yield multiple operations', async () => {
   const html = `<main><h1>Ops</h1>
     <div class="op" data-http-method="get" data-route="/one"><pre>GET https://api.example.test/one?a=1</pre></div>
     <div class="op" data-http-method="delete" data-route="/two"><pre>DELETE https://api.example.test/two?b=2</pre></div></main>`;
-  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/ops', html }, context({
-    endpointSelector: '.op',
-    attributes: { method: 'data-http-method', path: 'data-route' },
-  }));
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id).sort(), ['operation:delete:/two', 'operation:get:/one']);
-  assert.ok(result.diagnostics.some((diagnostic) => diagnostic.code === 'MULTIPLE_ENDPOINT_BLOCKS'));
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/ops', html },
+    context({
+      endpointSelector: '.op',
+      attributes: { method: 'data-http-method', path: 'data-route' },
+    }),
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id).sort(),
+    ['operation:delete:/two', 'operation:get:/one'],
+  );
+  assert.ok(
+    result.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'MULTIPLE_ENDPOINT_BLOCKS',
+    ),
+  );
 });
 
 test('a single configured endpoint container is extracted as its own block', async () => {
   const html = `<main><h1>Single</h1><p>Intro GET /ignored-intro</p>
     <section class="op"><pre>GET https://api.example.test/only?a=1</pre></section></main>`;
-  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/single', html }, context({ endpointSelector: '.op' }));
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/only']);
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/single', html },
+    context({ endpointSelector: '.op' }),
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/only'],
+  );
 });
 
 test('unmatched selectors and unsupported response tables produce actionable diagnostics', async () => {
   const html = `<main><h1>Thing</h1><pre>GET https://api.example.test/thing?a=1</pre>
     <h2>Response</h2><table><tr><th>Mystery</th><th>Kind</th></tr><tr><td>x</td><td>y</td></tr></table></main>`;
-  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/thing', html }, context({
-    contentSelector: '.missing',
-    endpointSelector: '.also-missing',
-    ignoreSelectors: ['footer'],
-  }));
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/thing', html },
+    context({
+      contentSelector: '.missing',
+      endpointSelector: '.also-missing',
+      ignoreSelectors: ['footer'],
+    }),
+  );
   const codes = result.diagnostics.map((diagnostic) => diagnostic.code);
   assert.ok(codes.includes('CONTENT_SELECTOR_NOT_MATCHED'));
   assert.ok(codes.includes('ENDPOINT_SELECTOR_NOT_MATCHED'));
   assert.ok(codes.includes('UNSUPPORTED_RESPONSE_TABLE_HEADERS'));
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/thing']);
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/thing'],
+  );
 });
 
 test('endpoint block attributes outrank identities inferred from block examples', async () => {
@@ -137,11 +223,24 @@ test('endpoint block attributes outrank identities inferred from block examples'
     <section data-method="GET" data-path="/routes"><pre>GET https://api.example.test/routes?limit=2</pre></section>
     <section data-method="DELETE" data-path="/routes/{route_id}"><pre>DELETE https://api.example.test/routes/r_1</pre>
       <table><tr><th>Parameter</th><th>Type</th></tr><tr><td>route_id</td><td>string</td></tr></table></section></main>`;
-  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/routes', html }, context());
-  assert.deepEqual(result.operationCandidates.map((candidate) => candidate.id), ['operation:get:/routes', 'operation:delete:/routes/{route_id}']);
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/routes', html },
+    context(),
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/routes', 'operation:delete:/routes/{route_id}'],
+  );
   const deleteRoute = result.operationCandidates[1].contract;
-  assert.equal(deleteRoute.endpoint?.evidence?.source, 'attribute:data-method+data-path');
-  assert.equal(deleteRoute.parameters.find((parameter) => parameter.name === 'route_id')?.location, 'path');
+  assert.equal(
+    deleteRoute.endpoint?.evidence?.source,
+    'attribute:data-method+data-path',
+  );
+  assert.equal(
+    deleteRoute.parameters.find((parameter) => parameter.name === 'route_id')
+      ?.location,
+    'path',
+  );
 });
 
 test('a selected response example is not reported as an unparsed request example', async () => {
@@ -154,16 +253,34 @@ test('a selected response example is not reported as an unparsed request example
     </section></main>`;
   const page = { url: 'http://127.0.0.1:43181/docs/page', html };
   for (const settings of [
-    { endpointSelector: 'section', requestExampleSelector: 'pre.request', responseExampleSelector: 'pre.response' },
+    {
+      endpointSelector: 'section',
+      requestExampleSelector: 'pre.request',
+      responseExampleSelector: 'pre.response',
+    },
     { endpointSelector: 'section', requestExampleSelector: 'pre.request' },
   ]) {
     const result = await semanticHtmlAdapter.extract(page, context(settings));
     const codes = result.diagnostics.map((diagnostic) => diagnostic.code);
-    assert.ok(!codes.includes('REQUEST_EXAMPLE_UNPARSED'), `no unparsed-request warning for ${JSON.stringify(settings)}: ${codes.join(', ')}`);
+    assert.ok(
+      !codes.includes('REQUEST_EXAMPLE_UNPARSED'),
+      `no unparsed-request warning for ${JSON.stringify(settings)}: ${codes.join(', ')}`,
+    );
     assert.equal(result.operationCandidates.length, 1);
   }
-  const withoutSelectors = await semanticHtmlAdapter.extract({ url: page.url, html: html.replace(/<h2>Other example[\s\S]*?<\/pre>/, '') }, context());
-  assert.ok(!withoutSelectors.diagnostics.some((diagnostic) => diagnostic.code === 'REQUEST_EXAMPLE_UNPARSED'), 'a parsed JSON response under an "example" heading is not a request');
+  const withoutSelectors = await semanticHtmlAdapter.extract(
+    {
+      url: page.url,
+      html: html.replace(/<h2>Other example[\s\S]*?<\/pre>/, ''),
+    },
+    context(),
+  );
+  assert.ok(
+    !withoutSelectors.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'REQUEST_EXAMPLE_UNPARSED',
+    ),
+    'a parsed JSON response under an "example" heading is not a request',
+  );
 });
 
 test('example selectors that match the <code> inside a <pre> keep the example', () => {
@@ -173,12 +290,21 @@ test('example selectors that match the <code> inside a <pre> keep the example', 
     <pre><code>GET http://127.0.0.1:43182/not-a-request</code></pre>
     <h2>Response example</h2><pre><code class="response">{"ok":true}</code></pre>
     <pre><code>{"unrelated":true}</code></pre></section></main>`;
-  const contract = extractDocumentationPage({ url: 'http://127.0.0.1:43181/docs/page', html }, {
-    requestExampleSelector: '.request',
-    responseExampleSelector: '.response',
-  });
-  assert.deepEqual(contract.sampleRequests.map((request) => request.url), ['http://127.0.0.1:43182/widgets?selector=proof']);
-  assert.deepEqual(contract.sampleResponses.map((response) => response.value), [{ ok: true }]);
+  const contract = extractDocumentationPage(
+    { url: 'http://127.0.0.1:43181/docs/page', html },
+    {
+      requestExampleSelector: '.request',
+      responseExampleSelector: '.response',
+    },
+  );
+  assert.deepEqual(
+    contract.sampleRequests.map((request) => request.url),
+    ['http://127.0.0.1:43182/widgets?selector=proof'],
+  );
+  assert.deepEqual(
+    contract.sampleResponses.map((response) => response.value),
+    [{ ok: true }],
+  );
 });
 
 test('an application-status table in the response section is not an unsupported response-field table', async () => {
@@ -186,8 +312,13 @@ test('an application-status table in the response section is not an unsupported 
     <h2>Response schema</h2><ul><li><code>status</code> (string) Application status.</li></ul>
     <table><tr><th>Status</th><th>Description</th></tr><tr><td>OK</td><td>Succeeded.</td></tr><tr><td>NOT_FOUND</td><td>No thing.</td></tr></table>
     <table><tr><th>Mystery</th><th>Type</th></tr><tr><td>x</td><td>string</td></tr></table></main>`;
-  const result = await semanticHtmlAdapter.extract({ url: 'https://docs.example.test/thing', html }, context({}));
-  const unsupported = result.diagnostics.find((diagnostic) => diagnostic.code === 'UNSUPPORTED_RESPONSE_TABLE_HEADERS');
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/thing', html },
+    context({}),
+  );
+  const unsupported = result.diagnostics.find(
+    (diagnostic) => diagnostic.code === 'UNSUPPORTED_RESPONSE_TABLE_HEADERS',
+  );
 
   // Only the field-shaped table with an unrecognized name column is still reported.
   assert.deepEqual(unsupported?.details, { count: 1, tableIndexes: [1] });

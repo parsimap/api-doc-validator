@@ -4,7 +4,11 @@ import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { projectEndpointContract } from '../contracts/project.js';
 import { assertValidEndpointContract } from '../contracts/validate.js';
 import type { EndpointContractProjection } from '../contracts/model.js';
-import { exactAgreementPolicy, resolveConfiguredOverride, type ReconciliationResolution } from './planning.js';
+import {
+  exactAgreementPolicy,
+  resolveConfiguredOverride,
+  type ReconciliationResolution,
+} from './planning.js';
 
 export const RESOLVED_CONTRACT_SCHEMA_VERSION = '1.0.0' as const;
 
@@ -19,13 +23,26 @@ export interface ResolvedContractProjection {
   unresolvedClaimGroupIds: string[];
 }
 
-type ConfiguredResolver = (group: ClaimGroup) => ReconciliationResolution | undefined;
+type ConfiguredResolver = (
+  group: ClaimGroup,
+) => ReconciliationResolution | undefined;
 
-function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, EvidenceItem>, configured: ConfiguredResolver): ReconciliationResolution {
+function resolveGroup(
+  group: ClaimGroup,
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  configured: ConfiguredResolver,
+): ReconciliationResolution {
   const decisions = group.evidenceIds
     .map((id) => evidenceById.get(id))
-    .filter((item): item is EvidenceItem => Boolean(item) && item.modality === 'decided' && item.value !== undefined);
-  const distinctDecisions = new Map(decisions.map((item) => [canonicalJson(item.value), item]));
+    .filter(
+      (item): item is EvidenceItem =>
+        Boolean(item) &&
+        item.modality === 'decided' &&
+        item.value !== undefined,
+    );
+  const distinctDecisions = new Map(
+    decisions.map((item) => [canonicalJson(item.value), item]),
+  );
   if (distinctDecisions.size === 1) {
     const decision = [...distinctDecisions.values()][0];
     return {
@@ -46,7 +63,11 @@ function resolveGroup(group: ClaimGroup, evidenceById: ReadonlyMap<string, Evide
       reason: 'Multiple human decisions selected incompatible values.',
     };
   }
-  return resolveConfiguredOverride(group, evidenceById) ?? configured(group) ?? exactAgreementPolicy.resolve(group);
+  return (
+    resolveConfiguredOverride(group, evidenceById) ??
+    configured(group) ??
+    exactAgreementPolicy.resolve(group)
+  );
 }
 
 export function projectResolvedContract(
@@ -55,12 +76,25 @@ export function projectResolvedContract(
   evidence: readonly EvidenceItem[],
   configured: ConfiguredResolver = () => undefined,
 ): ResolvedContractProjection {
-  const relevantGroups = groups.filter((group) => group.subject.operationId === candidate.id);
+  const relevantGroups = groups.filter(
+    (group) => group.subject.operationId === candidate.id,
+  );
   const evidenceById = new Map(evidence.map((item) => [item.id, item]));
   // Resolved precedence: human decision, configured override, configured subject policy, exact agreement.
-  const basis = relevantGroups.map((group) => resolveGroup(group, evidenceById, configured));
-  const contract = projectEndpointContract(candidate, groups, basis, 'resolved', evidence);
-  assertValidEndpointContract(contract, new Set(evidence.map((item) => item.id)));
+  const basis = relevantGroups.map((group) =>
+    resolveGroup(group, evidenceById, configured),
+  );
+  const contract = projectEndpointContract(
+    candidate,
+    groups,
+    basis,
+    'resolved',
+    evidence,
+  );
+  assertValidEndpointContract(
+    contract,
+    new Set(evidence.map((item) => item.id)),
+  );
   return {
     schemaVersion: RESOLVED_CONTRACT_SCHEMA_VERSION,
     stage: 'resolved',

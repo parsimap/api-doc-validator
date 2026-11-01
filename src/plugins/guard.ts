@@ -1,9 +1,25 @@
 import type { ExtractionResult } from '../evidence/model.js';
 import { formatIssues, validateProviderResult } from '../extension/validate.js';
-import { MEMBER_OF_RELATION, type ConfiguredSourceReference } from '../sources/configured.js';
-import type { Confidence, DocumentationAdapter, EvidenceProvider } from '../sources/contracts.js';
-import type { DocumentationAdapterDefinition, EvidenceProviderDefinition } from '../extension/model.js';
-import { PluginExtensionError, invalidOutput, invokePlugin, invokePluginAsync, type PluginDiagnostics } from './diagnostics.js';
+import {
+  MEMBER_OF_RELATION,
+  type ConfiguredSourceReference,
+} from '../sources/configured.js';
+import type {
+  Confidence,
+  DocumentationAdapter,
+  EvidenceProvider,
+} from '../sources/contracts.js';
+import type {
+  DocumentationAdapterDefinition,
+  EvidenceProviderDefinition,
+} from '../extension/model.js';
+import {
+  PluginExtensionError,
+  invalidOutput,
+  invokePlugin,
+  invokePluginAsync,
+  type PluginDiagnostics,
+} from './diagnostics.js';
 import type { PluginIdentity } from './load.js';
 import type { ExtensionKind, Registered } from './registry.js';
 
@@ -22,7 +38,13 @@ function frozenCopy<T>(value: T): T {
 function confidenceIssue(value: unknown): string | undefined {
   if (typeof value === 'boolean') return undefined;
   const confidence = value as Confidence;
-  if (!confidence || typeof confidence !== 'object' || typeof confidence.score !== 'number' || !(confidence.score >= 0 && confidence.score <= 1) || typeof confidence.reason !== 'string') {
+  if (
+    !confidence ||
+    typeof confidence !== 'object' ||
+    typeof confidence.score !== 'number' ||
+    !(confidence.score >= 0 && confidence.score <= 1) ||
+    typeof confidence.reason !== 'string'
+  ) {
     return 'canHandle must return a boolean or { score: 0..1, reason }';
   }
   return undefined;
@@ -46,35 +68,81 @@ function guardedCanHandle(
     return value;
   } catch (error) {
     if (!(error instanceof PluginExtensionError)) throw error;
-    diagnostics?.record(error, 'The extension was skipped for this input.', context);
+    diagnostics?.record(
+      error,
+      'The extension was skipped for this input.',
+      context,
+    );
     return false;
   }
 }
 
-function requireConfiguredLineage(result: ExtractionResult, configuredSource: ConfiguredSourceReference | undefined): string | undefined {
+function requireConfiguredLineage(
+  result: ExtractionResult,
+  configuredSource: ConfiguredSourceReference | undefined,
+): string | undefined {
   if (!configuredSource) return undefined;
-  const member = result.source.lineage?.some((entry) => entry.relation === MEMBER_OF_RELATION && entry.sourceId === configuredSource.id);
-  return member ? undefined : `source.lineage: must include member-of "${configuredSource.id}"; build the source with createSourceDescriptor({ configuredSource })`;
+  const member = result.source.lineage?.some(
+    (entry) =>
+      entry.relation === MEMBER_OF_RELATION &&
+      entry.sourceId === configuredSource.id,
+  );
+  return member
+    ? undefined
+    : `source.lineage: must include member-of "${configuredSource.id}"; build the source with createSourceDescriptor({ configuredSource })`;
 }
 
-function stamp(result: ExtractionResult, plugin: PluginIdentity): ExtractionResult {
-  return { ...result, source: { ...result.source, plugin: { name: plugin.name, version: plugin.version, apiVersion: plugin.apiVersion } } };
+function stamp(
+  result: ExtractionResult,
+  plugin: PluginIdentity,
+): ExtractionResult {
+  return {
+    ...result,
+    source: {
+      ...result.source,
+      plugin: {
+        name: plugin.name,
+        version: plugin.version,
+        apiVersion: plugin.apiVersion,
+      },
+    },
+  };
 }
 
 /** Wraps a plugin documentation adapter so its input is read-only and its output is validated and attributed. */
-export function guardedDocumentationAdapter(entry: Registered<DocumentationAdapterDefinition>, diagnostics?: PluginDiagnostics): DocumentationAdapter {
+export function guardedDocumentationAdapter(
+  entry: Registered<DocumentationAdapterDefinition>,
+  diagnostics?: PluginDiagnostics,
+): DocumentationAdapter {
   const { definition, plugin } = entry;
-  const extension = { kind: 'documentation-adapter' as const, name: definition.name };
+  const extension = {
+    kind: 'documentation-adapter' as const,
+    name: definition.name,
+  };
   return {
     name: definition.name,
     version: definition.version,
     canHandle(page) {
-      return guardedCanHandle(plugin, extension, diagnostics, () => definition.canHandle(frozenCopy(page)), { locator: page.url });
+      return guardedCanHandle(
+        plugin,
+        extension,
+        diagnostics,
+        () => definition.canHandle(frozenCopy(page)),
+        { locator: page.url },
+      );
     },
     async extract(page, context) {
-      const result = await invokePluginAsync(plugin, extension, 'extract', () => definition.extract(frozenCopy(page), frozenCopy(context)));
-      const issues = validateProviderResult(result, { provider: context.provider, adapter: definition.name, kind: 'documentation/html' });
-      const invalid = issues.length ? formatIssues(issues) : requireConfiguredLineage(result, context.configuredSource);
+      const result = await invokePluginAsync(plugin, extension, 'extract', () =>
+        definition.extract(frozenCopy(page), frozenCopy(context)),
+      );
+      const issues = validateProviderResult(result, {
+        provider: context.provider,
+        adapter: definition.name,
+        kind: 'documentation/html',
+      });
+      const invalid = issues.length
+        ? formatIssues(issues)
+        : requireConfiguredLineage(result, context.configuredSource);
       if (invalid) throw invalidOutput(plugin, extension, 'extract', invalid);
       return stamp(structuredClone(result), plugin);
     },
@@ -85,20 +153,43 @@ export function guardedDocumentationAdapter(entry: Registered<DocumentationAdapt
  * Wraps a plugin evidence provider. It only ever sees inputs of the source kinds it declared, so a
  * plugin cannot claim built-in inputs by outranking built-in providers.
  */
-export function guardedEvidenceProvider(entry: Registered<EvidenceProviderDefinition>, diagnostics?: PluginDiagnostics): EvidenceProvider {
+export function guardedEvidenceProvider(
+  entry: Registered<EvidenceProviderDefinition>,
+  diagnostics?: PluginDiagnostics,
+): EvidenceProvider {
   const { definition, plugin } = entry;
-  const extension = { kind: 'evidence-provider' as const, name: definition.name };
+  const extension = {
+    kind: 'evidence-provider' as const,
+    name: definition.name,
+  };
   return {
     name: definition.name,
     version: definition.version,
     canHandle(input) {
-      if (!definition.sourceKinds.includes(input.kind) || !input.document) return false;
-      return guardedCanHandle(plugin, extension, diagnostics, () => definition.canHandle(frozenCopy(input)), { configuredSourceId: input.configuredSource?.id, locator: input.document.locator });
+      if (!definition.sourceKinds.includes(input.kind) || !input.document)
+        return false;
+      return guardedCanHandle(
+        plugin,
+        extension,
+        diagnostics,
+        () => definition.canHandle(frozenCopy(input)),
+        {
+          configuredSourceId: input.configuredSource?.id,
+          locator: input.document.locator,
+        },
+      );
     },
     async extract(input, context) {
-      const result = await invokePluginAsync(plugin, extension, 'extract', () => definition.extract(frozenCopy(input), frozenCopy(context)));
-      const issues = validateProviderResult(result, { provider: { name: definition.name, version: definition.version }, kind: input.kind });
-      const invalid = issues.length ? formatIssues(issues) : requireConfiguredLineage(result, input.configuredSource);
+      const result = await invokePluginAsync(plugin, extension, 'extract', () =>
+        definition.extract(frozenCopy(input), frozenCopy(context)),
+      );
+      const issues = validateProviderResult(result, {
+        provider: { name: definition.name, version: definition.version },
+        kind: input.kind,
+      });
+      const invalid = issues.length
+        ? formatIssues(issues)
+        : requireConfiguredLineage(result, input.configuredSource);
       if (invalid) throw invalidOutput(plugin, extension, 'extract', invalid);
       return stamp(structuredClone(result), plugin);
     },
