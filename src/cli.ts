@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
+import { writeSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs, loadConfig, HELP } from './config.js';
@@ -25,7 +26,12 @@ import {
 } from './observe.js';
 import { compareEvidence } from './compare.js';
 import { writeEndpointReport } from './report.js';
-import { collectSecrets, redactHeaders, redactUrl } from './redact.js';
+import {
+  collectSecrets,
+  redactHeaders,
+  redactString,
+  redactUrl,
+} from './redact.js';
 import { ensureDir, nowIso, writeJson } from './util.js';
 import {
   serverOriginMismatch,
@@ -113,6 +119,39 @@ import type {
   ResolvedValidatorConfig,
   VerificationCase,
 } from './types.js';
+
+let fatalConfig: ResolvedValidatorConfig | undefined;
+let fatalReported = false;
+
+function fatalReasonText(reason: unknown): string {
+  if (reason instanceof ConfigurationError) return reason.message;
+  if (reason instanceof Error) return reason.stack || reason.message;
+  return String(reason);
+}
+
+/** Writes one redacted fatal diagnostic. Process-level callers terminate immediately afterward. */
+function reportFatal(reason: unknown): void {
+  if (fatalReported) return;
+  fatalReported = true;
+  let text = 'Unexpected fatal error';
+  try {
+    const secrets = fatalConfig ? collectSecrets(fatalConfig) : [];
+    text = redactString(fatalReasonText(reason), secrets);
+  } catch {
+    // The last-resort reporter must never recurse into another fatal error.
+  }
+  try {
+    writeSync(2, `${text}\n`);
+  } catch {
+    // There is no safe output fallback when stderr itself cannot be written.
+  }
+  process.exitCode = 1;
+}
+
+function terminateOnFatalEvent(reason: unknown): never {
+  reportFatal(reason);
+  process.exit(1);
+}
 
 function applyAcceptancePolicy(
   contract: DocumentationContract,
@@ -332,6 +371,7 @@ async function main(): Promise<void> {
   if (args.command === 'inspect') {
     // Inspection is read-only: it reads documentation and local source files and never calls the API.
     const config = await loadConfig(args.configPath, { ...args, dryRun: true });
+    fatalConfig = config;
     const { text } = await runInspection(config, {
       reportPath: args.reportPath,
       fixturesDir: args.fixturesDir,
@@ -341,6 +381,7 @@ async function main(): Promise<void> {
   }
 
   const config = await loadConfig(args.configPath, args);
+  fatalConfig = config;
   config.runtimeSecrets = new Set();
   for (const credential of config.unresolvedCredentials ?? []) {
     console.warn(
@@ -1023,11 +1064,6 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((error) => {
-  console.error(
-    error instanceof ConfigurationError
-      ? error.message
-      : error.stack || error.message || String(error),
-  );
-  process.exitCode = 1;
-});
+process.on('unhandledRejection', terminateOnFatalEvent);
+process.on('uncaughtException', terminateOnFatalEvent);
+main().catch(reportFatal);
