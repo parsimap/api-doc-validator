@@ -1,15 +1,22 @@
 import { createHash } from 'node:crypto';
 import type { JsonValue } from '../types.js';
 
-export function canonicalJson(value: unknown): string {
-  if (value === undefined) return 'undefined';
+function canonicalJsonValue(value: JsonValue): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  const record = value as Record<string, unknown>;
+  if (Array.isArray(value))
+    return `[${value.map(canonicalJsonValue).join(',')}]`;
+  const record = value as Record<string, JsonValue>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record[key])}`)
     .join(',')}}`;
+}
+
+export function canonicalJson(value: unknown): string {
+  const normalized = JSON.stringify(value);
+  if (normalized === undefined)
+    throw new TypeError('canonicalJson cannot serialize value at $');
+  return canonicalJsonValue(JSON.parse(normalized) as JsonValue);
 }
 
 export function sha256(value: string): string {
