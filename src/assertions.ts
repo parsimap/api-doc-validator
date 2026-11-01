@@ -179,7 +179,7 @@ function requestParameterValue(
     const url = new URL(execution?.request?.url);
     if (url.searchParams.has(parameter)) return url.searchParams.get(parameter);
   } catch {
-    /* ignore */
+    /* an unparseable request cannot satisfy a parameter condition */
   }
   return undefined;
 }

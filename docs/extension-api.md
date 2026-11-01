@@ -221,6 +221,7 @@ Loading a plugin always requires an explicit `plugins[]` entry:
       "module": "./plugins/acme/plugin.mjs",
       "options": { "tokenUrl": "https://auth.acme.example/token" },
       "allowNetwork": true,
+      "timeoutMs": 30000,
       "secrets": { "ACME_CLIENT_SECRET": "${ACME_CLIENT_SECRET}" }
     }
   ],
@@ -238,6 +239,7 @@ Loading a plugin always requires an explicit `plugins[]` entry:
 | `module` | A relative (`./`, `../`) or absolute path to the plugin's entry file. URLs, `data:` modules, and package names are refused. Install a packaged plugin and reference its entry file, such as `./node_modules/acme-validator-plugin/dist/plugin.js` |
 | `options` | Plugin options, validated against its `configSchema` |
 | `allowNetwork` | Must be `true` for a plugin that declares `requires.network` |
+| `timeoutMs` | Positive integer limiting each documentation-adapter or evidence-provider `extract` call; defaults to 30,000 ms |
 | `secrets` | Values for exactly the secret names the plugin declares, usually `${ENV_VAR}` references |
 
 Once a plugin is loaded, its source kinds are valid in `sources[]`, its adapters are valid in `sources[].adapter`, its
@@ -275,6 +277,10 @@ What the validator does guarantee:
 
 Every extension object is passed through its `define*` helper by the loader, so a plugin may also export plain objects.
 All inputs a plugin receives are frozen copies; mutating them throws.
+Asynchronous documentation-adapter and evidence-provider extraction is bounded by that plugin entry's `timeoutMs`.
+Synchronous hooks (`canHandle`, `canBuild`, `build`, `classify`, and `generate`) cannot be interrupted by a promise
+timeout; bounding them would require worker isolation. Authentication acquisition remains bounded by the request
+timeout because it is part of network request execution.
 
 ### Documentation adapters
 

@@ -31,6 +31,7 @@ const noFetch: TextFetcher = async () => {
 function loadedPlugin(
   name: string,
   contributions: PluginContributions,
+  timeoutMs = 30_000,
 ): LoadedPlugin {
   return {
     name,
@@ -50,15 +51,17 @@ function loadedPlugin(
       ...contributions,
     },
     secretValues: [],
+    timeoutMs,
   };
 }
 
 function registryWith(
   contributions: PluginContributions,
   diagnostics = new PluginDiagnostics(),
+  timeoutMs = 30_000,
 ) {
   const { registry: extensions, issues } = createExtensionRegistry([
-    loadedPlugin('acme-plugin', contributions),
+    loadedPlugin('acme-plugin', contributions, timeoutMs),
   ]);
   assert.deepEqual(issues, []);
   return {
@@ -169,6 +172,51 @@ test('a plugin documentation adapter outranks the semantic fallback and its snap
   const ledger = new EvidenceLedger();
   ledger.addProviderResult(result);
   assert.equal(ledger.snapshot().sources[0].plugin?.name, 'acme-plugin');
+});
+
+test('concurrent hanging plugin adapters time out and fall back per page', async () => {
+  const diagnostics = new PluginDiagnostics();
+  const { registry } = registryWith(
+    {
+      documentationAdapters: [
+        acmeAdapter({
+          extract: () => new Promise<never>(() => {}),
+        }),
+      ],
+    },
+    diagnostics,
+    10,
+  );
+
+  const results = await Promise.all(
+    ['one', 'two'].map((id) =>
+      registry.extract(
+        {
+          kind: 'documentation/html',
+          documentationPage: {
+            ...acmePage,
+            url: `https://docs.example.test/acme/${id}`,
+          },
+          selectedAdapter: 'acme-docs',
+          configuredSource: { id },
+        },
+        capturedAt,
+      ),
+    ),
+  );
+
+  assert.ok(
+    results.every((result) => selectedAdapter(result) === 'html-semantic'),
+  );
+  assert.deepEqual(
+    diagnostics
+      .list()
+      .map((entry) => [entry.code, entry.configuredSourceId, entry.message]),
+    [
+      ['PLUGIN_EXTENSION_FAILED', 'one', 'extract timed out after 10ms'],
+      ['PLUGIN_EXTENSION_FAILED', 'two', 'extract timed out after 10ms'],
+    ],
+  );
 });
 
 test('a failing plugin adapter is recorded and the page falls back to built-in extraction', async () => {
@@ -516,6 +564,80 @@ test('a failing, invalid, or declining provider leaves its source unavailable wi
     registerConfiguredSources(ledger, [source], registry, capturedAt);
     assert.equal(ledger.snapshot().sources.length, 2, label);
   }
+});
+
+test('concurrent hanging evidence providers time out once per source', async () => {
+  const diagnostics = new PluginDiagnostics();
+  const { registry } = registryWith(
+    {
+      evidenceProviders: [
+        catalogProvider({
+          extract: () => new Promise<never>(() => {}),
+        }),
+      ],
+    },
+    diagnostics,
+    10,
+  );
+  const sources = await Promise.all([
+    catalogSource('GET /one'),
+    catalogSource('GET /two'),
+  ]);
+
+  const results = await Promise.all(
+    sources.map((source) =>
+      extractPluginSource(source, registry, noFetch, capturedAt, diagnostics),
+    ),
+  );
+
+  assert.ok(
+    results.every(
+      ({ result, failure }) =>
+        result.completeness === 'unavailable' &&
+        failure?.code === 'PLUGIN_EXTENSION_FAILED',
+    ),
+  );
+  assert.deepEqual(
+    diagnostics
+      .list()
+      .map((entry) => [entry.configuredSourceId, entry.message]),
+    [
+      ['catalog', 'extract timed out after 10ms'],
+      ['catalog', 'extract timed out after 10ms'],
+    ],
+  );
+});
+
+test('a plugin rejection after timeout is handled by the guard', async (t) => {
+  const unhandled: unknown[] = [];
+  const listener = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', listener);
+  t.after(() => process.off('unhandledRejection', listener));
+  const { registry } = registryWith(
+    {
+      documentationAdapters: [
+        acmeAdapter({
+          extract: () =>
+            new Promise<never>((_resolve, reject) => {
+              setTimeout(() => reject(new Error('late plugin failure')), 25);
+            }),
+        }),
+      ],
+    },
+    new PluginDiagnostics(),
+    5,
+  );
+
+  await registry.extract(
+    {
+      kind: 'documentation/html',
+      documentationPage: acmePage,
+      selectedAdapter: 'acme-docs',
+    },
+    capturedAt,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual(unhandled, []);
 });
 
 test('remote plugin sources are fetched by the core with a same-origin redirect boundary', async () => {

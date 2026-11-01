@@ -108,6 +108,7 @@ export default {
       module,
       options: { region: 'eu' },
       secrets: { ACME_TOKEN: 'token-value-123' },
+      timeoutMs: 25,
     },
   ]);
   assert.deepEqual(issues, []);
@@ -117,6 +118,7 @@ export default {
     secrets: ['ACME_TOKEN'],
   });
   assert.deepEqual(plugins[0].secretValues, ['token-value-123']);
+  assert.equal(plugins[0].timeoutMs, 25);
   const { received } = await import(pathToFileURL(module).href);
   assert.equal(received.apiVersion, EXTENSION_API_VERSION);
   assert.deepEqual(received.options, { region: 'eu' });
@@ -131,6 +133,14 @@ export default {
     version: '2.1.0',
     apiVersion,
   });
+});
+
+test('plugin extraction timeout defaults to thirty seconds', async () => {
+  const dir = await tempDir();
+  const module = await pluginModule(dir, 'default-timeout', manifest({}));
+  const { plugins, issues } = await loadPlugins([{ module }]);
+  assert.deepEqual(issues, []);
+  assert.equal(plugins[0].timeoutMs, 30_000);
 });
 
 test('plugin source kinds and adapters resolve in configuration only when the plugin is configured', async () => {
@@ -252,6 +262,27 @@ test('incompatible, invalid, and unloadable plugins are rejected with clear mess
     message,
     /plugins\.5\.module: Plugins are loaded only from local files/,
   );
+});
+
+test('plugin module checks report permission errors distinctly', async (t) => {
+  const dir = await tempDir();
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const blocked = path.join(dir, 'blocked.mjs');
+  const stat = fs.stat.bind(fs);
+  t.mock.method(fs, 'stat', async (file: Parameters<typeof fs.stat>[0]) => {
+    if (String(file) === blocked) {
+      throw Object.assign(new Error('operation not permitted'), {
+        code: 'EPERM',
+      });
+    }
+    return stat(file);
+  });
+
+  const message = await configurationIssues(
+    await configFile(dir, { plugins: [{ module: blocked }] }),
+  );
+  assert.match(message, /Plugin module could not be read \(EPERM\)/);
+  assert.doesNotMatch(message, /does not exist or is not a file/);
 });
 
 test('options, network access, and secrets must be granted explicitly', async () => {

@@ -54,6 +54,7 @@ function plugin(): LoadedPlugin {
       probeProviders: [],
     },
     secretValues: ['granted-secret-value'],
+    timeoutMs: 30_000,
   };
 }
 

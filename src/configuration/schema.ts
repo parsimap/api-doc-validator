@@ -135,6 +135,8 @@ const pluginSchema = {
     options: { type: 'object' },
     allowNetwork: { type: 'boolean' },
     secrets: { type: 'object', additionalProperties: { type: 'string' } },
+    // setTimeout overflows above 2^31 - 1 ms and fires after 1 ms instead.
+    timeoutMs: { type: 'integer', minimum: 1, maximum: 2_147_483_647 },
   },
   additionalProperties: false,
 } as const;

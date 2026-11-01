@@ -169,6 +169,31 @@ test('source definitions are validated before acquisition', async (t) => {
     );
 });
 
+test('source file checks distinguish unreadable files from missing paths', async (t) => {
+  const stat = fs.stat.bind(fs);
+  t.mock.method(fs, 'stat', async (file: Parameters<typeof fs.stat>[0]) => {
+    if (String(file).endsWith('blocked.json')) {
+      throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+    }
+    return stat(file);
+  });
+
+  const issues = await issuesOf(
+    load(t, {
+      sources: [
+        {
+          id: 'blocked',
+          kind: 'collection/postman',
+          location: '$DIR/blocked.json',
+        },
+      ],
+    }),
+  );
+
+  assert.match(issues[0].message, /could not be read \(EACCES\)/);
+  assert.doesNotMatch(issues[0].message, /does not exist/);
+});
+
 test('conflicting legacy and configured source modes fail early', async (t) => {
   const fileIssues = await issuesOf(
     load(t, {

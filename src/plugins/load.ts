@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
@@ -23,6 +22,9 @@ import {
   checkApiCompatibility,
 } from '../extension/version.js';
 import type { JsonValue } from '../types.js';
+import { fileStatus, fileStatusMessage } from '../file-status.js';
+
+export const DEFAULT_PLUGIN_TIMEOUT_MS = 30_000;
 
 /** One `plugins[]` configuration entry. Loading a plugin always requires one. */
 export interface PluginConfig {
@@ -33,6 +35,8 @@ export interface PluginConfig {
   allowNetwork?: boolean;
   /** Values for the secret names the plugin declares; usually `${ENV_VAR}` references. */
   secrets?: Record<string, string>;
+  /** Maximum time for each asynchronous extraction hook contributed by this plugin. */
+  timeoutMs?: number;
 }
 
 export interface PluginIdentity {
@@ -51,6 +55,8 @@ export interface LoadedPlugin extends PluginIdentity {
   contributions: Required<PluginContributions>;
   /** Secret values granted to the plugin, kept only for redaction. */
   secretValues: string[];
+  /** Maximum time for each asynchronous extraction hook. */
+  timeoutMs: number;
 }
 
 const CONTRIBUTIONS: ReadonlyArray<{
@@ -229,12 +235,11 @@ export async function loadPlugins(
       continue;
     }
     const file = path.resolve(entry.module);
-    try {
-      if (!(await fs.stat(file)).isFile()) throw new Error('not a file');
-    } catch {
+    const status = await fileStatus(file);
+    if (status.kind !== 'file') {
       issues.push({
         path: `${at}.module`,
-        message: `Plugin module does not exist or is not a file: ${entry.module}`,
+        message: `Plugin module ${fileStatusMessage(status)}: ${entry.module}`,
       });
       continue;
     }
@@ -357,6 +362,7 @@ export async function loadPlugins(
       requires,
       contributions: validated,
       secretValues: Object.values(secrets),
+      timeoutMs: entry.timeoutMs ?? DEFAULT_PLUGIN_TIMEOUT_MS,
     });
   }
   return { plugins, issues };

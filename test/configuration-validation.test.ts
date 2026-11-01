@@ -67,15 +67,26 @@ test('renamed fields fail with migration guidance instead of being ignored', () 
   );
 });
 
+test('a plugin timeout above the setTimeout limit is rejected instead of firing at once', () => {
+  const paths = (timeoutMs: number) =>
+    validateConfigurationShape({
+      plugins: [{ module: './plugin.mjs', timeoutMs }],
+    }).map((issue) => issue.path);
+  assert.deepEqual(paths(2_147_483_647), []);
+  assert.deepEqual(paths(2_147_483_648), ['plugins.0.timeoutMs']);
+});
+
 test('type errors identify the offending configuration path', () => {
   const issues = validateConfigurationShape({
     maxPages: 0,
     probe: { testEnums: 'yes' },
     auth: { query: { key: 5 } },
+    plugins: [{ module: './plugin.mjs', timeoutMs: 0 }],
   });
   assert.deepEqual(issues.map((issue) => issue.path).sort(), [
     'auth.query.key',
     'maxPages',
+    'plugins.0.timeoutMs',
     'probe.testEnums',
   ]);
 });

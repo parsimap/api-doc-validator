@@ -16,6 +16,7 @@ import type {
 } from './model.js';
 import type { CliArgs, ValidatorConfig } from '../types.js';
 import { regexPatternBody } from '../util.js';
+import { fileStatus, fileStatusMessage } from '../file-status.js';
 import { postmanCollectionIssues } from '../postman.js';
 import {
   BUILT_IN_EXTENSION_NAMES,
@@ -401,12 +402,11 @@ export async function resolveSources(
       });
     } else if (isFileSource(source)) {
       const location = path.resolve(source.location);
-      try {
-        if (!(await fs.stat(location)).isFile()) throw new Error('not a file');
-      } catch {
+      const status = await fileStatus(location);
+      if (status.kind !== 'file') {
         issues.push({
           path: `${at}${legacy ? '' : '.location'}`,
-          message: `Source file does not exist or is not a file: ${source.location}`,
+          message: `Source file ${fileStatusMessage(status)}: ${source.location}`,
         });
         continue;
       }
