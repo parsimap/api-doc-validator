@@ -18,4 +18,8 @@ test('file status distinguishes files, directories, and missing paths', async (t
   assert.deepEqual(await fileStatus(path.join(root, 'missing.json')), {
     kind: 'missing',
   });
+  // A path through a file (ENOTDIR on POSIX, ENOENT on Windows) cannot exist either.
+  assert.deepEqual(await fileStatus(path.join(file, 'nested.json')), {
+    kind: 'missing',
+  });
 });

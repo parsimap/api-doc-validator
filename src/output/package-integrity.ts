@@ -71,10 +71,11 @@ export async function validateOutputPackageReferences(
       });
       return undefined;
     }
-    if (!checked.has(target)) {
-      checked.set(target, await fileStatus(target));
+    let status = checked.get(target);
+    if (!status) {
+      status = await fileStatus(target);
+      checked.set(target, status);
     }
-    const status = checked.get(target)!;
     if (status.kind !== 'file') {
       issues.push({
         artifact: owner,

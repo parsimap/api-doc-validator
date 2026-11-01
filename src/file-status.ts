@@ -21,7 +21,8 @@ export async function fileStatus(file: string): Promise<FileStatus> {
       : { kind: 'not-file' };
   } catch (error) {
     const code = errorCode(error);
-    return code === 'ENOENT'
+    // ENOTDIR: a parent path component is a file, so the path cannot exist.
+    return code === 'ENOENT' || code === 'ENOTDIR'
       ? { kind: 'missing' }
       : { kind: 'unreadable', ...(code ? { code } : {}) };
   }
