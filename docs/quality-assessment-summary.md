@@ -32,7 +32,7 @@ This assessment fixed 13 defects. Five of them let a credential, an unintended r
 | Strict-mode errors per directory | `npm run quality:strict` | 400 (was 456) | any directory rises |
 | Lint warnings per rule | `npm run quality:lint` | 124 (was 133) | any rule rises |
 | Runtime import cycles | `npm run lint` | 0 | any cycle appears |
-| Coverage | `npm run test:coverage` | 97.33 / 84.81 / 97.93 | below 97% lines, 84% branches, 97% functions (was 95/80/90) |
+| Coverage | `npm run test:coverage` | 95.61 / 84.81 / 97.93 | below 95% lines, 84% branches, 97% functions. The line gate was 97% until the Prettier reformat (#110), which split long lines without changing what the tests execute. |
 | Mutation: redaction and redirects | weekly workflow | 96.02% | below 85% |
 | Mutation: reconciliation | weekly workflow | 74.01% | below 74% |
 | Mutation: evaluation | weekly workflow | 41.41% | below 41% |

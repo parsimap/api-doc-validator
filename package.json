@@ -39,7 +39,7 @@
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",
     "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",
-    "test:coverage": "npm run build && c8 --all --include=dist/src/**/*.js --exclude=dist/src/types.js --exclude=dist/src/sources/contracts.js --check-coverage --lines=97 --branches=84 --functions=97 --reporter=text --reporter=lcov node scripts/run-tests.mjs --test-concurrency=1",
+    "test:coverage": "npm run build && c8 --all --include=dist/src/**/*.js --exclude=dist/src/types.js --exclude=dist/src/sources/contracts.js --check-coverage --lines=95 --branches=84 --functions=97 --reporter=text --reporter=lcov node scripts/run-tests.mjs --test-concurrency=1",
     "test:repeat": "npm run build && node scripts/repeat-tests.mjs",
     "test:package": "npm run build && node --test dist/test/package-consumer.integration.js",
     "test:leaks": "npm run build && node scripts/repeat-tests.mjs --file test/network-leaks.integration.ts --count 20",
