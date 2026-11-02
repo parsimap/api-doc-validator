@@ -43,7 +43,7 @@ async function load(t: TestContext, value: unknown, cli: CliArgs = {}) {
     JSON.stringify(value).replaceAll('$DIR', dir.replaceAll('\\', '/')),
   );
   await fs.writeFile(file, JSON.stringify({ dryRun: true, ...resolved }));
-  return loadConfig(file, { envFile: path.join(dir, 'none.env'), ...cli });
+  return loadConfig(file, { envFile: os.devNull, ...cli });
 }
 
 async function issuesOf(
@@ -413,9 +413,7 @@ test('a malformed Postman collection fails with configuration, before any networ
       ],
     }),
   );
-  const issues = await issuesOf(
-    loadConfig(file, { envFile: path.join(dir, 'none.env') }),
-  );
+  const issues = await issuesOf(loadConfig(file, { envFile: os.devNull }));
   assert.deepEqual(
     issues.map((issue) => issue.path),
     ['sources.0.location', 'sources.1.location'],

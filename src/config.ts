@@ -138,7 +138,11 @@ function pruneEmptyAuth(config: ValidatorConfig): ValidatorConfig {
   return config;
 }
 
-export async function loadDotEnv(file = '.env'): Promise<void> {
+/** Loads a dotenv file; a missing file is ignored unless `required` is set. */
+export async function loadDotEnv(
+  file = '.env',
+  required = false,
+): Promise<void> {
   try {
     const text = await fs.readFile(file, 'utf8');
     for (const raw of text.split(/\r?\n/)) {
@@ -158,6 +162,12 @@ export async function loadDotEnv(file = '.env'): Promise<void> {
     }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    if (required)
+      throw argumentError(
+        '--env',
+        `environment file not found: ${file}`,
+        'Check the path, or omit --env to use the optional default .env',
+      );
   }
 }
 
@@ -165,7 +175,7 @@ export async function loadConfig(
   configPath?: string,
   cli: CliArgs = {},
 ): Promise<ResolvedValidatorConfig> {
-  await loadDotEnv(cli.envFile ?? '.env');
+  await loadDotEnv(cli.envFile ?? '.env', cli.envFile !== undefined);
   let fileConfig: ConfigValue = {};
   if (configPath) {
     try {
@@ -456,7 +466,7 @@ Options:
   --api <url>           Runtime API base URL
   --out <dir>           Output directory (default: validation-output)
   --postman <file>      Optional Postman collection JSON
-  --env <file>          Optional .env file (default: .env; missing files ignored)
+  --env <file>          Environment file; must exist (default: .env, if present)
   --max-pages <number>  Crawl page limit
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages
@@ -466,7 +476,4 @@ Options:
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
   --help                Show this help
-
-Breaking change: --env replaces --env-file, which Node intercepts before the CLI
-runs. Update existing commands; the old flag cannot be a compatibility alias.
 `;

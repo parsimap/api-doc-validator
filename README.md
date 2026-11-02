@@ -280,7 +280,7 @@ The CLI loads `.env` by default. Use `--env <file>` to select another file:
 npm start -- --config validator.config.json --env .env.staging
 ```
 
-Environment files are optional: missing files are ignored, and values already set in the process environment take precedence.
+The default `.env` is optional and ignored when missing. A file named with `--env` must exist; a missing one stops the run with exit status 1 before any request is sent. Values already set in the process environment take precedence over the file.
 
 **Breaking change:** `--env` replaces `--env-file`. Update existing commands. Node intercepts `--env-file` before the validator starts (including through `npm start` and the installed command), so the old spelling cannot be provided as a compatibility alias.
 

@@ -16,7 +16,7 @@ test('--env selects an optional environment file and replaces --env-file', () =>
     /--env-file: unknown argument/,
   );
   assert.match(HELP, /--env <file>/);
-  assert.match(HELP, /Breaking change: --env replaces --env-file/);
+  assert.doesNotMatch(HELP, /--env-file/);
 });
 
 test('supports repeatable explicit page selection', () => {
