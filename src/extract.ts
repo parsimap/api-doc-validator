@@ -721,13 +721,18 @@ function discoverEndpoint(
       candidates.push({ method: m[1].toUpperCase(), raw: m[2], source });
   };
   for (const block of codeBlocks) scan(block.text, `code:${block.index}`);
-  scan(text, 'page-text');
+  for (const line of text.split('\n')) scan(line, 'page-text');
   if (!candidates.length) return null;
 
   const preferred = candidates.find((c) => /^\//.test(c.raw)) ?? candidates[0];
   let path = preferred.raw;
   try {
-    path = new URL(preferred.raw).pathname;
+    const pathname = new URL(preferred.raw).pathname;
+    try {
+      path = decodeURIComponent(pathname);
+    } catch {
+      path = pathname;
+    }
   } catch {
     path = preferred.raw.split('?')[0];
   }
@@ -827,6 +832,8 @@ function extractExamples(
     const request =
       block.requestCandidate === false ? null : parseRequestCode(block.text);
     if (request) {
+      if (request.source === 'url' && new URL(request.url).pathname === '/')
+        continue;
       if (request.url.startsWith('/'))
         request.url = new URL(request.url, pageUrl).toString();
       requests.push({
@@ -1118,6 +1125,17 @@ export function extractPreparedDocumentationPage(
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
   const examples = extractExamples(codeBlocks, page.url);
+  const endpointRoot = (
+    $('main').length ? $('main').first() : $('body').first()
+  ).clone();
+  endpointRoot
+    .find(
+      'address,article,aside,blockquote,div,dl,dt,dd,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,tr,ul,br',
+    )
+    .each((_, element) => {
+      $(element).before('\n').after('\n');
+    });
+  const endpointText = endpointRoot.text();
   const endpoint: DiscoveredEndpoint | null = hints.endpoint
     ? {
         method: hints.endpoint.method,
@@ -1126,7 +1144,7 @@ export function extractPreparedDocumentationPage(
         evidence: { class: 'documented', source: hints.endpoint.source },
         alternatives: [],
       }
-    : discoverEndpoint(text, codeBlocks, inlineCode, examples.requests);
+    : discoverEndpoint(endpointText, codeBlocks, inlineCode, examples.requests);
   const tables = parseTables($, settings);
 
   const semanticParamResult = semanticParameters(tokens, settings);

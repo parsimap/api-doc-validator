@@ -318,3 +318,35 @@ test('reads Minimum/Maximum table columns as typed bounds and plans boundary pro
       .every((c) => c.safety.classification === 'executable'),
   );
 });
+
+test('discovers separated block endpoints without adjoining JSON or encoded braces', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/v2',
+    html: `<main><h1>Resource lists</h1><p><span>GET</span> https://api.example.test/api/v2/{endpoint}/</p><div>{"count":1}</div><h2>Abilities</h2><p><span>GET</span> https://api.example.test/api/v2/ability/{id}/</p><div>{"id":1}</div></main>`,
+  });
+  assert.equal(contract.endpoint?.path, '/api/v2/{endpoint}/');
+  const second = extractDocumentationPage({
+    url: 'https://docs.example.test/v2',
+    html: '<main><h2>Abilities</h2><p><span>GET</span> https://api.example.test/api/v2/ability/{id}/</p><div>{"id":1}</div></main>',
+  });
+  assert.equal(second.endpoint?.path, '/api/v2/ability/{id}/');
+});
+
+test('does not treat an unqualified base URL as a root operation', () => {
+  const page = (content: string) =>
+    extractDocumentationPage({
+      url: 'https://docs.example.test/',
+      html: `<main><h1>API reference</h1>${content}</main>`,
+    });
+  assert.equal(
+    page(
+      '<p>Base endpoint:</p><pre><code>http://127.0.0.1:47811</code></pre><p>The API accepts GET and POST requests.</p>',
+    ).endpoint,
+    null,
+  );
+  assert.equal(
+    page('<pre>GET http://127.0.0.1:47811</pre>').endpoint?.path,
+    '/',
+  );
+});
+
