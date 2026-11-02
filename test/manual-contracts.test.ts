@@ -231,7 +231,7 @@ test('schema-incompatible contract files are rejected with configuration, before
     }),
   );
   await assert.rejects(
-    loadConfig(config, { envFile: path.join(dir, 'none.env') }),
+    loadConfig(config, { envFile: os.devNull }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigurationError);
       assert.ok(
@@ -250,7 +250,7 @@ test('schema-incompatible contract files are rejected with configuration, before
 
   await fs.writeFile(contract, JSON.stringify(document));
   const loaded = await loadConfig(config, {
-    envFile: path.join(dir, 'none.env'),
+    envFile: os.devNull,
   });
   assert.deepEqual(
     loaded.sources.map((source) => [source.id, source.kind, source.provider]),

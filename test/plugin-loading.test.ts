@@ -56,7 +56,7 @@ async function configurationIssues(file: string): Promise<string> {
   try {
     await loadConfig(file, {
       dryRun: true,
-      envFile: path.join(path.dirname(file), 'missing.env'),
+      envFile: os.devNull,
     });
   } catch (error) {
     assert.ok(error instanceof ConfigurationError, String(error));

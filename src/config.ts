@@ -138,7 +138,11 @@ function pruneEmptyAuth(config: ValidatorConfig): ValidatorConfig {
   return config;
 }
 
-export async function loadDotEnv(file = '.env'): Promise<void> {
+/** Loads a dotenv file; a missing file is ignored unless `required` is set. */
+export async function loadDotEnv(
+  file = '.env',
+  required = false,
+): Promise<void> {
   try {
     const text = await fs.readFile(file, 'utf8');
     for (const raw of text.split(/\r?\n/)) {
@@ -158,6 +162,12 @@ export async function loadDotEnv(file = '.env'): Promise<void> {
     }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    if (required)
+      throw argumentError(
+        '--env',
+        `environment file not found: ${file}`,
+        'Check the path, or omit --env to use the optional default .env',
+      );
   }
 }
 
@@ -165,7 +175,7 @@ export async function loadConfig(
   configPath?: string,
   cli: CliArgs = {},
 ): Promise<ResolvedValidatorConfig> {
-  await loadDotEnv(cli.envFile ?? '.env');
+  await loadDotEnv(cli.envFile ?? '.env', cli.envFile !== undefined);
   let fileConfig: ConfigValue = {};
   if (configPath) {
     try {
@@ -330,7 +340,7 @@ const CLI_FLAGS = [
   '--api',
   '--out',
   '--postman',
-  '--env-file',
+  '--env',
   '--max-pages',
   '--page',
   '--all',
@@ -384,7 +394,7 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--postman':
         out.postmanCollection = take(i++);
         break;
-      case '--env-file':
+      case '--env':
         out.envFile = take(i++);
         break;
       case '--max-pages':
@@ -456,7 +466,7 @@ Options:
   --api <url>           Runtime API base URL
   --out <dir>           Output directory (default: validation-output)
   --postman <file>      Optional Postman collection JSON
-  --env-file <file>     Optional .env file (default: .env)
+  --env <file>          Environment file; must exist (default: .env, if present)
   --max-pages <number>  Crawl page limit
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages

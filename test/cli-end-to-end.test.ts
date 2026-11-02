@@ -163,6 +163,72 @@ async function readJson(file: string): Promise<Record<string, any>> {
   return JSON.parse(await fs.readFile(file, 'utf8'));
 }
 
+test('--env loads the named file into a dry run', async (t) => {
+  const fixture = await startFixtureServer();
+  t.after(() => fixture.close());
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'validator-env-'));
+  t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+  const envPath = path.join(workDir, 'custom file.env');
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(
+    envPath,
+    `ISSUE_84_DOCS_ROOT=${fixture.origin}/docs/item\n`,
+  );
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: '${ISSUE_84_DOCS_ROOT}',
+      outputDir: path.join(workDir, 'out'),
+      maxPages: 1,
+    }),
+  );
+  const env = { ...process.env };
+  delete env.ISSUE_84_DOCS_ROOT;
+  const { stderr } = await execFileAsync(
+    process.execPath,
+    [cliPath, '--config', configPath, '--dry-run', '--env', envPath],
+    { cwd: workDir, env, timeout: 60_000 },
+  );
+  assert.equal(stderr, '');
+  const inventory = await readJson(path.join(workDir, 'out', 'inventory.json'));
+  assert.ok(inventory.operations.length > 0);
+});
+
+test('--env naming a missing file exits 1 before any request', async (t) => {
+  const fixture = await startFixtureServer();
+  t.after(() => fixture.close());
+  const requests: string[] = [];
+  fixture.onApiRequest = (pathname) => requests.push(pathname);
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'validator-env-'));
+  t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+  const envPath = path.join(workDir, 'missing file.env');
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: `${fixture.origin}/docs/item`,
+      apiBaseUrl: `${fixture.origin}/`,
+      outputDir: path.join(workDir, 'out'),
+      maxPages: 1,
+    }),
+  );
+  await assert.rejects(
+    execFileAsync(
+      process.execPath,
+      [cliPath, '--config', configPath, '--env', envPath],
+      { cwd: workDir, timeout: 60_000 },
+    ),
+    (error: { code?: number; stderr?: string }) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr ?? '', /--env/);
+      assert.ok((error.stderr ?? '').includes(envPath));
+      return true;
+    },
+  );
+  assert.deepEqual(requests, []);
+  assert.equal(existsSync(path.join(workDir, 'out')), false);
+});
+
 async function filesUnder(directory: string): Promise<string[]> {
   const entries = await fs.readdir(directory, {
     withFileTypes: true,

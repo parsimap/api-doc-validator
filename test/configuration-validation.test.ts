@@ -99,7 +99,7 @@ test('loadConfig rejects invalid files before any acquisition with every issue l
     maxPage: 3,
   });
   await assert.rejects(
-    loadConfig(file, { envFile: path.join(path.dirname(file), 'missing.env') }),
+    loadConfig(file, { envFile: os.devNull }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigurationError);
       assert.deepEqual(error.issues.map((issue) => issue.path).sort(), [
@@ -112,15 +112,31 @@ test('loadConfig rejects invalid files before any acquisition with every issue l
   );
 });
 
+test('loadConfig requires an explicitly named environment file to exist', async (t) => {
+  const file = await writeConfig(t, { docsRoot: 'https://docs.example.test/' });
+  const missing = path.join(path.dirname(file), 'missing.env');
+  await assert.rejects(
+    loadConfig(file, { envFile: missing }),
+    (error: unknown) => {
+      assert.ok(error instanceof ConfigurationError);
+      assert.deepEqual(
+        error.issues.map((issue) => [issue.path, issue.message]),
+        [['--env', `environment file not found: ${missing}`]],
+      );
+      return true;
+    },
+  );
+});
+
 test('loadConfig reports unreadable JSON and invalid command-line values clearly', async (t) => {
   const broken = await writeConfig(t, '{ "docsRoot": ');
   await assert.rejects(
-    loadConfig(broken, { envFile: 'missing.env' }),
+    loadConfig(broken, { envFile: os.devNull }),
     /could not be read as JSON/,
   );
   await assert.rejects(
     loadConfig(undefined, {
-      envFile: 'missing.env',
+      envFile: os.devNull,
       docsRoot: 'docs.example.test',
       dryRun: true,
       maxPages: Number('x'),
@@ -143,7 +159,7 @@ test('existing simple configuration files keep loading unchanged', async (t) => 
     pages: ['/a'],
     manualOverrides: { 'GET /a': { parameters: [] } },
   });
-  const config = await loadConfig(file, { envFile: 'missing.env' });
+  const config = await loadConfig(file, { envFile: os.devNull });
   assert.equal(config.docsRoot, 'https://docs.example.test/');
   assert.deepEqual(config.pages, ['https://docs.example.test/a']);
 });
@@ -187,7 +203,7 @@ test('an unset ${VAR} credential blocks execution while an explicitly empty one 
         apiBaseUrl: 'https://api.example.test/',
         auth,
       }),
-      { envFile: 'missing.env' },
+      { envFile: os.devNull },
     );
     assert.equal(unset.unresolvedCredentials?.length, 1, JSON.stringify(auth));
     assert.match(
@@ -207,7 +223,7 @@ test('an unset ${VAR} credential blocks execution while an explicitly empty one 
       apiBaseUrl: 'https://api.example.test/',
       auth: { type: 'bearer', token: `\${${emptyName}}` },
     }),
-    { envFile: 'missing.env' },
+    { envFile: os.devNull },
   );
   assert.equal(empty.unresolvedCredentials, undefined);
   assert.deepEqual(empty.auth.headers, {});
@@ -220,7 +236,7 @@ test('an unset ${VAR} credential blocks execution while an explicitly empty one 
       apiBaseUrl: 'https://api.example.test/',
       request: { userAgent: `agent-\${${name}}` },
     }),
-    { envFile: 'missing.env' },
+    { envFile: os.devNull },
   );
   assert.equal(other.unresolvedCredentials, undefined);
 });
