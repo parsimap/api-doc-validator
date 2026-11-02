@@ -149,6 +149,9 @@ export function aggregateDocumentedResponseShape(
     documentedResponseFields.length &&
     (!samples.length || fieldsAreComplete)
   ) {
+    const explicitPaths = new Set(
+      documentedResponseFields.map((field) => field.path),
+    );
     return {
       sampleCount: samples.length,
       fieldDefinitionCount: documentedResponseFields.length,
@@ -156,7 +159,9 @@ export function aggregateDocumentedResponseShape(
       completeness: sourceCompleteness?.responses?.status ?? 'partial',
       exampleFields: samples.length ? finalize(fields, samples.length) : [],
       fields: documentedResponseFields
-        .filter((field) => field.path)
+        .filter((field): field is ResponseField & { path: string } =>
+          Boolean(field.path),
+        )
         .flatMap((field) => {
           const shape = {
             path: field.path,
@@ -170,7 +175,9 @@ export function aggregateDocumentedResponseShape(
             pathConfidence: field.pathConfidence,
             synthetic: Boolean(field.synthetic),
           };
-          return field.type === 'array' && field.itemsType
+          return field.type === 'array' &&
+            field.itemsType &&
+            !explicitPaths.has(arrayItemPath(field.path))
             ? [
                 shape,
                 {

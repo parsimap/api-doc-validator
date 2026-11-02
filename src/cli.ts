@@ -25,6 +25,7 @@ import {
   aggregateObservedShape,
 } from './observe.js';
 import { compareEvidence } from './compare.js';
+import { resolveCanonicalValues } from './contract-result.js';
 import { canonicalPath, pathSegments } from './path-model.js';
 import { writeEndpointReport } from './report.js';
 import {
@@ -154,6 +155,26 @@ function terminateOnFatalEvent(reason: unknown): never {
   process.exit(1);
 }
 
+function matchingStatusPaths(
+  contract: DocumentationContract,
+  paths: string[] = [],
+): string[] {
+  const documentedPaths = new Set(
+    (contract.documentedResponseFields ?? []).flatMap((field) =>
+      field.path ? [canonicalPath(field.path)] : [],
+    ),
+  );
+  return paths
+    .map(canonicalPath)
+    .filter(
+      (path) =>
+        documentedPaths.has(path) ||
+        (contract.sampleResponses ?? []).some(
+          (sample) => resolveCanonicalValues(sample.value, path).length > 0,
+        ),
+    );
+}
+
 function applyAcceptancePolicy(
   contract: DocumentationContract,
   config: ResolvedValidatorConfig,
@@ -175,10 +196,10 @@ function applyAcceptancePolicy(
     },
   );
   const existing = contract.successCriteria?.applicationStatus;
+  const fieldPaths = matchingStatusPaths(contract, configured.fieldPaths);
 
-  // Attach a status policy for explicit paths or a documented status criterion/field.
-  if (!existing && !documentedField && !configured.fieldPaths?.length)
-    return contract;
+  // Global paths apply only to endpoints whose documentation contains those paths.
+  if (!existing && !documentedField && !fieldPaths.length) return contract;
 
   const documentedSuccessValues =
     existing?.successValues ?? existing?.acceptedValues ?? [];
@@ -205,10 +226,10 @@ function applyAcceptancePolicy(
       ...(contract.successCriteria ?? {}),
       applicationStatus: {
         ...(existing ?? {}),
-        path: configured.fieldPaths?.length
+        path: fieldPaths.length
           ? null
           : (existing?.path ?? documentedField?.path ?? null),
-        fieldPaths: configured.fieldPaths?.map(canonicalPath),
+        fieldPaths: fieldPaths.length ? fieldPaths : existing?.fieldPaths,
         name:
           existing?.name ??
           documentedField?.name ??

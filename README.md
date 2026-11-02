@@ -64,7 +64,7 @@ The generic acceptance engine supports configurable application-status vocabular
 
 A returned application status is classified as `known-success`, `known-failure`, or `unknown-status`. Unknown literals remain evidence and produce an indeterminate validation result instead of being treated as success or failure.
 
-Name-based status selection considers only top-level object fields. To use nested fields or fields in array items, set `acceptance.applicationStatus.fieldPaths`, for example `["[].status"]` or `["result.status"]`. Root-array paths also accept the `$[].status` spelling. Explicit paths apply even without a matching documented field; all observed values must agree, otherwise classification is indeterminate.
+Name-based status selection considers only top-level object fields. To use nested fields or fields in array items, set `acceptance.applicationStatus.fieldPaths`, for example `["[].status"]` or `["result.status"]`. Root-array paths also accept the `$[].status` spelling. These global paths apply only to endpoints with a matching documented field or response example. Endpoints without a match keep their existing status criterion or HTTP-only acceptance. For a matching endpoint, a missing runtime status or disagreeing observed values makes classification indeterminate.
 
 Successful-response semantic assertions are evaluated only after a request is classified as accepted. Expected negative probes such as required-parameter omission can therefore be confirmed without evaluating unrelated success-response assertions against error payloads.
 
