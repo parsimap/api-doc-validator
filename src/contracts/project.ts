@@ -72,6 +72,7 @@ function responseField(
       : 'unresolved',
     type: field.type,
     itemsType: field.itemsType,
+    nullable: field.nullable,
     required: field.required,
     description: field.description,
     example: field.example,
@@ -300,6 +301,7 @@ export function projectEndpointContract(
       projectedValue(`${base}:pathConfidence`, projected.pathConfidence) ??
       'unresolved';
     projected.type = projectedValue(`${base}:type`, projected.type);
+    projected.nullable = projectedValue(`${base}:nullable`, projected.nullable);
     projected.required = projectedValue(`${base}:required`, projected.required);
     return projected;
   });

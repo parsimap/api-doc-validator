@@ -1,11 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateObservedShape } from '../src/observe.js';
+import {
+  aggregateDocumentedResponseShape,
+  aggregateObservedShape,
+} from '../src/observe.js';
 import type {
   DocumentationContract,
   Execution,
   ShapeField,
 } from '../src/types.js';
+
+test('explicit array-item fields take precedence over itemsType without duplicate shape paths', () => {
+  const fields = [
+    { name: 'tags', path: 'tags', type: 'array', itemsType: 'string' },
+    { name: 'item', path: 'tags[]', type: 'number', nullable: true },
+  ];
+  for (const ordered of [fields, [...fields].reverse()]) {
+    const shape = aggregateDocumentedResponseShape([], ordered);
+    assert.equal(shape.fields.length, 2);
+    assert.deepEqual(
+      shape.fields.find((field) => field.path === 'tags[]')?.types,
+      ['number', 'null'],
+    );
+  }
+});
 
 test('aggregates nested fields, arrays, types and presence', () => {
   const executions: Execution[] = [

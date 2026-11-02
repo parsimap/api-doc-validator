@@ -697,6 +697,7 @@ export const endpointContractSchema: JsonSchema = {
         },
         type: { type: 'string' },
         itemsType: { type: 'string' },
+        nullable: { type: 'boolean' },
         required: { type: 'boolean' },
         description: { type: 'string' },
         example: { $ref: 'evidence-item.schema.json#/$defs/jsonValue' },

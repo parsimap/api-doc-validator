@@ -34,12 +34,12 @@ export function joinPath(parent: string, name: string): string {
 
 export function arrayItemPath(path: string): string {
   const p = canonicalPath(path);
-  return `${p}[]`;
+  return p === '$' ? '[]' : `${p}[]`;
 }
 
 export function arrayContainerPath(path: string): string {
   const p = canonicalPath(path);
-  return p.endsWith('[]') ? p.slice(0, -2) : p;
+  return p.endsWith('[]') ? canonicalPath(p.slice(0, -2)) : p;
 }
 
 export function pathSegments(path: string): PathSegment[] {
@@ -47,10 +47,10 @@ export function pathSegments(path: string): PathSegment[] {
   if (p === '$') return [];
   const out: PathSegment[] = [];
   for (const component of p.split('.')) {
-    const match = component.match(/^([^\[]+)((?:\[\])*)$/);
+    const match = component.match(/^([^\[]*)((?:\[\])*)$/);
     const name = match?.[1] ?? component;
     const arrayDepth = (match?.[2].match(/\[\]/g) ?? []).length;
-    out.push({ kind: 'field', name });
+    if (name) out.push({ kind: 'field', name });
     for (let i = 0; i < arrayDepth; i++) out.push({ kind: 'arrayItem' });
   }
   return out;

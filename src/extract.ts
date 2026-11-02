@@ -9,7 +9,11 @@ import {
   parseResponseFieldTokenSection,
 } from './html-sections.js';
 import { normalizeDocumentedValue } from './value-normalization.js';
-import { arrayContainerPath, canonicalPath } from './path-model.js';
+import {
+  arrayContainerPath,
+  canonicalPath,
+  pathSegments,
+} from './path-model.js';
 import type {
   DocumentedResponseSample,
   DocumentationContract,
@@ -904,9 +908,14 @@ function successCriteria(
   responseFields: ResponseField[],
   statusLiterals: string[],
 ): DocumentationContract['successCriteria'] {
-  const statusField = responseFields.find(
+  const statusFields = responseFields.filter(
     (f) => /status/i.test(f.name) || (f.path && /(^|\.)status$/i.test(f.path)),
   );
+  const statusField = statusFields.find((field) => {
+    const segments = pathSegments(field.path ?? field.name);
+    return segments.length === 1 && segments[0].kind === 'field';
+  });
+  if (statusFields.length && !statusField) return { http: '2xx-3xx' };
   const explicitOk =
     statusField?.example && /^OK$/i.test(String(statusField.example))
       ? String(statusField.example).toUpperCase()

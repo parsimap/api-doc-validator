@@ -350,7 +350,7 @@ function mergeAllOf(
 
 /**
  * Projects a resolved response schema into documented response fields using the canonical path
- * model (`items[].id`, `$[]` for a top-level array). Constructs that fields cannot represent are
+ * model (`items[].id`, `[]` for a top-level array). Constructs that fields cannot represent are
  * diagnosed and leave the projection partial; nothing is guessed.
  */
 export function schemaFields(

@@ -9,6 +9,8 @@ import {
 
 test('canonical array representation separates container and item paths', () => {
   assert.equal(arrayContainerPath('items[]'), 'items');
+  assert.equal(arrayContainerPath('[]'), '$');
+  assert.equal(arrayContainerPath('$[][]'), '[]');
   assert.equal(arrayItemPath('items'), 'items[]');
   assert.equal(arrayContainerPath('items[].groups[]'), 'items[].groups');
   assert.equal(arrayItemPath('items[].groups'), 'items[].groups[]');

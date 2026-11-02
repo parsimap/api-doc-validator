@@ -158,6 +158,7 @@ export function executionContract(
           path: value.path,
           pathConfidence: value.pathConfidence,
           type: value.type,
+          nullable: value.nullable,
           required: value.required,
         };
       },

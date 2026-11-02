@@ -307,6 +307,11 @@ export function contractFacts(
         `documentedResponseFields/${index}/type`,
       ),
       ...fact(
+        subject('nullable'),
+        field.nullable,
+        `documentedResponseFields/${index}/nullable`,
+      ),
+      ...fact(
         subject('required'),
         field.required,
         `documentedResponseFields/${index}/required`,

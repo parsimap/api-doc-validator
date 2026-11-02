@@ -25,6 +25,8 @@ import {
   aggregateObservedShape,
 } from './observe.js';
 import { compareEvidence } from './compare.js';
+import { resolveCanonicalValues } from './contract-result.js';
+import { canonicalPath, pathSegments } from './path-model.js';
 import { writeEndpointReport } from './report.js';
 import {
   collectSecrets,
@@ -153,6 +155,26 @@ function terminateOnFatalEvent(reason: unknown): never {
   process.exit(1);
 }
 
+function matchingStatusPaths(
+  contract: DocumentationContract,
+  paths: string[] = [],
+): string[] {
+  const documentedPaths = new Set(
+    (contract.documentedResponseFields ?? []).flatMap((field) =>
+      field.path ? [canonicalPath(field.path)] : [],
+    ),
+  );
+  return paths
+    .map(canonicalPath)
+    .filter(
+      (path) =>
+        documentedPaths.has(path) ||
+        (contract.sampleResponses ?? []).some(
+          (sample) => resolveCanonicalValues(sample.value, path).length > 0,
+        ),
+    );
+}
+
 function applyAcceptancePolicy(
   contract: DocumentationContract,
   config: ResolvedValidatorConfig,
@@ -164,13 +186,20 @@ function applyAcceptancePolicy(
     String(x).toLowerCase(),
   );
   const documentedField = (contract.documentedResponseFields ?? []).find(
-    (field) => fieldNames.includes(String(field.name ?? '').toLowerCase()),
+    (field) => {
+      const segments = pathSegments(field.path ?? field.name);
+      return (
+        segments.length === 1 &&
+        segments[0].kind === 'field' &&
+        fieldNames.includes(String(field.name ?? '').toLowerCase())
+      );
+    },
   );
   const existing = contract.successCriteria?.applicationStatus;
+  const fieldPaths = matchingStatusPaths(contract, configured.fieldPaths);
 
-  // Do not attach a platform status policy to an endpoint unless the docs already
-  // expose an application-status criterion or a matching documented response field.
-  if (!existing && !documentedField) return contract;
+  // Global paths apply only to endpoints whose documentation contains those paths.
+  if (!existing && !documentedField && !fieldPaths.length) return contract;
 
   const documentedSuccessValues =
     existing?.successValues ?? existing?.acceptedValues ?? [];
@@ -197,7 +226,10 @@ function applyAcceptancePolicy(
       ...(contract.successCriteria ?? {}),
       applicationStatus: {
         ...(existing ?? {}),
-        path: existing?.path ?? documentedField?.path ?? null,
+        path: fieldPaths.length
+          ? null
+          : (existing?.path ?? documentedField?.path ?? null),
+        fieldPaths: fieldPaths.length ? fieldPaths : existing?.fieldPaths,
         name:
           existing?.name ??
           documentedField?.name ??
