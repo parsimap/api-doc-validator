@@ -1,15 +1,26 @@
 import { createHash } from 'node:crypto';
 import type { JsonValue } from '../types.js';
 
-export function canonicalJson(value: unknown): string {
-  if (value === undefined) return 'undefined';
+function canonicalJsonValue(value: JsonValue): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  const record = value as Record<string, unknown>;
+  if (Array.isArray(value))
+    return `[${value.map(canonicalJsonValue).join(',')}]`;
+  const record = value as Record<string, JsonValue>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonicalJsonValue(record[key])}`)
     .join(',')}}`;
+}
+
+/**
+ * Key-sorted JSON after `JSON.stringify` normalization. A root with no JSON
+ * representation (such as `undefined`) yields the sentinel `undefined`, so
+ * callers comparing optional values can still tell a missing value from `null`.
+ */
+export function canonicalJson(value: unknown): string {
+  const normalized = JSON.stringify(value);
+  if (normalized === undefined) return 'undefined';
+  return canonicalJsonValue(JSON.parse(normalized) as JsonValue);
 }
 
 export function sha256(value: string): string {
