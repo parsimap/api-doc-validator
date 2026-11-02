@@ -348,5 +348,17 @@ test('does not treat an unqualified base URL as a root operation', () => {
     page('<pre>GET http://127.0.0.1:47811</pre>').endpoint?.path,
     '/',
   );
+  assert.equal(
+    page('<pre><code>https://api.example.test/?q=term</code></pre>').endpoint
+      ?.path,
+    '/',
+  );
 });
 
+test('discovers a page-text endpoint whose method and path are split by a source line break', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/',
+    html: '<main><h1>Users</h1><p>Call <span>GET</span>\n    /v1/users/{id} to fetch.</p></main>',
+  });
+  assert.equal(contract.endpoint?.path, '/v1/users/{id}');
+});
