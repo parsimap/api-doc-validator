@@ -330,7 +330,7 @@ const CLI_FLAGS = [
   '--api',
   '--out',
   '--postman',
-  '--env-file',
+  '--env',
   '--max-pages',
   '--page',
   '--all',
@@ -384,7 +384,7 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--postman':
         out.postmanCollection = take(i++);
         break;
-      case '--env-file':
+      case '--env':
         out.envFile = take(i++);
         break;
       case '--max-pages':
@@ -456,7 +456,7 @@ Options:
   --api <url>           Runtime API base URL
   --out <dir>           Output directory (default: validation-output)
   --postman <file>      Optional Postman collection JSON
-  --env-file <file>     Optional .env file (default: .env)
+  --env <file>          Optional .env file (default: .env; missing files ignored)
   --max-pages <number>  Crawl page limit
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages
@@ -466,4 +466,7 @@ Options:
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
   --help                Show this help
+
+Breaking change: --env replaces --env-file, which Node intercepts before the CLI
+runs. Update existing commands; the old flag cannot be a compatibility alias.
 `;

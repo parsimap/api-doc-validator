@@ -274,6 +274,16 @@ cp validator.config.example.json validator.config.json
 cp .env.example .env
 ```
 
+The CLI loads `.env` by default. Use `--env <file>` to select another file:
+
+```bash
+npm start -- --config validator.config.json --env .env.staging
+```
+
+Environment files are optional: missing files are ignored, and values already set in the process environment take precedence.
+
+**Breaking change:** `--env` replaces `--env-file`. Update existing commands. Node intercepts `--env-file` before the validator starts (including through `npm start` and the installed command), so the old spelling cannot be provided as a compatibility alias.
+
 For an API-key-protected service:
 
 ```env

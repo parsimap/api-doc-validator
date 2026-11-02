@@ -3,10 +3,21 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseArgs } from '../src/config.js';
+import { HELP, parseArgs } from '../src/config.js';
 import { ConfigurationError } from '../src/configuration/model.js';
 
 const execFileAsync = promisify(execFile);
+
+test('--env selects an optional environment file and replaces --env-file', () => {
+  assert.equal(parseArgs(['--env', 'custom.env']).envFile, 'custom.env');
+  assert.throws(() => parseArgs(['--env']), /--env: requires a value/);
+  assert.throws(
+    () => parseArgs(['--env-file', 'custom.env']),
+    /--env-file: unknown argument/,
+  );
+  assert.match(HELP, /--env <file>/);
+  assert.match(HELP, /Breaking change: --env replaces --env-file/);
+});
 
 test('supports repeatable explicit page selection', () => {
   const args = parseArgs([

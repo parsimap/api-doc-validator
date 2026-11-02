@@ -163,6 +163,45 @@ async function readJson(file: string): Promise<Record<string, any>> {
   return JSON.parse(await fs.readFile(file, 'utf8'));
 }
 
+for (const existing of [false, true]) {
+  test(`--env with ${existing ? 'an existing' : 'a missing'} file completes a dry run`, async (t) => {
+    const fixture = await startFixtureServer();
+    t.after(() => fixture.close());
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'validator-env-'));
+    t.after(() => fs.rm(workDir, { recursive: true, force: true }));
+    const envPath = path.join(workDir, 'custom file.env');
+    const configPath = path.join(workDir, 'config.json');
+    if (existing) {
+      await fs.writeFile(
+        envPath,
+        `ISSUE_84_DOCS_ROOT=${fixture.origin}/docs/item\n`,
+      );
+    }
+    await fs.writeFile(
+      configPath,
+      JSON.stringify({
+        docsRoot: existing
+          ? '${ISSUE_84_DOCS_ROOT}'
+          : `${fixture.origin}/docs/item`,
+        outputDir: path.join(workDir, 'out'),
+        maxPages: 1,
+      }),
+    );
+    const env = { ...process.env };
+    delete env.ISSUE_84_DOCS_ROOT;
+    const { stderr } = await execFileAsync(
+      process.execPath,
+      [cliPath, '--config', configPath, '--dry-run', '--env', envPath],
+      { cwd: workDir, env, timeout: 60_000 },
+    );
+    assert.equal(stderr, '');
+    const inventory = await readJson(
+      path.join(workDir, 'out', 'inventory.json'),
+    );
+    assert.ok(inventory.operations.length > 0);
+  });
+}
+
 async function filesUnder(directory: string): Promise<string[]> {
   const entries = await fs.readdir(directory, {
     withFileTypes: true,
