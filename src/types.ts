@@ -112,6 +112,7 @@ export interface ApplicationStatusPolicy {
   path?: string | null;
   name?: string;
   fieldNames?: string[];
+  fieldPaths?: string[];
   successValues?: JsonValue[];
   acceptedValues?: JsonValue[];
   failureValues?: JsonValue[];

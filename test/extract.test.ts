@@ -4,6 +4,20 @@ import { extractDocumentationPage } from '../src/extract.js';
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import type { ResolvedValidatorConfig } from '../src/types.js';
 
+test('nested and root-array domain status fields do not infer an application-status policy', () => {
+  for (const path of ['[].status', 'result.status']) {
+    const contract = extractDocumentationPage({
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1><pre>GET https://api.example.test/items</pre>
+        <h2>Response</h2><table><tr><th>Field</th><th>Type</th><th>Description</th></tr><tr><td>${path}</td><td>string</td><td>status is OK</td></tr></table></main>`,
+    });
+    assert.ok(
+      contract.documentedResponseFields?.some((field) => field.path === path),
+    );
+    assert.equal(contract.successCriteria?.applicationStatus, undefined);
+  }
+});
+
 test('normalizes table and request-example values to declared JSON types', () => {
   const contract = extractDocumentationPage({
     url: 'https://docs.example.test/item',

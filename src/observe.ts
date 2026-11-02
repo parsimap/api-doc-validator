@@ -157,16 +157,32 @@ export function aggregateDocumentedResponseShape(
       exampleFields: samples.length ? finalize(fields, samples.length) : [],
       fields: documentedResponseFields
         .filter((field) => field.path)
-        .map((field) => ({
-          path: field.path,
-          types: field.type ? [field.type] : [],
-          observedIn: 1,
-          totalExecutions: 1,
-          presenceRatio: 1,
-          examples: field.example === undefined ? [] : [field.example],
-          pathConfidence: field.pathConfidence,
-          synthetic: Boolean(field.synthetic),
-        }))
+        .flatMap((field) => {
+          const shape = {
+            path: field.path,
+            types: field.type
+              ? [...new Set([field.type, ...(field.nullable ? ['null'] : [])])]
+              : [],
+            observedIn: 1,
+            totalExecutions: 1,
+            presenceRatio: 1,
+            examples: field.example === undefined ? [] : [field.example],
+            pathConfidence: field.pathConfidence,
+            synthetic: Boolean(field.synthetic),
+          };
+          return field.type === 'array' && field.itemsType
+            ? [
+                shape,
+                {
+                  ...shape,
+                  path: arrayItemPath(field.path),
+                  types: [field.itemsType],
+                  synthetic: true,
+                  examples: [],
+                },
+              ]
+            : [shape];
+        })
         .sort((a, b) => a.path.localeCompare(b.path)),
     };
   }

@@ -11,10 +11,6 @@ import type {
   ValidationResult,
 } from './types.js';
 
-interface NamedOccurrence {
-  path: string;
-  value: JsonValue;
-}
 interface StatusResolution extends Record<string, unknown> {
   status: string;
   reason?: string;
@@ -82,35 +78,6 @@ function topLevelDocumentedFields(contract: DocumentationContract): string[] {
     .map((f) => f.path);
 }
 
-function appendPath(parent: string, name: string): string {
-  return !parent || parent === '$' ? name : `${parent}.${name}`;
-}
-
-function findNamedOccurrences(
-  value: OptionalJsonValue,
-  fieldNames: Set<string>,
-  path = '$',
-  out: NamedOccurrence[] = [],
-  max = 100,
-): NamedOccurrence[] {
-  if (out.length >= max || value == null) return out;
-  if (Array.isArray(value)) {
-    const itemPath = path === '$' ? '$[]' : `${path}[]`;
-    for (const item of value)
-      findNamedOccurrences(item, fieldNames, itemPath, out, max);
-    return out;
-  }
-  if (typeof value !== 'object') return out;
-  for (const [name, child] of Object.entries(value)) {
-    const childPath = appendPath(path, name);
-    if (fieldNames.has(name.toLowerCase()))
-      out.push({ path: childPath, value: child });
-    if (out.length >= max) break;
-    findNamedOccurrences(child, fieldNames, childPath, out, max);
-  }
-  return out;
-}
-
 function resolveApplicationStatus(
   responseJson: OptionalJsonValue,
   app: ApplicationStatusPolicy,
@@ -121,16 +88,24 @@ function resolveApplicationStatus(
       reason: 'Response did not contain parsed JSON.',
     };
 
-  if (app?.path) {
-    const values = resolveCanonicalValues(responseJson, app.path);
-    if (!values.length) return { status: 'missing', path: app.path };
+  const paths = app.fieldPaths?.length
+    ? app.fieldPaths
+    : app.path
+      ? [app.path]
+      : [];
+  if (paths.length) {
+    const path = paths.join(', ');
+    const values = paths.flatMap((entry) =>
+      resolveCanonicalValues(responseJson, entry),
+    );
+    if (!values.length) return { status: 'missing', path };
     const distinct = [...new Set(values.map((value) => String(value)))];
     if (distinct.length !== 1) {
-      return { status: 'ambiguous', path: app.path, values: distinct };
+      return { status: 'ambiguous', path, values: distinct };
     }
     return {
       status: 'resolved',
-      path: app.path,
+      path,
       value: values[0],
       source: 'documented-path',
     };
@@ -142,7 +117,7 @@ function resolveApplicationStatus(
       .map((name) => String(name).toLowerCase()),
   );
 
-  // A top-level match is stronger runtime evidence than a recursive name match.
+  // Name-based discovery is limited to top-level object fields.
   if (
     responseJson &&
     typeof responseJson === 'object' &&
@@ -161,12 +136,7 @@ function resolveApplicationStatus(
       return { status: 'ambiguous', matches: topLevel.map((x) => x.path) };
   }
 
-  const matches = findNamedOccurrences(responseJson, names);
-  if (matches.length === 1)
-    return { status: 'resolved', ...matches[0], source: 'runtime-unique-name' };
-  if (!matches.length)
-    return { status: 'missing', name: app?.name ?? [...names][0] };
-  return { status: 'ambiguous', matches: matches.map((x) => x.path) };
+  return { status: 'missing', name: app?.name ?? [...names][0] };
 }
 
 export function classifyAcceptance(
@@ -201,7 +171,7 @@ export function classifyAcceptance(
       const detail =
         resolved.status === 'ambiguous'
           ? `Application-status field could not be resolved unambiguously (${(resolved.matches ?? []).join(', ') || resolved.path || app.name || 'unknown'}).`
-          : `Application-status field ${app.path ?? app.name ?? 'status'} was not observed.`;
+          : `Application-status field ${app.fieldPaths?.join(', ') || app.path || app.name || 'status'} was not observed.`;
       return {
         result: 'unknown',
         classification: 'status-unresolved',

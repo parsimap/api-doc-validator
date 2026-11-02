@@ -25,6 +25,7 @@ import {
   aggregateObservedShape,
 } from './observe.js';
 import { compareEvidence } from './compare.js';
+import { canonicalPath, pathSegments } from './path-model.js';
 import { writeEndpointReport } from './report.js';
 import {
   collectSecrets,
@@ -164,13 +165,20 @@ function applyAcceptancePolicy(
     String(x).toLowerCase(),
   );
   const documentedField = (contract.documentedResponseFields ?? []).find(
-    (field) => fieldNames.includes(String(field.name ?? '').toLowerCase()),
+    (field) => {
+      const segments = pathSegments(field.path ?? field.name);
+      return (
+        segments.length === 1 &&
+        segments[0].kind === 'field' &&
+        fieldNames.includes(String(field.name ?? '').toLowerCase())
+      );
+    },
   );
   const existing = contract.successCriteria?.applicationStatus;
 
-  // Do not attach a platform status policy to an endpoint unless the docs already
-  // expose an application-status criterion or a matching documented response field.
-  if (!existing && !documentedField) return contract;
+  // Attach a status policy for explicit paths or a documented status criterion/field.
+  if (!existing && !documentedField && !configured.fieldPaths?.length)
+    return contract;
 
   const documentedSuccessValues =
     existing?.successValues ?? existing?.acceptedValues ?? [];
@@ -197,7 +205,10 @@ function applyAcceptancePolicy(
       ...(contract.successCriteria ?? {}),
       applicationStatus: {
         ...(existing ?? {}),
-        path: existing?.path ?? documentedField?.path ?? null,
+        path: configured.fieldPaths?.length
+          ? null
+          : (existing?.path ?? documentedField?.path ?? null),
+        fieldPaths: configured.fieldPaths?.map(canonicalPath),
         name:
           existing?.name ??
           documentedField?.name ??

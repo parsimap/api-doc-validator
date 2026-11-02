@@ -44,7 +44,7 @@ Response hierarchy is now based on explicit documented paths and DOM/list struct
 }
 ```
 
-Runtime evidence may later resolve an unresolved application-status field by a unique/top-level field name, but the documented contract is not silently rewritten.
+Runtime evidence may later resolve an unresolved application-status field by a unique top-level field name, but the documented contract is not silently rewritten.
 
 ### Application-status classification
 
@@ -63,6 +63,8 @@ The generic acceptance engine supports configurable application-status vocabular
 ```
 
 A returned application status is classified as `known-success`, `known-failure`, or `unknown-status`. Unknown literals remain evidence and produce an indeterminate validation result instead of being treated as success or failure.
+
+Name-based status selection considers only top-level object fields. To use nested fields or fields in array items, set `acceptance.applicationStatus.fieldPaths`, for example `["[].status"]` or `["result.status"]`. Root-array paths also accept the `$[].status` spelling. Explicit paths apply even without a matching documented field; all observed values must agree, otherwise classification is indeterminate.
 
 Successful-response semantic assertions are evaluated only after a request is classified as accepted. Expected negative probes such as required-parameter omission can therefore be confirmed without evaluating unrelated success-response assertions against error payloads.
 

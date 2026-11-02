@@ -239,6 +239,7 @@ export const configurationFileSchema = {
           type: 'object',
           properties: {
             fieldNames: stringList,
+            fieldPaths: stringList,
             successValues: { type: 'array' },
             failureValues: { type: 'array' },
           },

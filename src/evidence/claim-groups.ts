@@ -122,6 +122,38 @@ function comparableValue(
     : typedScalar(item.value, type);
 }
 
+/** A null observation supports a nullable declaration without changing the raw evidence. */
+function nullableResponseType(
+  declarations: readonly EvidenceItem[],
+  nullableFacts: readonly EvidenceItem[],
+): JsonValue | undefined {
+  const first = declarations[0];
+  if (
+    !first ||
+    first.subject.kind !== 'operation-response-field' ||
+    first.subject.property !== 'type' ||
+    typeof first.value !== 'string'
+  )
+    return undefined;
+  // Every declared source must allow null; disagreements between sources remain conflicts.
+  const allowedSources = new Set(
+    nullableFacts
+      .filter(
+        (fact) =>
+          fact.modality === 'declared' &&
+          fact.state === 'supports' &&
+          fact.value === true,
+      )
+      .map((fact) => fact.source.sourceId),
+  );
+  return declarations.every(
+    (entry) =>
+      entry.value === first.value && allowedSources.has(entry.source.sourceId),
+  )
+    ? first.value
+    : undefined;
+}
+
 export function buildClaimGroups(items: readonly EvidenceItem[]): ClaimGroup[] {
   const scalarTypes = declaredScalarTypes(items);
   const bySubject = new Map<string, EvidenceItem[]>();
@@ -142,8 +174,17 @@ export function buildClaimGroups(items: readonly EvidenceItem[]): ClaimGroup[] {
         a.id.localeCompare(b.id),
       );
       const byValue = new Map<string, ClaimValue>();
+      const nullableType = nullableResponseType(
+        sortedItems.filter((item) => item.modality === 'declared'),
+        bySubject.get(subjectId.replace(/:type$/, ':nullable')) ?? [],
+      );
       for (const item of sortedItems) {
-        const value = comparableValue(item, scalarTypes);
+        const value =
+          nullableType !== undefined &&
+          item.modality === 'observed' &&
+          item.value === 'null'
+            ? nullableType
+            : comparableValue(item, scalarTypes);
         const key =
           value === undefined ? '__undefined__' : canonicalJson(value);
         const entry = byValue.get(key) ?? { value, evidenceIds: [] };

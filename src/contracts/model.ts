@@ -60,6 +60,7 @@ export interface ContractResponseField extends EvidenceBacked {
   pathConfidence: PathConfidence;
   type?: string;
   itemsType?: string;
+  nullable?: boolean;
   required?: boolean;
   description?: string;
   example?: JsonValue;
