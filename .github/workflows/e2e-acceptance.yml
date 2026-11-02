@@ -1,10 +1,26 @@
 name: End-to-end acceptance
 
+# The path filters match pull-request-quality.yml; they do not apply to the scheduled or manual full run.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/pull_request_template.md'
+      - 'examples/**/*.md'
   push:
     branches:
       - master
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/pull_request_template.md'
+      - 'examples/**/*.md'
   schedule:
     - cron: '41 2 * * 0'
   workflow_dispatch:
@@ -12,10 +28,15 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the older run; every other run gets its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   smoke:
     name: acceptance smoke (Node ${{ matrix.node-version }})
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -52,7 +73,7 @@ jobs:
 
   packed-consumer:
     name: clean packed consumer (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

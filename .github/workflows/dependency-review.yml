@@ -1,15 +1,26 @@
 name: Dependency security review
 
+# The audit reads only the lockfile, so it runs only when the dependency manifests or this workflow change.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/dependency-review.yml'
 
 permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   dependency-review:
     name: dependency-review
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
     steps:
