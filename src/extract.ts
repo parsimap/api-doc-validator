@@ -725,13 +725,18 @@ function discoverEndpoint(
       candidates.push({ method: m[1].toUpperCase(), raw: m[2], source });
   };
   for (const block of codeBlocks) scan(block.text, `code:${block.index}`);
-  scan(text, 'page-text');
+  for (const line of text.split('\n')) scan(line, 'page-text');
   if (!candidates.length) return null;
 
   const preferred = candidates.find((c) => /^\//.test(c.raw)) ?? candidates[0];
   let path = preferred.raw;
   try {
-    path = new URL(preferred.raw).pathname;
+    const pathname = new URL(preferred.raw).pathname;
+    try {
+      path = decodeURIComponent(pathname);
+    } catch {
+      path = pathname;
+    }
   } catch {
     path = preferred.raw.split('?')[0];
   }
@@ -821,6 +826,12 @@ function uniqueBy<T>(items: T[], keyFn: (item: T) => string): T[] {
   });
 }
 
+/** A URL with no path or query: a base URL stated on the page, not a request to document. */
+function isBareOrigin(url: string): boolean {
+  const u = new URL(url);
+  return u.pathname === '/' && !u.search;
+}
+
 function extractExamples(
   codeBlocks: CodeText[],
   pageUrl: string,
@@ -831,6 +842,7 @@ function extractExamples(
     const request =
       block.requestCandidate === false ? null : parseRequestCode(block.text);
     if (request) {
+      if (request.source === 'url' && isBareOrigin(request.url)) continue;
       if (request.url.startsWith('/'))
         request.url = new URL(request.url, pageUrl).toString();
       requests.push({
@@ -1108,6 +1120,29 @@ export interface ExtractionHints {
   endpoint?: { method: string; path: string; source: string };
 }
 
+const TEXT_BLOCKS =
+  'address,article,aside,blockquote,div,dl,dt,dd,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,tr,ul,br';
+
+/**
+ * Content-root text with one line per block element, so a line-by-line scan cannot run from one
+ * block into the next. Source whitespace is collapsed first: a line break inside a paragraph is
+ * formatting, not a block boundary.
+ */
+function blockSeparatedText($: CheerioAPI): string {
+  const root = ($('main').length ? $('main') : $('body')).first().clone();
+  root
+    .find('*')
+    .addBack()
+    .contents()
+    .each((_, node) => {
+      if (node.type === 'text') node.data = node.data.replace(/\s+/g, ' ');
+    });
+  root.find(TEXT_BLOCKS).each((_, element) => {
+    $(element).before('\n').after('\n');
+  });
+  return root.text();
+}
+
 /** Extracts a page whose content root and ignored regions have already been applied. */
 export function extractPreparedDocumentationPage(
   page: DocumentationPage,
@@ -1127,6 +1162,7 @@ export function extractPreparedDocumentationPage(
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
   const examples = extractExamples(codeBlocks, page.url);
+  const endpointText = blockSeparatedText($);
   const endpoint: DiscoveredEndpoint | null = hints.endpoint
     ? {
         method: hints.endpoint.method,
@@ -1135,7 +1171,7 @@ export function extractPreparedDocumentationPage(
         evidence: { class: 'documented', source: hints.endpoint.source },
         alternatives: [],
       }
-    : discoverEndpoint(text, codeBlocks, inlineCode, examples.requests);
+    : discoverEndpoint(endpointText, codeBlocks, inlineCode, examples.requests);
   const tables = parseTables($, settings);
 
   const semanticParamResult = semanticParameters(tokens, settings);
