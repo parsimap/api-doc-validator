@@ -202,6 +202,7 @@ test('successful response checks distinguish missing JSON and absent documented 
     sampleResponses: [{ value: { id: 1 } }],
     documentedResponseFields: [
       { name: 'id', path: 'id', type: 'integer' },
+      // Only top-level fields are checked, so this nested path must not produce a check below.
       { name: 'nested', path: 'items[].nested', type: 'string' },
     ],
   };

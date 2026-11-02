@@ -11,6 +11,8 @@ import type {
   Execution,
   JsonValue,
   ResponseField,
+  ResponseShape,
+  StructuralComparison,
 } from '../src/types.js';
 
 function withValidation(
@@ -248,9 +250,9 @@ test('still rejects observed decimals for documented integers', () => {
   const finding = result.findings.find(
     (f) => f.category === 'response-interface',
   );
-  assert.equal(finding?.id, 'response-type-count');
-  assert.equal(finding?.severity, 'medium');
   assert.ok(finding);
+  assert.equal(finding.id, 'response-type-count');
+  assert.equal(finding.severity, 'medium');
   assert.equal((finding.details as { path: string }).path, 'count');
 });
 
@@ -601,4 +603,630 @@ test('incomplete field definitions with an example keep undocumented-output supp
   assert.ok(
     result.unknowns.some((x) => typeof x === 'string' && /suppressed/i.test(x)),
   );
+});
+
+const bareContract: DocumentationContract = {
+  endpoint: { method: 'GET', path: '/x' },
+  parameters: [],
+  sampleRequests: [{}],
+  sampleResponses: [],
+  source: {},
+};
+const noObservedShape: ResponseShape = {
+  successfulJsonExecutions: 0,
+  fields: [],
+  perExecution: {},
+};
+const noDocumentedShape: ResponseShape = {
+  fields: [],
+  completeness: 'unavailable',
+};
+
+// compareEvidence reads only the verdicts, so these tests set them directly.
+function judged(
+  id: string,
+  rule: string | undefined,
+  acceptance: string,
+  extra: Partial<Execution> = {},
+  expectation = 'confirmed',
+  reason?: string,
+): Execution {
+  return {
+    id,
+    rule,
+    response: { status: 200 },
+    validation: {
+      acceptance: { result: acceptance, reason },
+      expectation: { result: expectation },
+    },
+    ...extra,
+  };
+}
+
+function compareRuns(
+  executions: Execution[],
+  overrides: Partial<Parameters<typeof compareEvidence>[0]> = {},
+) {
+  return compareEvidence({
+    contract: bareContract,
+    postmanMatches: [],
+    postmanAvailable: false,
+    executions,
+    observedShape: noObservedShape,
+    documentedShape: noDocumentedShape,
+    ...overrides,
+  });
+}
+
+const acceptedBaseline = judged(
+  'documented-example-1',
+  'documented-example',
+  'accepted',
+);
+
+test('a baseline answering 404 or 405 reports the documented path and method as unreachable', () => {
+  for (const status of [404, 405]) {
+    const result = compareRuns([
+      judged('documented-example-1', 'documented-example', 'rejected', {
+        response: { status },
+      }),
+    ]);
+    assert.deepEqual(result.findings, [
+      {
+        id: 'path-method-unreachable',
+        severity: 'high',
+        category: 'path-method',
+        summary: `The documented GET /x returned HTTP ${status}.`,
+        evidenceClass: 'observed',
+        evidence: ['documented-example-1'],
+        details: undefined,
+      },
+    ]);
+  }
+});
+
+test('a rejected baseline reports the published example and suppresses probe conflicts', () => {
+  const probe = judged(
+    'omit-foo',
+    'optional-omission',
+    'rejected',
+    { expectation: { parameter: 'foo' } },
+    'contradicted',
+  );
+  const withReason = compareRuns([
+    judged(
+      'documented-example-1',
+      'documented-example',
+      'rejected',
+      { response: { status: 400 } },
+      'contradicted',
+      'HTTP 400 is a client error.',
+    ),
+    probe,
+  ]);
+  assert.deepEqual(withReason.findings, [
+    {
+      id: 'published-example-failed',
+      severity: 'high',
+      category: 'example-validity',
+      summary: 'HTTP 400 is a client error.',
+      evidenceClass: 'observed',
+      evidence: ['documented-example-1'],
+      details: undefined,
+    },
+  ]);
+  const withoutReason = compareRuns([
+    judged('documented-example-1', 'documented-example', 'rejected', {
+      response: { status: 400 },
+    }),
+  ]);
+  assert.equal(
+    withoutReason.findings[0].summary,
+    'The published example was rejected according to the documented generic success contract.',
+  );
+});
+
+test('an indeterminate baseline becomes an unknown, not a finding', () => {
+  const withReason = compareRuns([
+    judged(
+      'documented-example-1',
+      'documented-example',
+      'unknown',
+      {},
+      'not-tested',
+      'No status field.',
+    ),
+  ]);
+  assert.deepEqual(withReason.findings, []);
+  assert.deepEqual(withReason.unknowns, [
+    'Published example acceptance was indeterminate: No status field.',
+    'No documented response shape was parsed from the documentation page.',
+    'No Postman collection was supplied, so source comparison against Postman was not performed.',
+  ]);
+  const withoutReason = compareRuns([
+    judged('documented-example-1', 'documented-example', 'unknown'),
+  ]);
+  assert.equal(
+    withoutReason.unknowns[0],
+    'Published example acceptance was indeterminate: application acceptance could not be classified.',
+  );
+});
+
+test('skipped executions produce no findings and count as no runtime evidence', () => {
+  const skipped = { response: { status: 0, skipped: true } };
+  const result = compareRuns([
+    judged('documented-example-1', 'documented-example', 'rejected', skipped),
+    judged(
+      'omit-foo',
+      'optional-omission',
+      'rejected',
+      {
+        ...skipped,
+        expectation: { parameter: 'foo' },
+        semanticValidation: {
+          assertions: [{ id: 'a1', result: 'contradicted' }],
+        },
+      },
+      'contradicted',
+    ),
+  ]);
+  assert.deepEqual(result.findings, []);
+  assert.ok(result.unknowns.includes('No runtime evidence was collected.'));
+  const live = compareRuns([acceptedBaseline]);
+  assert.ok(!live.unknowns.includes('No runtime evidence was collected.'));
+});
+
+test('each contradicted probe rule reports its own finding after an accepted baseline', () => {
+  const probes = [
+    judged(
+      'omit-key',
+      'required-omission',
+      'accepted',
+      { expectedAcceptance: 'rejected', expectation: { parameter: 'key' } },
+      'contradicted',
+      'HTTP 200',
+    ),
+    judged(
+      'enum-mode-fast',
+      'documented-enum',
+      'rejected',
+      {
+        expectedAcceptance: 'accepted',
+        expectation: { parameter: 'mode', value: 'fast' },
+      },
+      'contradicted',
+    ),
+    judged(
+      'limit-max',
+      'documented-boundary',
+      'rejected',
+      {
+        expectedAcceptance: 'accepted',
+        expectation: { parameter: 'limit', value: 100, bound: 'maximum' },
+      },
+      'contradicted',
+    ),
+    judged(
+      'verbose-true',
+      'boolean-toggle',
+      'rejected',
+      {
+        expectedAcceptance: 'accepted',
+        expectation: { parameter: 'verbose', value: true },
+      },
+      'contradicted',
+    ),
+    judged(
+      'custom',
+      'custom-rule',
+      'rejected',
+      { expectation: { parameter: 'x' } },
+      'contradicted',
+    ),
+    judged('omit-other', 'required-omission', 'rejected', {
+      expectation: { parameter: 'other' },
+    }),
+  ];
+  const result = compareRuns([acceptedBaseline, ...probes]);
+  const observed = (
+    id: string,
+    parameter: string,
+    value: JsonValue | undefined,
+    expectedAcceptance: string,
+    observedAcceptance: string,
+    reason?: string,
+  ) => ({
+    evidenceClass: 'observed',
+    evidence: [id],
+    details: {
+      parameter,
+      value,
+      expectedAcceptance,
+      observedAcceptance,
+      reason,
+    },
+  });
+  assert.deepEqual(result.findings, [
+    {
+      id: 'required-conflict-key',
+      severity: 'medium',
+      category: 'required-optional',
+      summary: 'key is documented required, but omission was accepted.',
+      ...observed(
+        'omit-key',
+        'key',
+        undefined,
+        'rejected',
+        'accepted',
+        'HTTP 200',
+      ),
+    },
+    {
+      id: 'enum-conflict-mode-fast',
+      severity: 'high',
+      category: 'enum-default',
+      summary: 'Documented enum value mode=fast was not accepted.',
+      ...observed('enum-mode-fast', 'mode', 'fast', 'accepted', 'rejected'),
+    },
+    {
+      id: 'bound-conflict-limit-maximum',
+      severity: 'medium',
+      category: 'limits',
+      summary: 'Documented maximum value 100 for limit was not accepted.',
+      ...observed('limit-max', 'limit', 100, 'accepted', 'rejected'),
+    },
+    {
+      id: 'boolean-conflict-verbose-true',
+      severity: 'medium',
+      category: 'parameter-acceptance',
+      summary: 'Documented boolean value verbose=true was not accepted.',
+      ...observed('verbose-true', 'verbose', true, 'accepted', 'rejected'),
+    },
+  ]);
+});
+
+test('an accepted invalid enum probe compares its response with the baseline', () => {
+  const probe = (
+    id: string,
+    acceptance: string,
+    structuralComparison?: Execution['structuralComparison'],
+  ) =>
+    judged(
+      id,
+      'invalid-enum',
+      acceptance,
+      {
+        expectation: { parameter: 'mode', value: 'bogus' },
+        structuralComparison,
+      },
+      'contradicted',
+    );
+  const same: StructuralComparison = {
+    completed: true,
+    sameStructure: true,
+    arrayLengthChanges: [],
+    changedValuePaths: [],
+  };
+  const result = compareRuns([
+    acceptedBaseline,
+    probe('p-none', 'unknown'),
+    probe('p-incomplete', 'accepted', { ...same, completed: false }),
+    probe('p-shape', 'accepted', { ...same, sameStructure: false }),
+    probe('p-length', 'accepted', {
+      ...same,
+      arrayLengthChanges: [{ path: 'items' }],
+    }),
+    probe('p-value', 'accepted', {
+      ...same,
+      changedValuePaths: [{ path: 'a', baseline: [1], probe: [2] }],
+    }),
+    probe('p-same', 'accepted', same),
+  ]);
+  assert.deepEqual(result.findings[0], {
+    id: 'invalid-enum-accepted-mode-p-none',
+    severity: 'info',
+    category: 'enum-validation',
+    summary:
+      'Request containing a value outside the documented enum was not rejected.',
+    evidenceClass: 'observed',
+    evidence: ['p-none'],
+    details: {
+      parameter: 'mode',
+      probeValue: 'bogus',
+      requestAccepted: false,
+      behaviorRelativeToBaseline: 'unavailable',
+      interpretation: 'unknown',
+    },
+  });
+  assert.deepEqual(
+    result.findings.map((f) => {
+      const details = f.details as {
+        requestAccepted: boolean;
+        behaviorRelativeToBaseline: string;
+      };
+      return [details.requestAccepted, details.behaviorRelativeToBaseline];
+    }),
+    [
+      [false, 'unavailable'],
+      [true, 'unavailable'],
+      [true, 'different'],
+      [true, 'different'],
+      [true, 'different'],
+      [true, 'identical'],
+    ],
+  );
+});
+
+test('only contradicted semantic assertions become findings', () => {
+  const contradicted = {
+    id: 'a1',
+    operation: 'equals',
+    result: 'contradicted',
+  };
+  const unnamed = { operation: 'exists', result: 'contradicted' };
+  const result = compareRuns([
+    judged('documented-example-1', 'documented-example', 'accepted', {
+      semanticValidation: {
+        assertions: [
+          contradicted,
+          unnamed,
+          { id: 'a3', operation: 'exists', result: 'confirmed' },
+        ],
+      },
+    }),
+  ]);
+  const summary =
+    'An explicit machine-readable documented assertion was contradicted by documented-example-1.';
+  assert.deepEqual(result.findings, [
+    {
+      id: 'semantic-a1-documented-example-1',
+      severity: 'medium',
+      category: 'documented-semantic-assertion',
+      summary,
+      evidenceClass: 'observed',
+      evidence: ['documented-example-1', 'a1'],
+      details: contradicted,
+    },
+    {
+      id: 'semantic-exists-documented-example-1',
+      severity: 'medium',
+      category: 'documented-semantic-assertion',
+      summary,
+      evidenceClass: 'observed',
+      evidence: ['documented-example-1'],
+      details: unnamed,
+    },
+  ]);
+});
+
+test('a response type conflict cites up to three accepted JSON executions', () => {
+  const json = { response: { status: 200, json: {} } };
+  const executions = [
+    judged('rejected-json', undefined, 'rejected', json),
+    judged('accepted-no-json', undefined, 'accepted'),
+    judged('e1', undefined, 'accepted', json),
+    judged('e2', undefined, 'accepted', json),
+    judged('e3', undefined, 'accepted', json),
+    judged('e4', undefined, 'accepted', json),
+  ];
+  const observed = (path: string, types: string[]) => ({
+    path,
+    types,
+    observedIn: 1,
+    totalExecutions: 1,
+  });
+  const shapes = {
+    documentedShape: {
+      completeness: 'partial',
+      fields: [
+        { path: 'items[].id', types: ['integer'] },
+        { path: 'untyped', types: [] },
+        { path: 'absent', types: ['string'] },
+      ],
+    },
+    observedShape: {
+      successfulJsonExecutions: 4,
+      perExecution: {},
+      fields: [
+        observed('items[].id', ['string', 'integer']),
+        observed('untyped', ['integer']),
+      ],
+    },
+  };
+  const result = compareRuns(executions, shapes);
+  assert.deepEqual(result.findings, [
+    {
+      id: 'response-type-items-id',
+      severity: 'medium',
+      category: 'response-interface',
+      summary:
+        'Documented and observed primitive types disagree at canonical path items[].id.',
+      evidenceClass: 'observed',
+      evidence: ['documented-response-structure', 'e1', 'e2', 'e3'],
+      details: {
+        path: 'items[].id',
+        documentedTypes: ['integer'],
+        observedTypes: ['string', 'integer'],
+      },
+    },
+  ]);
+  const noJson = compareRuns(executions, {
+    ...shapes,
+    observedShape: { ...shapes.observedShape, successfulJsonExecutions: 0 },
+  });
+  assert.deepEqual(noJson.findings, []);
+  assert.ok(
+    !noJson.unknowns.some((x) => typeof x === 'string' && /suppressed/.test(x)),
+  );
+});
+
+test('undocumented output requires a field in every accepted JSON response', () => {
+  const json = { response: { status: 200, json: {} } };
+  const executions = [
+    judged('documented-example-1', 'documented-example', 'accepted', json),
+    judged('e2', undefined, 'accepted', json),
+    judged('e3', undefined, 'rejected', json),
+  ];
+  const field = (
+    path: string,
+    observedIn: number,
+    totalExecutions = 2,
+    types = ['string'],
+  ) => ({ path, types, observedIn, totalExecutions });
+  const result = compareRuns(executions, {
+    documentedShape: {
+      completeness: 'complete',
+      fields: [{ path: 'id', types: ['string'] }],
+    },
+    observedShape: {
+      successfulJsonExecutions: 2,
+      perExecution: {},
+      fields: [
+        field('$', 2, 2, ['object']),
+        field('id', 2),
+        field('meta.tag', 2),
+        field('flaky', 1),
+        field('never', 0, 0),
+      ],
+    },
+  });
+  assert.deepEqual(result.findings, [
+    {
+      id: 'candidate-undocumented-meta-tag',
+      severity: 'info',
+      category: 'undocumented-output',
+      summary:
+        'meta.tag appeared in every accepted observed JSON response but was absent from the completely parsed documented response structure.',
+      evidenceClass: 'inferred',
+      evidence: ['documented-example-1', 'e2'],
+      details: { path: 'meta.tag', types: ['string'], observedIn: 2 },
+    },
+  ]);
+  const many = compareRuns(executions, {
+    documentedShape: { completeness: 'complete', fields: [field('id', 1)] },
+    observedShape: {
+      successfulJsonExecutions: 1,
+      perExecution: {},
+      fields: Array.from({ length: 25 }, (_, i) => field(`f${i}`, 1, 1)),
+    },
+  });
+  assert.equal(many.findings.length, 20);
+});
+
+test('Postman query parameters and enum values are compared with the documentation', () => {
+  const contract: DocumentationContract = {
+    ...bareContract,
+    parameters: [
+      {
+        name: 'mode',
+        location: 'query',
+        required: true,
+        allowedValues: ['a', 'b'],
+      },
+      { name: 'page', location: 'query', required: false },
+      { name: 'size', location: 'query', required: true, allowedValues: [1] },
+      { name: 'token', location: 'header', required: true },
+    ],
+  };
+  const result = compareRuns([], {
+    contract,
+    postmanAvailable: true,
+    postmanMatches: [
+      {
+        parameters: [
+          { name: 'mode', example: 'c' },
+          { name: 'size', example: '1' },
+          { name: 'extra', example: 'x' },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(result.findings, [
+    {
+      id: 'postman-parameter-difference',
+      severity: 'info',
+      category: 'source-conflict',
+      summary:
+        'Documentation and matching Postman requests expose different query-parameter sets.',
+      evidenceClass: 'unknown',
+      evidence: ['documentation', 'postman'],
+      details: { onlyInPostman: ['extra'], onlyInDocumentation: ['page'] },
+    },
+    {
+      id: 'postman-enum-difference-mode',
+      severity: 'info',
+      category: 'source-conflict',
+      summary:
+        'Postman contains values for mode that are outside the documented enum.',
+      evidenceClass: 'unknown',
+      evidence: ['documentation', 'postman'],
+      details: {
+        parameter: 'mode',
+        documentedValues: ['a', 'b'],
+        postmanObservedValues: ['c'],
+        postmanOnlyValues: ['c'],
+      },
+    },
+  ]);
+  assert.deepEqual(result.unknowns, [
+    {
+      id: 'resolve-postman-enum-mode',
+      question: 'Which mode values belong to the public contract?',
+      evidence: { documentation: ['a', 'b'], postman: ['c'] },
+      resolution: null,
+    },
+    'No documented response shape was parsed from the documentation page.',
+    'No runtime evidence was collected.',
+  ]);
+  const matching = compareRuns([], {
+    contract,
+    postmanAvailable: true,
+    postmanMatches: [
+      {
+        parameters: [
+          { name: 'mode', example: 'a' },
+          { name: 'page' },
+          { name: 'size', example: '1' },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(matching.findings, []);
+});
+
+test('missing documentation and source evidence are each listed as unknowns', () => {
+  const result = compareRuns([], {
+    contract: {
+      ...bareContract,
+      parameters: [
+        { name: 'a', location: 'query' },
+        { name: 'a', location: 'header' },
+        { name: 'b', location: 'query', required: false },
+      ],
+      sampleRequests: [],
+      source: { staticContentLikelyIncomplete: true },
+    },
+    postmanAvailable: true,
+  });
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.unknowns, [
+    'No executable request example was parsed from the documentation page.',
+    'No documented response shape was parsed from the documentation page.',
+    'No matching request was found in the supplied Postman collection after canonical method/path normalization.',
+    'The static HTML contained very little text; this page may require JavaScript rendering.',
+    'Required/optional status was not explicit for: a.',
+    'No runtime evidence was collected.',
+  ]);
+  const responseShapeUnknown =
+    'No documented response shape was parsed from the documentation page.';
+  for (const documented of [
+    { sampleResponses: [{ value: { id: 1 } }] },
+    { documentedResponseFields: [{ name: 'id', path: 'id', type: 'integer' }] },
+    { documentedResponse: { kind: 'binary', mediaTypes: ['image/png'] } },
+  ] as Partial<DocumentationContract>[]) {
+    const known = compareRuns([], {
+      contract: { ...bareContract, ...documented },
+    });
+    assert.ok(!known.unknowns.includes(responseShapeUnknown));
+  }
 });
