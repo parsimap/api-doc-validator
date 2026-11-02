@@ -169,3 +169,94 @@ test('client errors and documented application failures still confirm expected r
   });
   assert.equal(accepted.expectation.result, 'confirmed');
 });
+
+test('ambiguous documented status values do not claim success or rejection', () => {
+  const multi: DocumentationContract = {
+    successCriteria: {
+      applicationStatus: {
+        fieldPaths: ['items[].status'],
+        successValues: ['OK'],
+        failureValues: ['ERROR'],
+      },
+    },
+  };
+  const result = evaluateExecution(multi, {
+    expectedAcceptance: 'accepted',
+    response: {
+      status: 200,
+      json: { items: [{ status: 'OK' }, { status: 'ERROR' }] },
+    },
+  });
+  assert.equal(result.acceptance.classification, 'status-unresolved');
+  assert.deepEqual(result.acceptance.evidence, {
+    status: 'ambiguous',
+    path: 'items[].status',
+    values: ['OK', 'ERROR'],
+  });
+  assert.equal(result.expectation.result, 'not-tested');
+  assert.equal(result.result, 'indeterminate');
+});
+
+test('successful response checks distinguish missing JSON and absent documented fields', () => {
+  const documented: DocumentationContract = {
+    sampleResponses: [{ value: { id: 1 } }],
+    documentedResponseFields: [
+      { name: 'id', path: 'id', type: 'integer' },
+      { name: 'nested', path: 'items[].nested', type: 'string' },
+    ],
+  };
+  const absent = evaluateExecution(documented, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200 },
+  });
+  assert.deepEqual(absent.basicContract.checks, [
+    { check: 'json-parses', result: 'contradicted' },
+  ]);
+  assert.equal(absent.result, 'fail');
+  const parsed = evaluateExecution(documented, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, json: { other: 1 } },
+  });
+  assert.deepEqual(parsed.basicContract.checks, [
+    { check: 'json-parses', result: 'confirmed' },
+    {
+      check: 'documented-top-level-field-observed',
+      path: 'id',
+      result: 'not-observed',
+    },
+  ]);
+  assert.equal(parsed.result, 'pass');
+});
+
+test('binary response checks compare media types and count UTF-8 body bytes', () => {
+  const binary: DocumentationContract = {
+    documentedResponse: { kind: 'binary', mediaTypes: ['image/*'] },
+  };
+  const result = evaluateExecution(binary, {
+    expectedAcceptance: 'accepted',
+    response: { status: 200, contentType: 'TEXT/PLAIN', bodyText: 'é' },
+  });
+  assert.deepEqual(result.basicContract.checks, [
+    {
+      check: 'binary-content-type',
+      expected: ['image/*'],
+      observed: 'text/plain',
+      result: 'contradicted',
+    },
+    { check: 'binary-body-non-empty', observedBytes: 2, result: 'confirmed' },
+  ]);
+  assert.equal(result.result, 'fail');
+});
+
+test('skipped executions retain their reason and never test acceptance', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: { status: 0, skipped: true, reason: 'No credentials' },
+  });
+  assert.equal(result.execution.result, 'skipped');
+  assert.equal(result.acceptance.classification, 'skipped');
+  assert.equal(result.expectation.result, 'not-tested');
+  assert.equal(result.basicContract.result, 'not-tested');
+  assert.equal(result.result, 'indeterminate');
+  assert.equal(result.reason, 'No credentials');
+});

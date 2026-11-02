@@ -59,7 +59,15 @@ test('flags optional parameter that runtime requires', () => {
       completeness: 'unavailable',
     },
   });
-  assert.ok(result.findings.some((f) => f.category === 'required-optional'));
+  const finding = result.findings.find(
+    (f) => f.category === 'required-optional',
+  );
+  assert.equal(finding?.id, 'optional-conflict-foo');
+  assert.equal(finding?.severity, 'high');
+  assert.equal(
+    finding?.summary,
+    'foo is documented optional, but omission was not accepted.',
+  );
 });
 
 test('suppresses undocumented-output when documented response extraction is partial', () => {
@@ -237,7 +245,13 @@ test('still rejects observed decimals for documented integers', () => {
       completeness: 'complete',
     },
   });
-  assert.ok(result.findings.some((f) => f.category === 'response-interface'));
+  const finding = result.findings.find(
+    (f) => f.category === 'response-interface',
+  );
+  assert.equal(finding?.id, 'response-type-count');
+  assert.equal(finding?.severity, 'medium');
+  assert.ok(finding);
+  assert.equal((finding.details as { path: string }).path, 'count');
 });
 
 test('describes an accepted invalid enum request without claiming the value was honored', () => {
