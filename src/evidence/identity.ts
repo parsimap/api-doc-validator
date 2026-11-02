@@ -12,10 +12,14 @@ function canonicalJsonValue(value: JsonValue): string {
     .join(',')}}`;
 }
 
+/**
+ * Key-sorted JSON after `JSON.stringify` normalization. A root with no JSON
+ * representation (such as `undefined`) yields the sentinel `undefined`, so
+ * callers comparing optional values can still tell a missing value from `null`.
+ */
 export function canonicalJson(value: unknown): string {
   const normalized = JSON.stringify(value);
-  if (normalized === undefined)
-    throw new TypeError('canonicalJson cannot serialize value at $');
+  if (normalized === undefined) return 'undefined';
   return canonicalJsonValue(JSON.parse(normalized) as JsonValue);
 }
 

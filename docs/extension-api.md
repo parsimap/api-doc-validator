@@ -67,7 +67,7 @@ upgrade the validator or use another plugin release. `checkApiCompatibility(decl
 | `operationId` | function | The normalized operation identity (`operation:get:/items`) |
 | `stableId` | function | A content-derived identifier |
 | `sha256` | function | SHA-256 of a string, as a hexadecimal digest |
-| `canonicalJson` | function | Key-sorted JSON used for identities and determinism checks; applies `JSON.stringify` normalization first and rejects a root without a JSON representation |
+| `canonicalJson` | function | Key-sorted JSON used for identities and determinism checks; applies `JSON.stringify` normalization first; a root without a JSON representation (such as `undefined`) yields `undefined` |
 | `validateProviderResult` | function | The core check every adapter and provider result passes before processing |
 | `plainDataIssues` | function | Reports values that cannot cross an extension boundary (class instances, functions, cycles) |
 | `validateSourceDescriptor` | function | Validates a source descriptor |

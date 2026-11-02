@@ -39,10 +39,15 @@ test('normalizes non-JSON values with JSON.stringify semantics', () => {
     }),
     '{"custom":{"a":1,"b":2},"date":"1970-01-01T00:00:00.000Z"}',
   );
-  assert.throws(() => canonicalJson(undefined), {
-    name: 'TypeError',
-    message: 'canonicalJson cannot serialize value at $',
-  });
+});
+
+test('keeps a root without a JSON representation distinct from null', () => {
+  assert.equal(canonicalJson(undefined), 'undefined');
+  assert.equal(
+    canonicalJson(() => 1),
+    'undefined',
+  );
+  assert.notEqual(canonicalJson(undefined), canonicalJson(null));
 });
 
 test('stable IDs distinguish dates and ignore omitted properties', () => {
