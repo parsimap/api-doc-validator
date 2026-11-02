@@ -1,62 +1,40 @@
-name: Commit and test quality gate
+name: Test quality gate
 
+# Commit messages are checked in commit-message.yml, which also runs for the documentation-only changes skipped here.
+# Prettier ignores *.md, and no test reads these paths; e2e-independent/PLAN.md is read by the audit, so it is not ignored.
 on:
   push:
     branches:
       - master
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/pull_request_template.md'
+      - 'examples/**/*.md'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/pull_request_template.md'
+      - 'examples/**/*.md'
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the older run; pushes to master each get their own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  commit-message:
-    name: commit-message
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Validate commit messages
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          PUSH_SHA: ${{ github.sha }}
-        shell: bash
-        run: |
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            from_sha="$BASE_SHA"
-            to_sha="$HEAD_SHA"
-          else
-            to_sha="$PUSH_SHA"
-
-            if [[ "$BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-              from_sha="$(git merge-base "origin/$DEFAULT_BRANCH" "$to_sha")"
-            else
-              from_sha="$BEFORE_SHA"
-            fi
-          fi
-
-          npx commitlint --from "$from_sha" --to "$to_sha" --verbose
-
   test-matrix:
     name: tests (Node ${{ matrix.node-version }})
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -79,30 +57,10 @@ jobs:
       - name: Run tests
         run: npm test
 
-  serialized:
-    name: serialized tests (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run serialized tests
-        run: npm run test:serial
-
+  # Also serves as the serialized run: test:coverage runs the whole suite with --test-concurrency=1.
   coverage:
     name: source-mapped coverage (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
     steps:
@@ -123,7 +81,7 @@ jobs:
 
   windows-smoke:
     name: Windows smoke (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event.pull_request.draft != true
     runs-on: windows-latest
 
     steps:
@@ -145,9 +103,9 @@ jobs:
       - name: Verify packed CLI, plugin, file references, and Windows paths
         run: npm run test:package
 
-  resource-leaks:
-    name: resource leak repeat (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+  quality-checks:
+    name: quality ratchets and leak repeat (Node 22)
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
     steps:
@@ -161,63 +119,42 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        id: install
         run: npm ci
 
-      - name: Repeat isolated resource-leak check
-        run: npm run test:leaks
-
-  quality-ratchets:
-    name: quality ratchets (Node 22)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
+      # Each check runs even when an earlier one failed, so one run reports every failure.
       - name: Check formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run format:check
 
       # Fails on any runtime import cycle; size, complexity, and correctness rules only warn.
       - name: Lint (cycles enforced, size and complexity reported)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
 
       - name: Lint warning count per rule must not rise
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run quality:lint
 
       - name: Strict-mode error count must not rise
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run quality:strict
+
+      - name: Repeat isolated resource-leak check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:leaks
 
   tests:
     name: tests
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
-    needs:
-      [
-        test-matrix,
-        serialized,
-        coverage,
-        windows-smoke,
-        resource-leaks,
-        quality-ratchets,
-      ]
+    if: always() && github.event.pull_request.draft != true
+    needs: [test-matrix, coverage, windows-smoke, quality-checks]
     runs-on: ubuntu-latest
 
     steps:
       - name: Require every supported Node version to pass
         env:
           MATRIX_RESULT: ${{ needs.test-matrix.result }}
-          SERIALIZED_RESULT: ${{ needs.serialized.result }}
           COVERAGE_RESULT: ${{ needs.coverage.result }}
           WINDOWS_RESULT: ${{ needs.windows-smoke.result }}
-          LEAK_RESULT: ${{ needs.resource-leaks.result }}
-          RATCHET_RESULT: ${{ needs.quality-ratchets.result }}
-        run: test "$MATRIX_RESULT" = "success" && test "$SERIALIZED_RESULT" = "success" && test "$COVERAGE_RESULT" = "success" && test "$WINDOWS_RESULT" = "success" && test "$LEAK_RESULT" = "success" && test "$RATCHET_RESULT" = "success"
+          QUALITY_RESULT: ${{ needs.quality-checks.result }}
+        run: test "$MATRIX_RESULT" = "success" && test "$COVERAGE_RESULT" = "success" && test "$WINDOWS_RESULT" = "success" && test "$QUALITY_RESULT" = "success"
