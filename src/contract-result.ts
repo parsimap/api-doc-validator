@@ -36,6 +36,46 @@ export type AcceptanceClassifierFn = (
   response: ExecutionResponse,
 ) => AcceptanceResult;
 
+const UPSTREAM_UNAVAILABLE_STATUSES = new Set([502, 503, 504]);
+
+function expectsJsonResponse(contract: DocumentationContract): boolean {
+  return Boolean(
+    contract?.sampleResponses?.length ||
+    contract?.documentedResponseFields?.length,
+  );
+}
+
+function upstreamUnavailable(
+  contract: DocumentationContract,
+  response: ExecutionResponse,
+): AcceptanceResult | null {
+  const status = response.status ?? 0;
+  if (!UPSTREAM_UNAVAILABLE_STATUSES.has(status)) return null;
+  const headers = response.responseHeaders ?? response.headers ?? {};
+  const server = String(headers.server ?? '');
+  const gatewayMarkers = [
+    /cloudflare|cloudfront|fastly|akamai|varnish|envoy|gateway/i.test(server)
+      ? `server: ${server}`
+      : null,
+    headers['cf-ray'] ? 'cf-ray' : null,
+  ].filter((marker): marker is string => Boolean(marker));
+  const expectedJson = Boolean(
+    expectsJsonResponse(contract) ||
+    contract?.successCriteria?.applicationStatus,
+  );
+  return {
+    result: 'unknown',
+    classification: 'upstream-unavailable',
+    reason: `HTTP ${status} indicates an upstream gateway or infrastructure failure; the result is indeterminate, not evidence that the documentation is wrong.`,
+    evidence: {
+      httpStatus: status,
+      gatewayMarkers,
+      expectedJson,
+      jsonParsed: response.json !== undefined,
+    },
+  };
+}
+
 export function resolveCanonicalValues(
   root: OptionalJsonValue,
   path: string,
@@ -155,6 +195,8 @@ export function classifyAcceptance(
       classification: 'skipped',
       reason: response.reason ?? 'Execution was skipped.',
     };
+  const unavailable = upstreamUnavailable(contract, response);
+  if (unavailable) return unavailable;
   if (!isHttpSuccess(response.status)) {
     return {
       result: 'rejected',
@@ -283,10 +325,7 @@ function basicContract(
       result: bodyBytes > 0 ? 'confirmed' : 'contradicted',
     });
   }
-  const expectsJson = Boolean(
-    contract?.sampleResponses?.length ||
-    contract?.documentedResponseFields?.length,
-  );
+  const expectsJson = expectsJsonResponse(contract);
   if (expectsJson) {
     checks.push({
       check: 'json-parses',
@@ -373,6 +412,7 @@ export function evaluateExecution(
   }
 
   if (response.skipped) {
+    const notRun = response.reason === 'origin-unreachable';
     return {
       execution: {
         result: 'skipped',
@@ -387,7 +427,7 @@ export function evaluateExecution(
       },
       basicContract: { result: 'not-tested', checks: [] },
       expectation: { result: 'not-tested' },
-      result: 'indeterminate',
+      result: notRun ? 'not-run' : 'indeterminate',
       reason: response.reason ?? 'Execution was skipped.',
     };
   }
@@ -402,7 +442,7 @@ export function evaluateExecution(
   // Network failures never reach a configured classifier; they are rejected by the core.
   const acceptance = response.networkError
     ? classifyAcceptance(contract, response)
-    : classify(contract, response);
+    : (upstreamUnavailable(contract, response) ?? classify(contract, response));
   const basic = basicContract(contract, response, acceptance);
   const expectation = expectationEvaluation(
     execution?.expectedAcceptance,

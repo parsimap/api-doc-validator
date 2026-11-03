@@ -250,6 +250,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
     planningContracts: [planningContract],
     resolvedContracts: [resolvedContract],
     coreArtifacts,
+    unreachableOrigins: ['https://api.example.test'],
     run: {
       id: 'run:test',
       startedAt: '2026-10-24T10:00:00.000Z',
@@ -300,6 +301,12 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(manifest.plugins, []);
   assert.equal(manifest.artifacts.plugins, undefined);
   assert.equal(manifest.run.status, 'completed-with-warnings');
+  assert.deepEqual(
+    manifest.warnings.find(
+      (warning: { code: string }) => warning.code === 'ORIGIN_UNREACHABLE',
+    ),
+    { code: 'ORIGIN_UNREACHABLE', count: 1 },
+  );
   assert.deepEqual(manifest.adapters, ['html-semantic']);
   assert.deepEqual(manifest.configuration.authentication, {
     type: 'static',

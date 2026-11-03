@@ -186,6 +186,59 @@ test('runtime can recover when a timed-out attempt is followed by a successful r
   assert.equal(execution.response.status, 200);
 });
 
+test('runtime marks an origin unreachable after three consecutive transport failures', async () => {
+  let calls = 0;
+  const origin = 'https://api.example.test';
+  const config = await retryConfig(origin, 0);
+  const executor = createHttpExecutor(config, {
+    fetch: async () => {
+      calls += 1;
+      throw new TypeError('connect ECONNREFUSED');
+    },
+  });
+
+  for (let index = 0; index < 3; index += 1) {
+    const execution = await executor.execute({
+      method: 'GET',
+      url: `${origin}/failure-${index}`,
+      headers: {},
+    });
+    assert.equal(execution.response.networkError, true);
+  }
+  const skipped = await executor.execute({
+    method: 'GET',
+    url: `${origin}/not-run`,
+    headers: {},
+  });
+
+  assert.equal(calls, 3);
+  assert.equal(skipped.response.skipped, true);
+  assert.equal(skipped.response.reason, 'origin-unreachable');
+  assert.deepEqual(executor.unreachableOrigins(), [origin]);
+});
+
+test('a successful request resets the consecutive transport failure count', async () => {
+  let calls = 0;
+  const origin = 'https://api.example.test';
+  const executor = createHttpExecutor(await retryConfig(origin, 0), {
+    fetch: async () => {
+      calls += 1;
+      if (calls === 3) return new Response('ok');
+      throw new TypeError('fetch failed');
+    },
+  });
+
+  for (let index = 0; index < 5; index += 1)
+    await executor.execute({
+      method: 'GET',
+      url: `${origin}/request-${index}`,
+      headers: {},
+    });
+
+  assert.equal(calls, 5);
+  assert.deepEqual(executor.unreachableOrigins(), []);
+});
+
 test('runtime does not retry an allowed non-idempotent request by default', async (t) => {
   let requests = 0;
   const { origin } = await listen(t, (_request, response) => {

@@ -57,6 +57,7 @@ export async function finalizeRun(
     operationRunEvidence,
     coverageOperations,
     responseCatalogs,
+    unreachableOrigins,
   } = executed;
   const evidenceContext = {
     runId: run.id,
@@ -146,6 +147,7 @@ export async function finalizeRun(
       results: providerResults,
       operations: coverageOperations,
     }),
+    unreachableOrigins,
   });
   await assertOutputPackageIntegrity(config.outputDir);
   const operations = runArtifacts.inventory.operations;

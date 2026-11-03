@@ -43,6 +43,46 @@ test('unknown application status produces indeterminate rather than pass', () =>
   assert.equal(result.result, 'indeterminate');
 });
 
+test('gateway and CDN failures are upstream-unavailable, not documentation rejections', () => {
+  for (const status of [502, 503, 504]) {
+    const result = evaluateExecution(contract, {
+      expectedAcceptance: 'accepted',
+      response: {
+        status,
+        contentType: 'text/html',
+        bodyText: '<html>cloudflare</html>',
+        responseHeaders: { server: 'cloudflare', 'cf-ray': 'trace' },
+      },
+    });
+    assert.equal(result.acceptance!.result, 'unknown');
+    assert.equal(result.acceptance!.classification, 'upstream-unavailable');
+    assert.equal(result.expectation!.result, 'not-tested');
+    assert.equal(result.result, 'indeterminate');
+    assert.match(result.reason ?? '', new RegExp(`HTTP ${status}`));
+    assert.deepEqual(result.acceptance!.evidence, {
+      httpStatus: status,
+      gatewayMarkers: ['server: cloudflare', 'cf-ray'],
+      expectedJson: true,
+      jsonParsed: false,
+    });
+  }
+});
+
+test('an origin-unreachable skip is reported as not-run', () => {
+  const result = evaluateExecution(contract, {
+    expectedAcceptance: 'accepted',
+    response: {
+      status: 0,
+      skipped: true,
+      reason: 'origin-unreachable',
+    },
+  });
+
+  assert.equal(result.execution!.result, 'skipped');
+  assert.equal(result.result, 'not-run');
+  assert.equal(result.reason, 'origin-unreachable');
+});
+
 test('unresolved documented status path can be resolved from unique top-level runtime field name', () => {
   const unresolvedContract: DocumentationContract = {
     successCriteria: {
@@ -125,19 +165,29 @@ test('projects missing and network-failed responses as execution errors', () => 
 });
 
 test('a 5xx never confirms an expected rejection, even with an application failure body', () => {
-  for (const status of [500, 503]) {
-    const result = evaluateExecution(contract, {
-      expectedAcceptance: 'rejected',
-      response: { status, json: { status: 'UNAUTHORIZED' } },
-    });
-    assert.equal(result.acceptance.result, 'rejected');
-    assert.equal(result.expectation.result, 'not-tested');
-    assert.match(
-      String(result.expectation.reason),
-      new RegExp(`HTTP ${status} is a server failure`),
-    );
-    assert.equal(result.result, 'indeterminate');
-  }
+  const serverFailure = evaluateExecution(contract, {
+    expectedAcceptance: 'rejected',
+    response: { status: 500, json: { status: 'UNAUTHORIZED' } },
+  });
+  assert.equal(serverFailure.acceptance!.result, 'rejected');
+  assert.equal(serverFailure.expectation!.result, 'not-tested');
+  assert.match(
+    String(serverFailure.expectation!.reason),
+    /HTTP 500 is a server failure/,
+  );
+  assert.equal(serverFailure.result, 'indeterminate');
+
+  const gatewayFailure = evaluateExecution(contract, {
+    expectedAcceptance: 'rejected',
+    response: { status: 503, json: { status: 'UNAUTHORIZED' } },
+  });
+  assert.equal(gatewayFailure.acceptance!.result, 'unknown');
+  assert.equal(
+    gatewayFailure.acceptance!.classification,
+    'upstream-unavailable',
+  );
+  assert.equal(gatewayFailure.expectation!.result, 'not-tested');
+  assert.equal(gatewayFailure.result, 'indeterminate');
   // A positive probe on a 5xx is still a failure.
   const positive = evaluateExecution(contract, {
     expectedAcceptance: 'accepted',
