@@ -19,6 +19,7 @@ import type {
 import { executionSafety } from './execution-safety.js';
 
 const MAX_RUNTIME_REDIRECTS = 5;
+const ORIGIN_TRANSPORT_FAILURE_THRESHOLD = 3;
 const RUNTIME_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export interface HttpExecutorDependencies {
@@ -247,6 +248,8 @@ function responseHeaders(response: Response): Record<string, string> {
     'etag',
     'x-request-id',
     'x-correlation-id',
+    'server',
+    'cf-ray',
   ];
   return Object.fromEntries(
     keep.map((k) => [k, response.headers.get(k)]).filter(([, v]) => v != null),
@@ -278,6 +281,7 @@ export function createHttpExecutor(
     request: MaterializedRequest,
     meta?: Partial<VerificationCase>,
   ) => Promise<Execution>;
+  unreachableOrigins: () => string[];
 } {
   const nowMs = dependencies.nowMs ?? Date.now;
   const monotonicNowMs =
@@ -296,7 +300,20 @@ export function createHttpExecutor(
     dispatcher: dependencies.dispatcher,
     beforeRedirect: (url: string) => limiter.wait(url),
   };
+  const originHealth = new Map<
+    string,
+    { consecutiveTransportFailures: number; unreachable: boolean }
+  >();
 
+  function healthFor(origin: string) {
+    const existing = originHealth.get(origin);
+    if (existing) return existing;
+    const health = { consecutiveTransportFailures: 0, unreachable: false };
+    originHealth.set(origin, health);
+    return health;
+  }
+
+  // eslint-disable-next-line complexity,max-lines-per-function -- one request lifecycle, including retries and fail-fast state
   async function execute(
     request: MaterializedRequest,
     meta: Partial<VerificationCase> = {},
@@ -304,7 +321,37 @@ export function createHttpExecutor(
     // Read per request: credentials acquired during the run join the redaction set as they appear.
     const secrets = collectSecrets(config);
     const method = String(request.method ?? 'GET').toUpperCase();
+    const origin = new URL(request.url).origin;
+    const health = healthFor(origin);
+    if (health.unreachable) {
+      return {
+        id: meta.id,
+        rule: meta.rule,
+        source: meta.source,
+        expectation: meta.expectation,
+        expectedAcceptance: meta.expectedAcceptance,
+        probe: meta.probe,
+        request: {
+          method,
+          url: redactUrl(request.url, secrets),
+          headers: redactHeaders(request.headers, secrets),
+          body: request.body
+            ? redactDeep(request.body, secrets, 'body')
+            : undefined,
+        },
+        attempts: [],
+        response: {
+          skipped: true,
+          reason: 'origin-unreachable',
+          status: 0,
+          ok: false,
+          completedAt: nowIso(),
+        },
+      };
+    }
     const attempts: ExecutionResponse[] = [];
+    let finalTransportFailure = false;
+    let finalTimedOut = false;
 
     for (let attempt = 0; attempt <= config.request.retries; attempt++) {
       await limiter.wait(request.url);
@@ -345,9 +392,14 @@ export function createHttpExecutor(
           json: parsed.ok ? parsed.value : undefined,
           networkError: false,
         };
+        finalTransportFailure = false;
+        finalTimedOut = false;
       } catch (error) {
         const redirectFailure =
           error instanceof RuntimeRedirectError ? error : undefined;
+        finalTimedOut = error instanceof Error && error.name === 'AbortError';
+        // A timeout points at a slow endpoint, not an unreachable origin.
+        finalTransportFailure = redirectFailure === undefined && !finalTimedOut;
         result = {
           attempt: attempt + 1,
           startedAt,
@@ -374,6 +426,16 @@ export function createHttpExecutor(
     }
 
     const final = attempts.at(-1);
+    if (finalTransportFailure) {
+      health.consecutiveTransportFailures += 1;
+      if (
+        health.consecutiveTransportFailures >=
+        ORIGIN_TRANSPORT_FAILURE_THRESHOLD
+      )
+        health.unreachable = true;
+    } else if (!finalTimedOut) {
+      health.consecutiveTransportFailures = 0;
+    }
     return {
       id: meta.id,
       rule: meta.rule,
@@ -394,7 +456,14 @@ export function createHttpExecutor(
     };
   }
 
-  return { execute };
+  return {
+    execute,
+    unreachableOrigins: () =>
+      [...originHealth.entries()]
+        .filter(([, health]) => health.unreachable)
+        .map(([origin]) => origin)
+        .sort(),
+  };
 }
 
 export function materializeRequest(

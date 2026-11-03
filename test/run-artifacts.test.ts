@@ -21,6 +21,7 @@ import {
 } from '../src/reconciliation/resolved.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../src/contracts/model.js';
 import {
+  buildInventory,
   writeRunArtifacts,
   type RunArtifactInput,
 } from '../src/output/run-artifacts.js';
@@ -250,6 +251,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
     planningContracts: [planningContract],
     resolvedContracts: [resolvedContract],
     coreArtifacts,
+    unreachableOrigins: ['https://api.example.test'],
     run: {
       id: 'run:test',
       startedAt: '2026-10-24T10:00:00.000Z',
@@ -300,6 +302,12 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(manifest.plugins, []);
   assert.equal(manifest.artifacts.plugins, undefined);
   assert.equal(manifest.run.status, 'completed-with-warnings');
+  assert.deepEqual(
+    manifest.warnings.find(
+      (warning: { code: string }) => warning.code === 'ORIGIN_UNREACHABLE',
+    ),
+    { code: 'ORIGIN_UNREACHABLE', count: 1 },
+  );
   assert.deepEqual(manifest.adapters, ['html-semantic']);
   assert.deepEqual(manifest.configuration.authentication, {
     type: 'static',
@@ -405,5 +413,27 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
   assert.match(
     await fs.readFile(path.join(outputDir, 'run-review.md'), 'utf8'),
     /No operations were discovered/,
+  );
+});
+
+test('cases skipped as origin-unreachable never make an operation pass', () => {
+  const entry = (slug: string, overalls: string[]) =>
+    ({
+      slug,
+      report: {
+        operation: { method: 'GET', path: `/${slug}` },
+        executions: overalls.map((overall) => ({ result: { overall } })),
+      },
+    }) as unknown as ReportEntry;
+
+  const inventory = buildInventory([
+    entry('all-skipped', ['not-run', 'not-run']),
+    entry('partly-skipped', ['pass', 'not-run']),
+    entry('all-passed', ['pass']),
+  ]);
+
+  assert.deepEqual(
+    inventory.operations.map((operation) => operation.validationResult),
+    ['not-run', 'indeterminate', 'pass'],
   );
 });

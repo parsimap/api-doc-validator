@@ -2,6 +2,7 @@ import { fieldPathSet, shapeMap } from './observe.js';
 import { summarizePostmanParameterValues } from './postman.js';
 import { unique } from './util.js';
 import { impliedContainerType } from './path-model.js';
+import { reproducedUpstreamFinding } from './upstream-failures.js';
 import type {
   DocumentationContract,
   EvidenceComparison,
@@ -197,6 +198,9 @@ export function compareEvidence({
       );
     }
   }
+
+  const reproducedUpstream = reproducedUpstreamFinding(executions);
+  if (reproducedUpstream) findings.push(reproducedUpstream);
 
   for (const execution of executions) {
     if (execution.response?.skipped) continue;
