@@ -131,6 +131,8 @@ export interface RunArtifactInput {
   };
   /** The plugin registry; written as plugins.json when plugins are configured. */
   plugins?: PluginsArtifact;
+  /** API origins disabled after repeated transport failures. */
+  unreachableOrigins?: string[];
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
@@ -145,10 +147,13 @@ function executionOverall(entry: ReportEntry): InventoryValidationResult {
         : undefined;
     })
     .filter(Boolean);
-  if (!results.length) return 'not-run';
+  if (!results.length || results.every((result) => result === 'not-run'))
+    return 'not-run';
   if (results.includes('fail')) return 'fail';
   if (results.includes('execution-error')) return 'execution-error';
-  if (results.includes('indeterminate')) return 'indeterminate';
+  // A case that was never run leaves the operation untested, not passed.
+  if (results.includes('indeterminate') || results.includes('not-run'))
+    return 'indeterminate';
   return 'pass';
 }
 
@@ -293,6 +298,12 @@ function manifestWarnings(
     input.crawl.truncated ? { code: 'CRAWL_TRUNCATED', count: 1 } : null,
     input.crawl.failures.length
       ? { code: 'CRAWL_FAILURES', count: input.crawl.failures.length }
+      : null,
+    input.unreachableOrigins?.length
+      ? {
+          code: 'ORIGIN_UNREACHABLE',
+          count: input.unreachableOrigins.length,
+        }
       : null,
     input.sourceConflicts.length
       ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length }

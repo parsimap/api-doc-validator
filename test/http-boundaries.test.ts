@@ -320,13 +320,15 @@ test('an untruncated body that ends inside a multi-byte character keeps the repl
   assert.equal(execution.response?.bodyTruncated, false);
 });
 
-test('only the documented response headers are recorded', async () => {
+test('only diagnostic response headers are recorded', async () => {
   const headers = {
     'content-type': 'application/json',
     'cache-control': 'no-store',
     etag: '"v1"',
     'x-request-id': 'req-1',
     'x-correlation-id': 'corr-1',
+    server: 'cloudflare',
+    'cf-ray': 'trace-1',
     'x-unlisted': 'dropped',
   };
   const { fetch } = recordingFetch(
@@ -345,6 +347,8 @@ test('only the documented response headers are recorded', async () => {
     etag: '"v1"',
     'x-request-id': 'req-1',
     'x-correlation-id': 'corr-1',
+    server: 'cloudflare',
+    'cf-ray': 'trace-1',
   });
   assert.equal(execution.response?.contentType, 'application/json');
 });

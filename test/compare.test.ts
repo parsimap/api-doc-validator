@@ -752,6 +752,51 @@ test('an indeterminate baseline becomes an unknown, not a finding', () => {
   );
 });
 
+test('a reproducible gateway failure tied to one documented value remains actionable', () => {
+  const failed = judged(
+    'documented-example-1',
+    'documented-example',
+    'unknown',
+    {
+      request: {
+        method: 'GET',
+        url: 'https://api.example.test/x?country=us',
+      },
+      response: { status: 502 },
+      attempts: [{ status: 502 }, { status: 502 }],
+    },
+    'not-tested',
+    'HTTP 502 indicates an upstream gateway or infrastructure failure.',
+  );
+  failed.validation!.acceptance!.classification = 'upstream-unavailable';
+  const accepted = judged('enum-country-us', 'documented-enum', 'accepted', {
+    request: {
+      method: 'GET',
+      url: 'https://api.example.test/x?country=US',
+    },
+    expectation: { parameter: 'country', value: 'US' },
+  });
+
+  const result = compareRuns([failed, accepted]);
+
+  assert.deepEqual(result.findings[0], {
+    id: 'published-example-upstream-failed-country',
+    severity: 'high',
+    category: 'example-validity',
+    summary:
+      'The published value country=us repeatedly returned HTTP 502 while country=US succeeded.',
+    evidenceClass: 'observed',
+    evidence: ['documented-example-1', 'enum-country-us'],
+    details: {
+      classification: 'upstream-unavailable',
+      parameter: 'country',
+      documentedValue: 'us',
+      acceptedValue: 'US',
+      httpStatus: 502,
+    },
+  });
+});
+
 test('skipped executions produce no findings and count as no runtime evidence', () => {
   const skipped = { response: { status: 0, skipped: true } };
   const result = compareRuns([

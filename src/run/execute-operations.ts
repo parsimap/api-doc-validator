@@ -192,9 +192,10 @@ export interface ExecuteOperationsResult {
   operationRunEvidence: OperationRunEvidence[];
   coverageOperations: CoverageOperation[];
   responseCatalogs: Map<string, ResponseCatalogArtifact>;
+  unreachableOrigins: string[];
 }
 
-// eslint-disable-next-line max-lines-per-function -- one operation-level orchestration stage
+// eslint-disable-next-line complexity,max-lines-per-function -- one operation-level orchestration stage
 export async function executeOperations(
   input: ExecuteOperationsInput,
 ): Promise<ExecuteOperationsResult> {
@@ -396,10 +397,16 @@ export async function executeOperations(
       decisions: entry.report.decisions ?? [],
     });
   }
+  const unreachableOrigins = executor.unreachableOrigins();
+  if (unreachableOrigins.length)
+    log(
+      `[runtime] ${unreachableOrigins.length} API origin(s) marked unreachable after repeated transport failures; remaining cases were not run`,
+    );
   return {
     entries,
     operationRunEvidence,
     coverageOperations,
     responseCatalogs,
+    unreachableOrigins,
   };
 }

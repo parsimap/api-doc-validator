@@ -33,6 +33,7 @@ export interface ExecutionResponse {
   networkError?: boolean;
   error?: string;
   headers?: Record<string, string>;
+  responseHeaders?: Record<string, string>;
   bodyBytes?: number;
   [key: string]: unknown;
 }
