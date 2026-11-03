@@ -351,6 +351,7 @@ export function createHttpExecutor(
     }
     const attempts: ExecutionResponse[] = [];
     let finalTransportFailure = false;
+    let finalTimedOut = false;
 
     for (let attempt = 0; attempt <= config.request.retries; attempt++) {
       await limiter.wait(request.url);
@@ -392,10 +393,13 @@ export function createHttpExecutor(
           networkError: false,
         };
         finalTransportFailure = false;
+        finalTimedOut = false;
       } catch (error) {
         const redirectFailure =
           error instanceof RuntimeRedirectError ? error : undefined;
-        finalTransportFailure = redirectFailure === undefined;
+        finalTimedOut = error instanceof Error && error.name === 'AbortError';
+        // A timeout points at a slow endpoint, not an unreachable origin.
+        finalTransportFailure = redirectFailure === undefined && !finalTimedOut;
         result = {
           attempt: attempt + 1,
           startedAt,
@@ -429,7 +433,7 @@ export function createHttpExecutor(
         ORIGIN_TRANSPORT_FAILURE_THRESHOLD
       )
         health.unreachable = true;
-    } else {
+    } else if (!finalTimedOut) {
       health.consecutiveTransportFailures = 0;
     }
     return {

@@ -217,6 +217,29 @@ test('runtime marks an origin unreachable after three consecutive transport fail
   assert.deepEqual(executor.unreachableOrigins(), [origin]);
 });
 
+test('timeouts never mark an origin unreachable', async () => {
+  let calls = 0;
+  const origin = 'https://api.example.test';
+  const executor = createHttpExecutor(await retryConfig(origin, 0), {
+    fetch: async () => {
+      calls += 1;
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    },
+  });
+
+  for (let index = 0; index < 4; index += 1) {
+    const execution = await executor.execute({
+      method: 'GET',
+      url: `${origin}/slow-${index}`,
+      headers: {},
+    });
+    assert.match(String(execution.response.error), /^Timeout after/);
+  }
+
+  assert.equal(calls, 4);
+  assert.deepEqual(executor.unreachableOrigins(), []);
+});
+
 test('a successful request resets the consecutive transport failure count', async () => {
   let calls = 0;
   const origin = 'https://api.example.test';
