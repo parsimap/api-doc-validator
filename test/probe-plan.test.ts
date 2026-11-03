@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateVerificationCases } from '../src/probes.js';
 import { hasUnresolvedPlaceholder } from '../src/execution-safety.js';
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
+import { resolveOperationSecurity } from '../src/security-requirements.js';
 import { PROBE_PLAN_SCHEMA_PATH } from '../src/output/artifact-schemas.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
 import type {
@@ -172,6 +173,222 @@ test('probe plans explain why no request could be planned', () => {
   assert.match(blocked.blockedReason ?? '', /reproducible baseline/);
   assert.deepEqual(blocked.counts, { planned: 0, executable: 0, blocked: 0 });
   assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, blocked), []);
+});
+
+test('secured operations are not run when no declared alternative can be satisfied', () => {
+  const secured: DocumentationContract = {
+    ...contract,
+    security: [
+      [
+        {
+          scheme: 'oauth',
+          type: 'oauth2',
+          scopes: ['items:read'],
+        },
+      ],
+    ],
+    source: { format: 'openapi', securitySchemeCount: 2 },
+  };
+  const live = config({ auth: { headers: {}, query: {} } });
+  const artifact = buildProbePlanArtifact(
+    'operation:get:/items',
+    generateVerificationCases(secured, live),
+    live,
+  );
+
+  assert.equal(artifact.baseline, null);
+  assert.deepEqual(artifact.notRun, {
+    reason: 'security-unsatisfied',
+    schemes: ['oauth'],
+  });
+  assert.match(artifact.blockedReason ?? '', /oauth/);
+  assert.deepEqual(artifact.counts, { planned: 0, executable: 0, blocked: 0 });
+  assert.deepEqual(validateArtifact(PROBE_PLAN_SCHEMA_PATH, artifact), []);
+});
+
+test('empty security alternatives and explicit configured mappings remain executable', () => {
+  const anonymous = generateVerificationCases(
+    { ...contract, security: [[{ scheme: 'oauth', scopes: [] }], []] },
+    config({ auth: { headers: {}, query: {} } }),
+  );
+  assert.equal(anonymous.cases.length > 0, true);
+  assert.equal(anonymous.notRun, undefined);
+
+  const live = config({
+    auth: {
+      type: 'bearer',
+      token: secret,
+      headers: { authorization: `Bearer ${secret}` },
+      query: {},
+      securitySchemes: { oauth: 'configured' },
+    },
+  });
+  const mapped = generateVerificationCases(
+    {
+      ...contract,
+      security: [[{ scheme: 'oauth', type: 'oauth2', scopes: [] }]],
+      source: { format: 'openapi', securitySchemeCount: 2 },
+    },
+    live,
+  );
+  assert.equal(mapped.cases.length > 0, true);
+  assert.equal(mapped.notRun, undefined);
+});
+
+test('single-scheme OpenAPI authentication is inferred only from a matching credential location', () => {
+  const secured: DocumentationContract = {
+    ...contract,
+    security: [
+      [
+        {
+          scheme: 'apiKey',
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-Api-Key',
+          scopes: [],
+        },
+      ],
+    ],
+    source: { format: 'openapi', securitySchemeCount: 1 },
+  };
+  const matching = config({
+    auth: { headers: { 'X-Api-Key': secret }, query: {} },
+  });
+  assert.equal(
+    generateVerificationCases(secured, matching).cases.length > 0,
+    true,
+  );
+  assert.deepEqual(
+    generateVerificationCases(secured, matching).security?.mappings,
+    [
+      {
+        scheme: 'apiKey',
+        source: 'inferred',
+        credentialSource: 'configured',
+      },
+    ],
+  );
+
+  const ambiguous = config({
+    auth: { headers: { 'X-Api-Key': secret }, query: {} },
+  });
+  const plan = generateVerificationCases(
+    { ...secured, source: { format: 'openapi', securitySchemeCount: 2 } },
+    ambiguous,
+  );
+  assert.equal(plan.cases.length, 0);
+  assert.equal(plan.notRun?.reason, 'security-unsatisfied');
+});
+
+test('per-scheme built-in credentials are applied only when their mapping is selected', () => {
+  const live = config({
+    auth: {
+      headers: {},
+      query: {},
+      securitySchemes: {
+        apiKey: {
+          type: 'api-key',
+          in: 'header',
+          name: 'X-Api-Key',
+          value: secret,
+          headers: { 'X-Api-Key': secret },
+          query: {},
+        },
+      },
+    },
+  });
+  const plan = generateVerificationCases(
+    {
+      ...contract,
+      security: [
+        [
+          {
+            scheme: 'apiKey',
+            type: 'apiKey',
+            in: 'header',
+            name: 'X-Api-Key',
+            scopes: [],
+          },
+        ],
+      ],
+      source: { format: 'openapi', securitySchemeCount: 2 },
+    },
+    live,
+  );
+
+  assert.equal(plan.cases[0].request.headers['X-Api-Key'], secret);
+  assert.equal(
+    generateVerificationCases(contract, live).cases[0].request.headers[
+      'X-Api-Key'
+    ],
+    undefined,
+  );
+});
+
+test('per-scheme plugin mappings select only the provider for the satisfied alternative', () => {
+  const live = config({
+    auth: {
+      headers: {},
+      query: {},
+      securitySchemes: {
+        oauth: { plugin: 'oauth-provider' },
+        other: { plugin: 'other-provider' },
+      },
+    },
+  });
+  const resolved = resolveOperationSecurity(
+    {
+      ...contract,
+      security: [[{ scheme: 'oauth', type: 'oauth2', scopes: [] }]],
+    },
+    live,
+    {
+      names: new Set(['oauth-provider', 'other-provider']),
+      credentialNames: new Map([
+        ['oauth-provider', { headers: ['authorization'], query: [] }],
+        ['other-provider', { headers: ['x-other'], query: [] }],
+      ]),
+    },
+  );
+
+  assert.equal(resolved.status, 'satisfied');
+  assert.deepEqual(resolved.pluginProviders, ['oauth-provider']);
+  assert.deepEqual(resolved.mappings, [
+    {
+      scheme: 'oauth',
+      source: 'explicit',
+      credentialSource: 'plugin:oauth-provider',
+    },
+  ]);
+});
+
+test('opt-in unauthenticated security checks expect rejection', () => {
+  const live = config({
+    auth: { headers: {}, query: {} },
+    probe: {
+      ...config().probe,
+      unauthenticatedNegatives: true,
+    },
+  });
+  const plan = generateVerificationCases(
+    {
+      ...contract,
+      security: [[{ scheme: 'oauth', type: 'oauth2', scopes: [] }]],
+      source: { format: 'openapi', securitySchemeCount: 2 },
+    },
+    live,
+  );
+
+  assert.equal(plan.notRun, undefined);
+  assert.ok(plan.cases.length > 0);
+  assert.ok(
+    plan.cases.every(
+      (testCase) =>
+        testCase.rule === 'unauthenticated-security-negative' &&
+        testCase.expectedAcceptance === 'rejected',
+    ),
+  );
+  assert.equal(plan.generatedTotal, 0);
 });
 
 test('percent-encoded template placeholders are still treated as unresolved', () => {

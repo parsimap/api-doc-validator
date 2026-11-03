@@ -71,6 +71,16 @@ export interface ProbePlanArtifact {
   mode: 'dry-run' | 'live';
   baseline: PlannedRequest | null;
   blockedReason: string | null;
+  notRun: { reason: 'security-unsatisfied'; schemes: string[] } | null;
+  security: {
+    status: 'not-required' | 'satisfied' | 'unsatisfied' | 'negative-probe';
+    schemes: string[];
+    mappings: Array<{
+      scheme: string;
+      source: 'explicit' | 'inferred';
+      credentialSource: string;
+    }>;
+  };
   selection: {
     documented: number;
     generatedTotal: number;
@@ -189,6 +199,16 @@ export function buildProbePlanArtifact(
     mode: config.dryRun ? 'dry-run' : 'live',
     baseline: plan.baseline ? plannedRequest(plan.baseline, secrets) : null,
     blockedReason: plan.blockedReason ?? null,
+    notRun: plan.notRun
+      ? { reason: plan.notRun.reason, schemes: [...plan.notRun.schemes] }
+      : null,
+    security: plan.security
+      ? {
+          status: plan.security.status,
+          schemes: [...plan.security.schemes],
+          mappings: plan.security.mappings.map((mapping) => ({ ...mapping })),
+        }
+      : { status: 'not-required', schemes: [], mappings: [] },
     selection: {
       documented: plan.cases.filter(
         (testCase) => testCase.rule === 'documented-example',

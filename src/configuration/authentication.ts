@@ -9,6 +9,22 @@ export const AUTHENTICATION_TYPES = [
   'plugin',
 ] as const;
 export type AuthenticationType = (typeof AUTHENTICATION_TYPES)[number];
+export type BuiltInAuthenticationType = Exclude<AuthenticationType, 'plugin'>;
+
+export interface BuiltInAuthenticationConfig {
+  type: BuiltInAuthenticationType;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+  token?: string;
+  username?: string;
+  password?: string;
+  in?: 'header' | 'query';
+  name?: string;
+  value?: string;
+}
+
+export type SecuritySchemeCredentialSource =
+  'configured' | BuiltInAuthenticationConfig | { plugin: string };
 
 /**
  * Authentication configuration. Built-in schemes resolve to static headers or query parameters;
@@ -25,6 +41,8 @@ export interface AuthenticationConfig {
   name?: string;
   value?: string;
   provider?: string;
+  /** Associates OpenAPI security-scheme names with credentials used only for matching operations. */
+  securitySchemes?: Record<string, SecuritySchemeCredentialSource>;
 }
 
 const FIELDS: Record<
@@ -52,6 +70,37 @@ const SCHEME_FIELDS: Array<keyof AuthenticationConfig> = [
 ];
 function blank(value: string | undefined): boolean {
   return value === undefined || !String(value).trim();
+}
+
+function validateSecuritySchemeMappings(
+  mappings: Record<string, SecuritySchemeCredentialSource> | undefined,
+  providers: readonly string[],
+): ConfigurationIssue[] {
+  const issues: ConfigurationIssue[] = [];
+  for (const [scheme, source] of Object.entries(mappings ?? {})) {
+    const at = `auth.securitySchemes.${scheme}`;
+    if (source === 'configured') continue;
+    if ('plugin' in source) {
+      if (!providers.includes(source.plugin))
+        issues.push({
+          path: `${at}.plugin`,
+          message: `Unknown authentication provider "${source.plugin}".`,
+          suggestion: providers.length
+            ? `Plugin authentication providers: ${providers.join(', ')}`
+            : 'Configure the plugin that contributes this provider in "plugins"',
+        });
+      continue;
+    }
+    issues.push(
+      ...validateAuthenticationConfiguration(source, providers).map(
+        (issue) => ({
+          ...issue,
+          path: issue.path.replace(/^auth/, at),
+        }),
+      ),
+    );
+  }
+  return issues;
 }
 
 /** Checks that the fields present belong to the selected scheme. Values may be empty until interpolation. */
@@ -95,6 +144,9 @@ export function validateAuthenticationConfiguration(
         : 'Configure the plugin that contributes this provider in "plugins"',
     });
   }
+  issues.push(
+    ...validateSecuritySchemeMappings(auth.securitySchemes, providers),
+  );
   return issues;
 }
 
@@ -143,5 +195,28 @@ export function resolveAuthentication(
     default:
       break;
   }
-  return { ...auth, headers, query };
+  const securitySchemes:
+    Record<string, SecuritySchemeCredentialSource> | undefined =
+    auth.securitySchemes
+      ? Object.fromEntries(
+          Object.entries(auth.securitySchemes).map(([scheme, source]) => [
+            scheme,
+            source === 'configured' || 'plugin' in source
+              ? source
+              : (() => {
+                  const resolved = resolveAuthentication({
+                    ...source,
+                    headers: source.headers,
+                    query: source.query,
+                  });
+                  return {
+                    ...source,
+                    headers: resolved.headers,
+                    query: resolved.query,
+                  };
+                })(),
+          ]),
+        )
+      : undefined;
+  return { ...auth, headers, query, securitySchemes };
 }

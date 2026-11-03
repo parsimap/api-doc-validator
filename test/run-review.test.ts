@@ -29,7 +29,7 @@ test('summarizes review blockers and links each operation to its evidence', () =
       ],
     },
     readiness: {
-      schemaVersion: '1.1.0',
+      schemaVersion: '1.2.0',
       outcome: 'blocked',
       summary: '0 of 1 operations are candidate-ready.',
       configuration: { gates: [], exceptions: 0 },
@@ -88,7 +88,7 @@ test('renders explicit empty states', () => {
   const review = buildRunReview({
     inventory: { schemaVersion: '1.0.0', operations: [] },
     readiness: {
-      schemaVersion: '1.1.0',
+      schemaVersion: '1.2.0',
       outcome: 'candidate-ready',
       summary: 'Nothing requires review.',
       configuration: { gates: [], exceptions: 0 },

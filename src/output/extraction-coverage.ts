@@ -29,6 +29,7 @@ export interface OperationCoverage {
   requestExamples: number;
   responseExamples: number;
   reproducibleBaseline: boolean;
+  notRun?: { reason: 'security-unsatisfied'; schemes: string[] };
   testedClaims: { planned: number; executed: number; blocked: number };
   unsupportedStructures: string[];
   needs: CoverageNeed[];
@@ -154,7 +155,12 @@ function operationNeeds(
         'Document explicit field paths or nested list structure, or declare paths in an explicit contract file.',
     });
   }
-  if (!coverage.reproducibleBaseline) {
+  if (coverage.notRun?.reason === 'security-unsatisfied') {
+    needs.push({
+      code: 'SECURITY_UNSATISFIED',
+      action: `Configure credentials for a satisfiable declared security alternative (${coverage.notRun.schemes.join(', ')}), or opt in to unauthenticated negative probes.`,
+    });
+  } else if (!coverage.reproducibleBaseline) {
     needs.push({
       code: 'NO_REPRODUCIBLE_BASELINE',
       action:
@@ -243,6 +249,9 @@ export function buildExtractionCoverage(
       requestExamples: operation.contract.sampleRequests?.length ?? 0,
       responseExamples: operation.contract.sampleResponses?.length ?? 0,
       reproducibleBaseline: Boolean(plan?.baseline),
+      notRun: plan?.notRun
+        ? { reason: plan.notRun.reason, schemes: [...plan.notRun.schemes] }
+        : undefined,
       testedClaims: {
         planned: plan?.counts.planned ?? operation.executions.length,
         executed,

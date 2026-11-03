@@ -23,7 +23,8 @@
     "testBooleans": true,
     "testEnums": true,
     "testInvalidEnums": true,
-    "testDocumentedBounds": true
+    "testDocumentedBounds": true,
+    "unauthenticatedNegatives": false
   },
   "auth": {
     "headers": {
@@ -31,6 +32,9 @@
     },
     "query": {
       "key": "${API_KEY}"
+    },
+    "securitySchemes": {
+      "apiKey": "configured"
     }
   },
   "manualOverrides": {},

@@ -28,12 +28,12 @@ export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
 export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
-export const RELEASE_READINESS_SCHEMA_VERSION = '1.1.0' as const;
+export const RELEASE_READINESS_SCHEMA_VERSION = '1.2.0' as const;
 export const EVIDENCE_INDEX_SCHEMA_VERSION = '1.0.0' as const;
 export const ENDPOINT_REPORT_SCHEMA_VERSION = 6 as const;
 export const EXECUTION_EVIDENCE_SCHEMA_VERSION = '1.0.0' as const;
-export const PROBE_PLAN_SCHEMA_VERSION = '1.1.0' as const;
-export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.0.0' as const;
+export const PROBE_PLAN_SCHEMA_VERSION = '1.2.0' as const;
+export const EXTRACTION_COVERAGE_SCHEMA_VERSION = '1.1.0' as const;
 export const SOURCE_MAP_SCHEMA_VERSION = '1.0.0' as const;
 export const INSPECTION_REPORT_SCHEMA_VERSION = '1.1.0' as const;
 export const RESPONSE_CATALOG_SCHEMA_VERSION = '1.0.0' as const;
@@ -1129,6 +1129,15 @@ export const releaseReadinessSchema: JsonSchema = {
           operationId: nonEmptyString,
           slug: nonEmptyString,
           outcome: readinessOutcome,
+          notRun: {
+            type: 'object',
+            required: ['reason', 'schemes'],
+            properties: {
+              reason: { const: 'security-unsatisfied' },
+              schemes: { type: 'array', minItems: 1, items: nonEmptyString },
+            },
+            additionalProperties: false,
+          },
           gates: {
             type: 'array',
             items: {
@@ -1399,6 +1408,8 @@ export const probePlanSchema: JsonSchema = {
     'mode',
     'baseline',
     'blockedReason',
+    'notRun',
+    'security',
     'selection',
     'counts',
     'cases',
@@ -1410,6 +1421,44 @@ export const probePlanSchema: JsonSchema = {
     mode: { enum: ['dry-run', 'live'] },
     baseline: { anyOf: [{ type: 'null' }, plannedRequestSchema] },
     blockedReason: { type: ['string', 'null'] },
+    notRun: {
+      anyOf: [
+        { type: 'null' },
+        {
+          type: 'object',
+          required: ['reason', 'schemes'],
+          properties: {
+            reason: { const: 'security-unsatisfied' },
+            schemes: { type: 'array', minItems: 1, items: nonEmptyString },
+          },
+          additionalProperties: false,
+        },
+      ],
+    },
+    security: {
+      type: 'object',
+      required: ['status', 'schemes', 'mappings'],
+      properties: {
+        status: {
+          enum: ['not-required', 'satisfied', 'unsatisfied', 'negative-probe'],
+        },
+        schemes: { type: 'array', items: nonEmptyString },
+        mappings: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['scheme', 'source', 'credentialSource'],
+            properties: {
+              scheme: nonEmptyString,
+              source: { enum: ['explicit', 'inferred'] },
+              credentialSource: nonEmptyString,
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
     selection: {
       type: 'object',
       required: [
@@ -1676,6 +1725,15 @@ export const extractionCoverageSchema: JsonSchema = {
           requestExamples: count,
           responseExamples: count,
           reproducibleBaseline: { type: 'boolean' },
+          notRun: {
+            type: 'object',
+            required: ['reason', 'schemes'],
+            properties: {
+              reason: { const: 'security-unsatisfied' },
+              schemes: { type: 'array', minItems: 1, items: nonEmptyString },
+            },
+            additionalProperties: false,
+          },
           testedClaims: {
             type: 'object',
             required: ['planned', 'executed', 'blocked'],

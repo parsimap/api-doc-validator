@@ -280,6 +280,32 @@ test('missing runtime proof always needs review even when failures are configure
   );
 });
 
+test('summarises operations not run because declared security is unsatisfied', () => {
+  const readiness = buildReleaseReadiness(
+    inventory(operation({ validationResult: 'not-run' })),
+    [resolved()],
+    [],
+    {
+      notRun: new Map([
+        [
+          'operation:get:/items',
+          { reason: 'security-unsatisfied', schemes: ['apiKey', 'oauth'] },
+        ],
+      ]),
+    },
+  );
+
+  assert.deepEqual(readiness.operations[0].notRun, {
+    reason: 'security-unsatisfied',
+    schemes: ['apiKey', 'oauth'],
+  });
+  assert.match(readiness.summary, /1 operation.*security requirements/i);
+  assert.deepEqual(
+    validateArtifact(RELEASE_READINESS_SCHEMA_PATH, readiness),
+    [],
+  );
+});
+
 test('approved exceptions stay explicit, attributed, and evidence-linked', () => {
   const exception = {
     operation: 'GET /items',

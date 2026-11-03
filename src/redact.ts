@@ -100,15 +100,25 @@ export function collectSecrets(
     if (typeof value === 'string' && value && !value.includes('${'))
       secrets.add(value);
   };
-  for (const [name, value] of Object.entries(config.auth?.headers ?? {})) {
-    if (NON_CREDENTIAL_HEADER.test(name)) continue;
-    addKnown(value);
-    // Stryker disable next-line Regex: the scheme token is the first match and the greedy tail always reaches the end, so the anchors are redundant.
-    if (sensitiveName(name) && typeof value === 'string')
-      addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
-  }
-  for (const value of Object.values(config.auth?.query ?? {})) addKnown(value);
-  for (const field of CREDENTIAL_FIELDS) addKnown(config.auth?.[field]);
+  const collectAuthentication = (auth: typeof config.auth): void => {
+    for (const [name, value] of Object.entries(auth?.headers ?? {})) {
+      if (NON_CREDENTIAL_HEADER.test(name)) continue;
+      addKnown(value);
+      // Stryker disable next-line Regex: the scheme token is the first match and the greedy tail always reaches the end, so the anchors are redundant.
+      if (sensitiveName(name) && typeof value === 'string')
+        addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
+    }
+    for (const value of Object.values(auth?.query ?? {})) addKnown(value);
+    for (const field of CREDENTIAL_FIELDS) addKnown(auth?.[field]);
+  };
+  collectAuthentication(config.auth);
+  for (const source of Object.values(config.auth?.securitySchemes ?? {}))
+    if (source !== 'configured' && !('plugin' in source))
+      collectAuthentication({
+        ...source,
+        headers: source.headers ?? {},
+        query: source.query ?? {},
+      });
   // Declared plugin secrets and acquired credentials are also known credentials. A plugin
   // provider's header value such as `Bearer <token>` is also known by its token alone.
   // Stryker disable next-line ArrayDeclaration: a placeholder plugin entry has no secrets property, so it contributes nothing.

@@ -67,6 +67,7 @@ const DEFAULTS: ValidatorConfig = {
     testInvalidEnums: true,
     testDocumentedBounds: true,
     maxProbesPerProvider: 4,
+    unauthenticatedNegatives: false,
   },
   acceptance: {
     applicationStatus: {
@@ -135,6 +136,11 @@ function pruneEmptyAuth(config: ValidatorConfig): ValidatorConfig {
     );
   config.auth.headers = clean(config.auth.headers);
   config.auth.query = clean(config.auth.query);
+  for (const source of Object.values(config.auth.securitySchemes ?? {})) {
+    if (source === 'configured' || 'plugin' in source) continue;
+    source.headers = clean(source.headers);
+    source.query = clean(source.query);
+  }
   return config;
 }
 

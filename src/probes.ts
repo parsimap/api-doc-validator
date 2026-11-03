@@ -7,6 +7,12 @@ import {
 } from './execution/probe-extension.js';
 import type { CredentialNames } from './plugins/requests.js';
 import {
+  negativeSecurityProbe,
+  resolveOperationSecurity,
+  type OperationSecurityResolution,
+  type SecurityProviderInventory,
+} from './security-requirements.js';
+import {
   hasUnresolvedPlaceholder,
   serverOriginMismatch,
 } from './execution-safety.js';
@@ -47,6 +53,10 @@ export interface ProbePlanningOptions {
   pluginProbes?: PluginProbeGenerator;
   /** Names an authentication provider owns; like configured credentials, probes never alter them. */
   credentialNames?: CredentialNames;
+  /** Available plugin authentication providers, used by explicit security-scheme mappings. */
+  authenticationProviders?: SecurityProviderInventory;
+  /** Pre-resolved operation security, when the caller needs operation-specific materialization. */
+  security?: OperationSecurityResolution;
 }
 
 export const BUILT_IN_PROBE_FAMILIES = [
@@ -463,13 +473,46 @@ export function generateVerificationCases(
   config: ProbeConfig,
   options: ProbePlanningOptions = {},
 ): ProbePlan {
+  const defaultProviders: SecurityProviderInventory = {
+    names: new Set(
+      config.auth.type === 'plugin' && config.auth.provider
+        ? [config.auth.provider]
+        : [],
+    ),
+    credentialNames: new Map(
+      config.auth.type === 'plugin' && config.auth.provider
+        ? [
+            [
+              config.auth.provider,
+              options.credentialNames ?? { headers: [], query: [] },
+            ],
+          ]
+        : [],
+    ),
+  };
+  const security =
+    options.security ??
+    resolveOperationSecurity(
+      contract,
+      config,
+      options.authenticationProviders ?? defaultProviders,
+    );
+  const effectiveSecurity =
+    security.status === 'unsatisfied' && config.probe.unauthenticatedNegatives
+      ? negativeSecurityProbe(security)
+      : security;
   try {
     return planVerificationCases(
       contract,
       config,
-      options.materialize ?? defaultRequestMaterializer(config),
+      options.materialize ??
+        defaultRequestMaterializer({
+          ...config,
+          auth: effectiveSecurity.authentication,
+        }),
       options.pluginProbes,
       options.credentialNames,
+      effectiveSecurity,
     );
   } catch (error) {
     if (error instanceof PluginExtensionError) {
@@ -497,7 +540,23 @@ function planVerificationCases(
   materialize: RequestMaterializer,
   pluginProbes?: PluginProbeGenerator,
   credentialNames?: CredentialNames,
+  security?: OperationSecurityResolution,
 ): ProbePlan {
+  if (security?.status === 'unsatisfied')
+    return {
+      baseline: null,
+      cases: [],
+      blockedReason: `Declared security requirements cannot be satisfied by configured credentials: ${security.schemes.join(', ')}.`,
+      notRun: {
+        reason: 'security-unsatisfied',
+        schemes: [...security.schemes],
+      },
+      security: {
+        status: security.status,
+        schemes: [...security.schemes],
+        mappings: [...security.mappings],
+      },
+    };
   const synthesisBlocked = synthesizedBaselineBlocker(contract);
   if (synthesisBlocked)
     return { baseline: null, cases: [], blockedReason: synthesisBlocked };
@@ -525,6 +584,32 @@ function planVerificationCases(
     },
     request: sample ? materialize(contract, sample) : baseline,
   }));
+
+  if (security?.status === 'negative-probe') {
+    return {
+      baseline,
+      cases: documentedCases.map((testCase) => ({
+        ...testCase,
+        rule: 'unauthenticated-security-negative',
+        expectedAcceptance: 'rejected',
+        expectation: {
+          kind: 'unauthenticated-security-negative',
+          expectedAcceptance: 'rejected',
+          description: `Request without a credential satisfying ${security.schemes.join(', ')} should be rejected.`,
+        },
+      })),
+      blockedReason: null,
+      generatedTotal: 0,
+      generatedSelected: 0,
+      omitted: [],
+      omissionReasons: {},
+      security: {
+        status: security.status,
+        schemes: [...security.schemes],
+        mappings: [],
+      },
+    };
+  }
 
   const generated: VerificationCase[] = [];
   const queryParams = (contract.parameters ?? []).filter(
@@ -750,5 +835,12 @@ function planVerificationCases(
       ...pluginOmitted,
     ],
     omissionReasons,
+    security: security
+      ? {
+          status: security.status,
+          schemes: [...security.schemes],
+          mappings: [...security.mappings],
+        }
+      : undefined,
   };
 }

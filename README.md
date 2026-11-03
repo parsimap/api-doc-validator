@@ -557,7 +557,7 @@ Configure gates under `readiness.gates` with `enabled` and `unmet` (`review-requ
 }
 ```
 
-An excepted gate is reported as `excepted` with the exception and the outcome it would otherwise have had. Exceptions that match nothing are listed in `unusedExceptions` and raise a manifest warning. Release readiness schema version is `1.1.0`.
+An excepted gate is reported as `excepted` with the exception and the outcome it would otherwise have had. Exceptions that match nothing are listed in `unusedExceptions` and raise a manifest warning. Release readiness schema version is `1.2.0`.
 
 ## Authentication
 
@@ -573,6 +573,31 @@ An excepted gate is reported as `excepted` with the exception and the outcome it
 | `plugin` | `provider` | A credential from a [plugin](#plugins) authentication provider, such as an OAuth token that expires |
 
 A scheme whose credential is empty after interpolation sends nothing, like an empty static header. That applies to a variable that is set to an empty value. A `${VAR}` in `auth` that names an **unset** variable is an unresolved credential instead: the run warns on stderr, adds an `UNRESOLVED_CREDENTIALS` warning to `manifest.json`, and blocks every request as `unresolved-placeholder`, so nothing is sent unauthenticated by accident.
+
+OpenAPI operations that declare `security` run only when one complete alternative can be satisfied. An empty `{}` alternative permits anonymous execution. Associate a specification's scheme names with the top-level credential, an operation-specific built-in credential, or a plugin provider under `auth.securitySchemes`:
+
+```json
+{
+  "auth": {
+    "type": "bearer",
+    "token": "${PRIMARY_TOKEN}",
+    "securitySchemes": {
+      "primaryOAuth": "configured",
+      "partnerKey": {
+        "type": "api-key",
+        "in": "header",
+        "name": "X-Partner-Key",
+        "value": "${PARTNER_KEY}"
+      },
+      "rotatingOAuth": { "plugin": "acme-token" }
+    }
+  }
+}
+```
+
+When a specification declares exactly one security scheme, the validator may infer the mapping if the configured credential writes to that scheme's API-key header/query name or to `Authorization` for HTTP bearer/basic authentication. The inferred mapping is recorded in `probe-plan.json`; no inference is made when the specification declares several schemes.
+
+If no alternative is satisfiable, the operation is `not-run` with reason `security-unsatisfied` and its scheme names in `probe-plan.json`, `extraction-coverage.json`, and `release-readiness.json`. Set `probe.unauthenticatedNegatives` to `true` to send only the documented baseline as a negative authentication check; rejection is then expected, while a 5xx remains indeterminate.
 
 ## Acceptance classifiers
 

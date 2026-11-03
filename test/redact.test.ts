@@ -126,6 +126,9 @@ test('collects every configured, plugin, and runtime credential source without c
       token: 'configured-token',
       password: 'configured-password',
       value: 'configured-value',
+      securitySchemes: {
+        oauth: { type: 'bearer', token: 'mapped-token' },
+      },
     },
     plugins: [
       {
@@ -143,6 +146,7 @@ test('collects every configured, plugin, and runtime credential source without c
     'configured-token',
     'configured-password',
     'configured-value',
+    'mapped-token',
     'tiny',
     'plugin-secret',
     'runtime-secret',

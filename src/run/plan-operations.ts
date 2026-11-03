@@ -57,16 +57,35 @@ function runCredentialLocations(
   config: CollectedEvidence['config'],
   extensions: ExtensionRegistry,
 ): CredentialLocations {
-  const provider =
-    config.auth.type === 'plugin'
-      ? extensions.authenticationProviders.find(
-          ({ definition }) => definition.name === config.auth.provider,
-        )
-      : undefined;
-  return configuredCredentialLocations(
-    config.auth,
-    provider?.definition.credentialNames,
-  );
+  const locations: CredentialLocations[] = [
+    configuredCredentialLocations(
+      config.auth,
+      config.auth.type === 'plugin'
+        ? extensions.authenticationProviders.find(
+            ({ definition }) => definition.name === config.auth.provider,
+          )?.definition.credentialNames
+        : undefined,
+    ),
+  ];
+  for (const source of Object.values(config.auth.securitySchemes ?? {})) {
+    if (source === 'configured') continue;
+    if ('plugin' in source) {
+      locations.push(
+        configuredCredentialLocations(
+          undefined,
+          extensions.authenticationProviders.find(
+            ({ definition }) => definition.name === source.plugin,
+          )?.definition.credentialNames,
+        ),
+      );
+    } else {
+      locations.push(configuredCredentialLocations(source));
+    }
+  }
+  return {
+    headers: [...new Set(locations.flatMap((item) => item.headers))],
+    query: [...new Set(locations.flatMap((item) => item.query))],
+  };
 }
 
 export interface PlannedOperations extends CollectedEvidence {

@@ -124,12 +124,12 @@ test('publishes run-level schemas from their independent artifact versions', () 
       '2.0.0',
     );
   }
-  // Release readiness 1.1.0 adds configured gates and approved exceptions.
+  // Release readiness 1.2.0 adds structured security-unsatisfied coverage gaps.
   for (const schema of [releaseReadinessSchema]) {
     assert.equal(
       (schema.properties as Record<string, { const?: string }>).schemaVersion
         .const,
-      '1.1.0',
+      '1.2.0',
     );
   }
   const inventoryProperties = inventorySchema.properties as Record<

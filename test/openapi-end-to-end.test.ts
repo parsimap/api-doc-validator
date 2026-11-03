@@ -129,7 +129,11 @@ async function run(
         concurrency: 1,
         minIntervalMsPerHost: 0,
       },
-      auth: { headers: {}, query: { key: secret } },
+      auth: {
+        headers: {},
+        query: { key: secret },
+        securitySchemes: { apiKey: 'configured' },
+      },
       probe: { maxGeneratedPerEndpoint: 4 },
       openapiOutput: { enabled: true, title: 'Catalog candidate' },
       sources: [

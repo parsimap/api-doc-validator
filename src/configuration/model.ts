@@ -161,6 +161,7 @@ export interface ProbeSettings {
   testInvalidEnums: boolean;
   testDocumentedBounds: boolean;
   maxProbesPerProvider?: number;
+  unauthenticatedNegatives?: boolean;
 }
 
 export interface ValidatorConfig {

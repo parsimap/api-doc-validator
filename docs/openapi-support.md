@@ -40,7 +40,7 @@ Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction co
 | `responses` with status codes, ranges (`4XX`), and `default` | Supported | Documented response variants with resolved schema and example per media type |
 | Success response fields | Supported | Lowest documented `2xx` JSON schema flattened into canonical field paths (`items[].id`) |
 | Binary success responses | Supported | Documented binary response with its media types |
-| `security` (root and operation), empty `security: []` | Supported | Alternative requirement sets; `[]` records anonymous access |
+| `security` (root and operation), empty `security: []` | Supported | Alternative requirement sets; `[]` records anonymous access. Operations with no satisfiable configured alternative are `not-run` as `security-unsatisfied` unless negative auth probing is enabled. |
 | `apiKey`, `http` security schemes | Supported | Type, location, name, HTTP scheme |
 | `oauth2`, `openIdConnect`, `mutualTLS` schemes | Partial | Scheme name, type, and scopes; flows are not normalized |
 | `servers` (root, path, operation) with variables | Supported | Variables use their defaults; relative URLs resolve against a remote specification; an effective origin different from `apiBaseUrl` is diagnosed and blocked as `server-origin-mismatch` |
