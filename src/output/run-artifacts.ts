@@ -147,10 +147,13 @@ function executionOverall(entry: ReportEntry): InventoryValidationResult {
         : undefined;
     })
     .filter(Boolean);
-  if (!results.length) return 'not-run';
+  if (!results.length || results.every((result) => result === 'not-run'))
+    return 'not-run';
   if (results.includes('fail')) return 'fail';
   if (results.includes('execution-error')) return 'execution-error';
-  if (results.includes('indeterminate')) return 'indeterminate';
+  // A case that was never run leaves the operation untested, not passed.
+  if (results.includes('indeterminate') || results.includes('not-run'))
+    return 'indeterminate';
   return 'pass';
 }
 
