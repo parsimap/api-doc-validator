@@ -60,7 +60,7 @@ interface ReviewResponseField {
   pathConfidence?: string;
   description?: string;
 }
-interface ReviewOpenApiInput {
+export interface ReviewOpenApiInput {
   operation?: { service?: string; method?: string; path?: string };
   decisions?: Decision[];
   parameters?: ReviewParameter[];
@@ -124,7 +124,7 @@ interface ReviewExecution {
     changedValues?: object[];
   };
 }
-interface ReviewReport {
+export interface ReviewReport {
   documentationUrl?: string;
   sourceCompleteness?: DocumentationContract['sourceCompleteness'];
   executions?: ReviewExecution[];
@@ -147,7 +147,8 @@ function mdTable(headers: string[], rows: OptionalScalar[][]): string {
   ].join('\n');
 }
 
-function reviewMarkdown(
+/** Renders `review.md`; exported for tests, not part of the package API. */
+export function reviewMarkdown(
   openapiInput: ReviewOpenApiInput,
   report: ReviewReport,
 ): string {

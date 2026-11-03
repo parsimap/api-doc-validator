@@ -10,6 +10,7 @@ import {
   validateEvidenceItem,
   validateSourceDescriptor,
 } from '../src/evidence/validate.js';
+import { EvidenceLedger } from '../src/evidence/ledger.js';
 
 const source: SourceDescriptor = {
   schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
@@ -142,4 +143,82 @@ test('malformed descriptors and evidence produce issues instead of throwing', ()
     'derivation.ruleId',
     'derivation.inputEvidenceIds',
   ]);
+});
+
+test('the ledger rejects invalid sources and reuse of a source ID for a different snapshot', () => {
+  const ledger = new EvidenceLedger();
+  assert.throws(
+    () =>
+      ledger.addSource({
+        ...source,
+        revision: { kind: 'sha256', value: 'not-a-hash' },
+      }),
+    /^Error: Invalid source descriptor: revision\.value: /,
+  );
+  ledger.addSource(source);
+  ledger.addSource(structuredClone(source));
+  assert.throws(
+    () => ledger.addSource({ ...source, locator: 'file:///other.acme' }),
+    {
+      message:
+        'Source ID source:example cannot be reused for a different immutable snapshot',
+    },
+  );
+  assert.deepEqual(ledger.snapshot().sources, [source]);
+});
+
+test('the ledger rejects evidence with an unknown source, invalid fields, or a reused ID', () => {
+  const ledger = new EvidenceLedger();
+  assert.throws(() => ledger.addEvidence(item()), {
+    message:
+      'Evidence evidence:method references unknown source source:example',
+  });
+  ledger.addSource(source);
+  assert.throws(
+    () => ledger.addEvidence(item({ modality: 'derived' })),
+    /^Error: Invalid evidence item: derivation\.ruleId: Derived evidence requires a named rule; derivation\.inputEvidenceIds: /,
+  );
+  ledger.addEvidence(item());
+  ledger.addEvidence(item());
+  assert.throws(() => ledger.addEvidence(item({ value: 'POST' })), {
+    message:
+      'Evidence ID evidence:method cannot be reused for a different item',
+  });
+  assert.deepEqual(ledger.snapshot().evidence, [item()]);
+});
+
+test('a ledger snapshot rejects derivations from evidence it does not hold', () => {
+  const ledger = new EvidenceLedger();
+  ledger.addSource(source);
+  ledger.addEvidence(
+    item({
+      id: 'evidence:derived',
+      modality: 'derived',
+      derivation: {
+        ruleId: 'rule:normalize-method',
+        inputEvidenceIds: ['evidence:missing'],
+      },
+    }),
+  );
+  assert.throws(() => ledger.snapshot(), {
+    message:
+      'Invalid evidence ledger: evidence:derived.derivation.inputEvidenceIds.0: Unknown evidence reference: evidence:missing',
+  });
+});
+
+test('a ledger snapshot is sorted by ID and detached from the ledger', () => {
+  const ledger = new EvidenceLedger();
+  ledger.addSource(source);
+  ledger.addEvidence(item({ id: 'evidence:b' }));
+  ledger.addEvidence(item({ id: 'evidence:a' }));
+  const first = ledger.snapshot();
+  assert.deepEqual(
+    first.evidence.map((evidence) => evidence.id),
+    ['evidence:a', 'evidence:b'],
+  );
+  first.evidence[0].value = 'changed';
+  first.sources[0].locator = 'changed';
+  const second = ledger.snapshot();
+  assert.equal(second.evidence[0].value, 'GET');
+  assert.equal(second.sources[0].locator, source.locator);
 });

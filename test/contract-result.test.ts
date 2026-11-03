@@ -187,13 +187,13 @@ test('ambiguous documented status values do not claim success or rejection', () 
       json: { items: [{ status: 'OK' }, { status: 'ERROR' }] },
     },
   });
-  assert.equal(result.acceptance.classification, 'status-unresolved');
-  assert.deepEqual(result.acceptance.evidence, {
+  assert.equal(result.acceptance?.classification, 'status-unresolved');
+  assert.deepEqual(result.acceptance?.evidence, {
     status: 'ambiguous',
     path: 'items[].status',
     values: ['OK', 'ERROR'],
   });
-  assert.equal(result.expectation.result, 'not-tested');
+  assert.equal(result.expectation?.result, 'not-tested');
   assert.equal(result.result, 'indeterminate');
 });
 
@@ -210,7 +210,7 @@ test('successful response checks distinguish missing JSON and absent documented 
     expectedAcceptance: 'accepted',
     response: { status: 200 },
   });
-  assert.deepEqual(absent.basicContract.checks, [
+  assert.deepEqual(absent.basicContract?.checks, [
     { check: 'json-parses', result: 'contradicted' },
   ]);
   assert.equal(absent.result, 'fail');
@@ -218,7 +218,7 @@ test('successful response checks distinguish missing JSON and absent documented 
     expectedAcceptance: 'accepted',
     response: { status: 200, json: { other: 1 } },
   });
-  assert.deepEqual(parsed.basicContract.checks, [
+  assert.deepEqual(parsed.basicContract?.checks, [
     { check: 'json-parses', result: 'confirmed' },
     {
       check: 'documented-top-level-field-observed',
@@ -237,7 +237,7 @@ test('binary response checks compare media types and count UTF-8 body bytes', ()
     expectedAcceptance: 'accepted',
     response: { status: 200, contentType: 'TEXT/PLAIN', bodyText: 'é' },
   });
-  assert.deepEqual(result.basicContract.checks, [
+  assert.deepEqual(result.basicContract?.checks, [
     {
       check: 'binary-content-type',
       expected: ['image/*'],
@@ -254,10 +254,10 @@ test('skipped executions retain their reason and never test acceptance', () => {
     expectedAcceptance: 'accepted',
     response: { status: 0, skipped: true, reason: 'No credentials' },
   });
-  assert.equal(result.execution.result, 'skipped');
-  assert.equal(result.acceptance.classification, 'skipped');
-  assert.equal(result.expectation.result, 'not-tested');
-  assert.equal(result.basicContract.result, 'not-tested');
+  assert.equal(result.execution?.result, 'skipped');
+  assert.equal(result.acceptance?.classification, 'skipped');
+  assert.equal(result.expectation?.result, 'not-tested');
+  assert.equal(result.basicContract?.result, 'not-tested');
   assert.equal(result.result, 'indeterminate');
   assert.equal(result.reason, 'No credentials');
 });
