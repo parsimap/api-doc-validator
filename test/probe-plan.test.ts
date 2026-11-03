@@ -233,6 +233,10 @@ test('empty security alternatives and explicit configured mappings remain execut
   );
   assert.equal(mapped.cases.length > 0, true);
   assert.equal(mapped.notRun, undefined);
+  assert.equal(
+    mapped.cases[0].request.headers.authorization,
+    `Bearer ${secret}`,
+  );
 });
 
 test('single-scheme OpenAPI authentication is inferred only from a matching credential location', () => {
@@ -283,8 +287,8 @@ test('single-scheme OpenAPI authentication is inferred only from a matching cred
 test('per-scheme built-in credentials are applied only when their mapping is selected', () => {
   const live = config({
     auth: {
-      headers: {},
-      query: {},
+      headers: { authorization: `Bearer global-${secret}` },
+      query: { global_key: secret },
       securitySchemes: {
         apiKey: {
           type: 'api-key',
@@ -317,6 +321,11 @@ test('per-scheme built-in credentials are applied only when their mapping is sel
   );
 
   assert.equal(plan.cases[0].request.headers['X-Api-Key'], secret);
+  assert.equal(plan.cases[0].request.headers.authorization, undefined);
+  assert.equal(
+    new URL(plan.cases[0].request.url).searchParams.has('global_key'),
+    false,
+  );
   assert.equal(
     generateVerificationCases(contract, live).cases[0].request.headers[
       'X-Api-Key'
@@ -328,8 +337,10 @@ test('per-scheme built-in credentials are applied only when their mapping is sel
 test('per-scheme plugin mappings select only the provider for the satisfied alternative', () => {
   const live = config({
     auth: {
+      type: 'plugin',
+      provider: 'global-provider',
       headers: {},
-      query: {},
+      query: { global_key: secret },
       securitySchemes: {
         oauth: { plugin: 'oauth-provider' },
         other: { plugin: 'other-provider' },
@@ -343,8 +354,9 @@ test('per-scheme plugin mappings select only the provider for the satisfied alte
     },
     live,
     {
-      names: new Set(['oauth-provider', 'other-provider']),
+      names: new Set(['global-provider', 'oauth-provider', 'other-provider']),
       credentialNames: new Map([
+        ['global-provider', { headers: ['authorization'], query: [] }],
         ['oauth-provider', { headers: ['authorization'], query: [] }],
         ['other-provider', { headers: ['x-other'], query: [] }],
       ]),
@@ -353,6 +365,7 @@ test('per-scheme plugin mappings select only the provider for the satisfied alte
 
   assert.equal(resolved.status, 'satisfied');
   assert.deepEqual(resolved.pluginProviders, ['oauth-provider']);
+  assert.deepEqual(resolved.authentication.query, {});
   assert.deepEqual(resolved.mappings, [
     {
       scheme: 'oauth',

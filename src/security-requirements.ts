@@ -205,19 +205,22 @@ export function resolveOperationSecurity(
     );
     if (resolved.some((item) => !item)) continue;
     const selected = resolved as RequirementResolution[];
+    const usesConfigured = selected.some(
+      (item) => item.mapping.credentialSource === 'configured',
+    );
     return {
       status: 'satisfied',
       schemes,
       mappings: selected.map((item) => item.mapping),
       authentication: combineAuthentication(
-        config.auth,
+        usesConfigured ? config.auth : EMPTY_AUTH,
         selected.flatMap((item) =>
           item.authentication ? [item.authentication] : [],
         ),
       ),
       pluginProviders: [
         ...new Set([
-          ...basePlugins,
+          ...(usesConfigured ? basePlugins : []),
           ...selected.flatMap((item) =>
             item.pluginProvider ? [item.pluginProvider] : [],
           ),

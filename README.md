@@ -597,6 +597,8 @@ OpenAPI operations that declare `security` run only when one complete alternativ
 
 When a specification declares exactly one security scheme, the validator may infer the mapping if the configured credential writes to that scheme's API-key header/query name or to `Authorization` for HTTP bearer/basic authentication. The inferred mapping is recorded in `probe-plan.json`; no inference is made when the specification declares several schemes.
 
+Each satisfied alternative receives only the credential sources selected by its mappings. The top-level credential is included when a selected mapping is `"configured"` or inferred; a built-in or plugin mapping does not also send the top-level credential.
+
 If no alternative is satisfiable, the operation is `not-run` with reason `security-unsatisfied` and its scheme names in `probe-plan.json`, `extraction-coverage.json`, and `release-readiness.json`. Set `probe.unauthenticatedNegatives` to `true` to send only the documented baseline as a negative authentication check; rejection is then expected, while a 5xx remains indeterminate.
 
 ## Acceptance classifiers
