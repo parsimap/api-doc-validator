@@ -30,6 +30,6 @@ export default {
     ].join(' '),
   },
   jsonReporter: { fileName: 'reports/mutation/reconciliation.json' },
-  // Break at the first CI score (74.01%, 355 mutants), so the score can only rise.
-  thresholds: { high: 85, low: 60, break: 74 },
+  // Break below the measured 75.54% score so the score can only rise.
+  thresholds: { high: 85, low: 60, break: 75 },
 };

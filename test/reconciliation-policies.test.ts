@@ -746,3 +746,78 @@ test('merging two snapshots is independent of their order and never lets order p
   assert.equal(completeness.parameters.status, 'complete');
   assert.equal(completeness.responses.status, 'partial');
 });
+
+test('source and modality preferences intersect and retain competing evidence', () => {
+  const items = [
+    item(
+      'docs-declared',
+      'source:docs-page',
+      'parameter:query:limit:required',
+      'required',
+      false,
+    ),
+    item(
+      'docs-observed',
+      'source:docs-page',
+      'parameter:query:limit:required',
+      'required',
+      true,
+      'observed',
+    ),
+    item(
+      'runtime-observed',
+      'source:runtime',
+      'parameter:query:limit:required',
+      'required',
+      false,
+      'observed',
+    ),
+  ];
+  const [group] = buildClaimGroups(items);
+  const resolve = configuredPolicyResolver(
+    {
+      policies: [
+        {
+          id: 'intersection',
+          match: { property: 'required' },
+          prefer: { sources: ['docs'], modalities: ['observed'] },
+        },
+      ],
+    },
+    'planning',
+    items,
+    sources,
+  );
+  const result = resolve(group);
+  assert.equal(result?.status, 'selected');
+  assert.equal(result?.selectedValue, true);
+  assert.equal(result?.ruleId, 'config:intersection');
+  assert.deepEqual(result?.evidenceIds, group.evidenceIds);
+  assert.equal(findSourceConflicts([group]).length, 1);
+});
+
+test('conflicting preferred evidence remains unresolved with all source references', () => {
+  const group = bySubject(
+    buildClaimGroups(evidence),
+    'parameter:query:limit:description',
+  );
+  const resolve = configuredPolicyResolver(
+    {
+      policies: [
+        {
+          id: 'both',
+          match: { property: 'description' },
+          prefer: { sources: ['docs', 'manual'] },
+        },
+      ],
+    },
+    'planning',
+    evidence,
+    sources,
+  );
+  const result = resolve(group);
+  assert.equal(result?.status, 'unresolved');
+  assert.equal(result?.selectedValue, undefined);
+  assert.deepEqual(result?.evidenceIds, group.evidenceIds);
+  assert.match(result?.reason ?? '', /disagrees/);
+});

@@ -1,0 +1,298 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  reviewMarkdown,
+  type ReviewOpenApiInput,
+  type ReviewReport,
+} from '../src/report.js';
+
+const lineSet = (markdown: string) => new Set(markdown.split('\n'));
+
+test('an empty review states that each section has nothing to show', () => {
+  assert.equal(
+    reviewMarkdown({}, {}),
+    [
+      '# ',
+      '',
+      '- Documentation: undefined',
+      '- Endpoint: `? ?`',
+      '- Pending decisions: **0**',
+      '- Response extraction completeness: **unknown**',
+      '',
+      '## Documented contract',
+      '',
+      '_No parameters were parsed._',
+      '',
+      '## Documented response fields',
+      '',
+      '_No documented response field structure was parsed._',
+      '',
+      '## Response variants',
+      '',
+      '_No runtime response variants were observed._',
+      '',
+      '## Response observations',
+      '',
+      '_No response-schema deviations were observed._',
+      '',
+      '## Execution summary',
+      '',
+      '_No runtime requests executed._',
+      '',
+      '## Important verified semantics',
+      '',
+      '_No documented behavior was verified._',
+      '',
+      '## Structural observations',
+      '',
+      '_No accepted baseline/probe pair was available._',
+      '',
+      '## Findings',
+      '',
+      '_No evidence-backed contradictions detected by the implemented checks._',
+      '',
+      '## Source conflicts',
+      '',
+      '_No source conflicts detected._',
+      '',
+      '## Human decisions',
+      '',
+      '_No human decisions required._',
+      '',
+      '## Evidence retrieval',
+      '',
+      'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+      '',
+    ].join('\n'),
+  );
+});
+
+test('parameter, field, and execution tables fill missing cells with placeholders', () => {
+  const input: ReviewOpenApiInput = {
+    operation: { service: 'Acme', method: 'GET', path: '/items' },
+    parameters: [
+      { name: 'bare' },
+      {
+        name: 'full',
+        in: 'query',
+        required: true,
+        type: 'string',
+        default: { page: 1 },
+        enum: ['a', 'b'],
+        description: 'Full',
+      },
+      { name: 'nullable', required: false, default: null },
+    ],
+    responseSchema: {
+      fields: [
+        { name: 'fallback' },
+        {
+          path: 'items[].id',
+          name: 'id',
+          type: 'integer',
+          itemsType: 'none',
+          presence: 'always',
+          conditionRef: 'c1',
+          pathConfidence: 'explicit',
+          description: 'ID',
+        },
+      ],
+    },
+  };
+  const report: ReviewReport = {
+    documentationUrl: 'https://docs.example.test',
+    sourceCompleteness: {
+      responses: { status: 'complete' },
+    } as ReviewReport['sourceCompleteness'],
+    executions: [
+      { id: 'e1', rule: 'r1', result: {} },
+      {
+        id: 'e2',
+        rule: 'r2',
+        result: {
+          httpStatus: 200,
+          acceptance: 'accepted',
+          applicationStatus: 'OK',
+          expectation: 'confirmed',
+          overall: 'pass',
+        },
+        evidenceRef: 'evidence/e2.json',
+      },
+    ],
+  };
+  const lines = lineSet(reviewMarkdown(input, report));
+  for (const expected of [
+    '# Acme',
+    '- Endpoint: `GET /items`',
+    '- Response extraction completeness: **complete**',
+    '| bare |  | ? |  |  |  |  |',
+    '| full | query | true | string | {"page":1} | a, b | Full |',
+    '| nullable |  | false |  |  |  |  |',
+    '| fallback |  |  |  |  |  |  |',
+    '| items[].id | integer | none | always | c1 | explicit | ID |',
+    '| e1 | r1 | 0 |  |  |  |  |  |',
+    '| e2 | r2 | 200 | accepted | OK | confirmed | pass | evidence/e2.json |',
+  ])
+    assert.ok(lines.has(expected), `missing line: ${expected}`);
+});
+
+test('binary responses name their media type and format, with fallbacks', () => {
+  const binary = (
+    body: NonNullable<ReviewOpenApiInput['responseSchema']>['body'],
+  ) => reviewMarkdown({ responseSchema: { body } }, {}).split('\n')[13];
+  assert.equal(
+    binary({ mediaTypes: ['image/png', 'image/jpeg'], format: 'binary' }),
+    'Binary response: `image/png, image/jpeg` (binary).',
+  );
+  assert.equal(
+    binary({ type: 'string', kind: 'file' }),
+    'Binary response: `string` (file).',
+  );
+  assert.equal(binary({}), 'Binary response: `binary` (binary).');
+});
+
+test('response variants and observations summarize what was seen', () => {
+  const lines = lineSet(
+    reviewMarkdown(
+      {
+        responseVariants: {
+          empty: {},
+          listed: {
+            httpStatuses: [200, 201],
+            applicationStatus: ['OK'],
+            fields: [{}, {}],
+          },
+          observed: {
+            httpStatus: 400,
+            observedStatuses: ['ERR', 7],
+            schemaRef: '#/components/schemas/Error',
+            observedSchema: { fields: [{}] },
+            evidence: ['e1', 'e2'],
+          },
+          summarized: { observedSchema: { fields: [{}, {}, {}] } },
+        },
+        responseObservations: {
+          typeConflicts: [{}],
+          undocumentedFields: [{}, {}],
+          unobservedDocumentedFields: [{}, {}, {}],
+          conditionalFields: [{}],
+        },
+      },
+      {},
+    ),
+  );
+  for (const expected of [
+    '| empty |  |  | 0 summarized field(s) |  |',
+    '| listed | 200, 201 | OK | 2 summarized field(s) |  |',
+    '| observed | 400 | ERR, 7 | #/components/schemas/Error | e1, e2 |',
+    '| summarized |  |  | 3 summarized field(s) |  |',
+    '- 1 type conflict(s); 2 stable undocumented field(s); 3 unobserved documented field(s); 1 conditional field root(s).',
+  ])
+    assert.ok(lines.has(expected), `missing line: ${expected}`);
+  assert.ok(
+    lineSet(reviewMarkdown({ responseObservations: {} }, {})).has(
+      '_No response-schema deviations were observed._',
+    ),
+  );
+});
+
+test('verified behavior, structural changes, findings, conflicts, and decisions are listed', () => {
+  const markdown = reviewMarkdown(
+    {
+      conditionalBehavior: [
+        { verification: 'unverified', when: { mode: 'x' } },
+        {
+          verification: 'confirmed',
+          when: { mode: 'y' },
+          effect: { 'items.length': 0 },
+          evidence: ['e1'],
+        },
+      ],
+      verifiedBehavior: [
+        { result: 'confirmed', claim: 'Sorted', evidence: ['e2', 'e3'] },
+      ],
+      findings: [
+        { severity: 'high', category: 'limits', summary: 'Too big.' },
+        {
+          severity: 'info',
+          category: 'enum',
+          summary: 'Extra.',
+          evidence: ['e4'],
+        },
+      ],
+      sourceConflicts: [
+        { id: 'docs-only', summary: 'Docs.', documentation: ['a'] },
+        { parameter: 'mode', summary: 'Postman.', postman: ['b'] },
+        { id: 'plain', summary: 'Plain.' },
+      ],
+      decisions: [
+        { id: 'd1', status: 'pending', question: 'Which?' },
+        {
+          id: 'd2',
+          status: 'resolved',
+          question: 'What?',
+          resolution: { value: 1 },
+        },
+      ] as ReviewOpenApiInput['decisions'],
+    },
+    {
+      executions: [
+        {
+          id: 'p1',
+          result: {},
+          evidenceRef: 'evidence/p1.json',
+          structuralChanges: {
+            sameStructure: false,
+            removedSubtrees: ['a'],
+            addedSubtrees: ['b', 'c'],
+            arrayLengthChanges: [{}],
+            changedValues: [{}, {}],
+          },
+        },
+        {
+          id: 'p2',
+          result: {},
+          evidenceRef: 'evidence/p2.json',
+          structuralChanges: { sameStructure: true },
+        },
+      ],
+    },
+  );
+  const lines = lineSet(markdown);
+  for (const expected of [
+    '- Pending decisions: **1**',
+    '- **unverified**: when `{"mode":"x"}`, `assertion undefined` (not tested)',
+    '- **confirmed**: when `{"mode":"y"}`, `items.length 0` (`e1`)',
+    '- **confirmed**: Sorted (`e2`, `e3`)',
+    '- **p1**: structure changed; removed: a; added: b, c; 1 array-cardinality change(s); 2 scalar path change(s). Details: `evidence/p1.json`',
+    '- **p2**: structure unchanged. Details: `evidence/p2.json`',
+    '- **[HIGH] limits:** Too big. Evidence: none',
+    '- **[INFO] enum:** Extra. Evidence: `e4`',
+    '- **docs-only:** Docs.',
+    '  - Documentation: ["a"]',
+    '  - Postman: []',
+    '- **mode:** Postman.',
+    '  - Documentation: []',
+    '  - Postman: ["b"]',
+    '- **plain:** Plain.',
+    '- **pending — d1:** Which?',
+    '- **resolved — d2:** What?',
+    '  - Resolution: `{"value":1}`',
+  ])
+    assert.ok(lines.has(expected), `missing line: ${expected}`);
+  // A conflict without values from either source gets no value lines.
+  const plainIndex = markdown.split('\n').indexOf('- **plain:** Plain.');
+  assert.equal(markdown.split('\n')[plainIndex + 1], '');
+
+  const verifiedOnly = lineSet(
+    reviewMarkdown(
+      {
+        verifiedBehavior: [
+          { result: 'contradicted', claim: 'Paged', evidence: ['e9'] },
+        ],
+      },
+      {},
+    ),
+  );
+  assert.ok(verifiedOnly.has('- **contradicted**: Paged (`e9`)'));
+});
