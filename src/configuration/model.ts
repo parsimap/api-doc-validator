@@ -1,3 +1,10 @@
+import type { ApplicationStatusPolicy } from '../contracts/documentation-contract.js';
+import type { ReconciliationConfiguration } from '../reconciliation/configured.js';
+import type { ReadinessConfiguration } from '../output/release-readiness.js';
+import type { PluginConfig } from '../plugins/load.js';
+import type { ExtensionRegistry } from '../plugins/registry.js';
+import type { AuthenticationConfig } from './authentication.js';
+
 export const HEADING_ROLES = [
   'request',
   'requiredParameters',
@@ -134,4 +141,81 @@ export class ConfigurationError extends Error {
     );
     this.name = 'ConfigurationError';
   }
+}
+
+export interface RequestSettings {
+  timeoutMs?: number;
+  retries?: number;
+  concurrency?: number;
+  minIntervalMsPerHost?: number;
+  maxResponseBytes?: number;
+  userAgent: string;
+}
+
+export interface ProbeSettings {
+  maxGeneratedPerEndpoint: number;
+  testOptionalOmission: boolean;
+  testRequiredOmission: boolean;
+  testBooleans: boolean;
+  testEnums: boolean;
+  testInvalidEnums: boolean;
+  testDocumentedBounds: boolean;
+  maxProbesPerProvider?: number;
+}
+
+export interface ValidatorConfig {
+  docsRoot?: string | null;
+  apiBaseUrl?: string | null;
+  outputDir?: string;
+  postmanCollection?: string | null;
+  pages?: string[];
+  dryRun?: boolean;
+  allowWriteMethods?: boolean;
+  maxPages?: number;
+  allow?: string[];
+  deny?: string[];
+  request?: RequestSettings;
+  probe?: ProbeSettings;
+  acceptance?: {
+    classifier?: string;
+    applicationStatus?: ApplicationStatusPolicy;
+    booleanField?: { path: string; acceptedValue?: boolean };
+  };
+  auth: AuthenticationConfig;
+  manualOverrides?: Record<string, unknown>;
+  sources?: SourceConfig[];
+  profiles?: Record<string, ProfileDefinition>;
+  reconciliation?: ReconciliationConfiguration;
+  readiness?: ReadinessConfiguration;
+  openapiOutput?: { enabled?: boolean; title?: string; version?: string };
+  plugins?: PluginConfig[];
+  runtimeSecrets?: Set<string>;
+  unresolvedCredentials?: string[];
+  [key: string]: unknown;
+}
+
+export interface ResolvedValidatorConfig extends ValidatorConfig {
+  docsRoot: string | null;
+  apiBaseUrl: string | null;
+  outputDir: string;
+  postmanCollection: string | null;
+  pages: string[];
+  dryRun: boolean;
+  allowWriteMethods: boolean;
+  maxPages: number;
+  allow: string[];
+  deny: string[];
+  request: Required<RequestSettings>;
+  probe: ProbeSettings;
+  manualOverrides: Record<string, unknown>;
+  sources: ResolvedSourceConfig[];
+  referencedSources?: ResolvedSourceConfig[];
+  extensions?: ExtensionRegistry;
+}
+
+export interface MaterializeConfig {
+  docsRoot?: string | null;
+  apiBaseUrl?: string | null;
+  auth: { headers: Record<string, string>; query: Record<string, string> };
+  request?: Pick<RequestSettings, 'userAgent'>;
 }

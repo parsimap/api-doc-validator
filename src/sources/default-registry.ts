@@ -12,17 +12,32 @@ import { manualContractProvider } from './providers/manual-contract.js';
 import { openApiDocumentProvider } from './providers/openapi-document.js';
 import { DeterministicHandlerRegistry } from './registry.js';
 import type { Endpoint, PostmanCollectionEvidence } from '../types.js';
-import {
-  EMPTY_EXTENSION_REGISTRY,
-  type ExtensionRegistry,
-} from '../plugins/registry.js';
+import type {
+  DocumentationAdapterDefinition,
+  EvidenceProviderDefinition,
+} from '../extension/model.js';
+import type { Registered } from '../plugins/registry.js';
 import {
   guardedDocumentationAdapter,
   guardedEvidenceProvider,
-} from '../plugins/guard.js';
+} from './extension-guard.js';
 import type { PluginDiagnostics } from '../plugins/diagnostics.js';
 import type { PluginIdentity } from '../plugins/load.js';
 import { nowIso, type Clock } from '../util.js';
+
+export interface SourceExtensionRegistry {
+  documentationAdapters: ReadonlyArray<
+    Registered<DocumentationAdapterDefinition>
+  >;
+  evidenceProviders: ReadonlyArray<Registered<EvidenceProviderDefinition>>;
+  providerPlugin(name: string): PluginIdentity | undefined;
+}
+
+const EMPTY_SOURCE_EXTENSIONS: SourceExtensionRegistry = {
+  documentationAdapters: [],
+  evidenceProviders: [],
+  providerPlugin: () => undefined,
+};
 
 /** No registered provider could take the input; carries the selection diagnostic. */
 export class ProviderSelectionError extends Error {
@@ -38,7 +53,7 @@ export class EvidenceProviderRegistry {
       SourceInput,
       EvidenceProvider
     >,
-    private readonly extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY,
+    private readonly extensions: SourceExtensionRegistry = EMPTY_SOURCE_EXTENSIONS,
     private readonly clock: Clock = () => new Date(),
   ) {}
 
@@ -78,7 +93,7 @@ export class EvidenceProviderRegistry {
  * `registered` tier behind guards that validate their output and record their failures.
  */
 export function createDefaultProviderRegistry(
-  extensions: ExtensionRegistry = EMPTY_EXTENSION_REGISTRY,
+  extensions: SourceExtensionRegistry = EMPTY_SOURCE_EXTENSIONS,
   pluginDiagnostics?: PluginDiagnostics,
   clock: Clock = () => new Date(),
 ): EvidenceProviderRegistry {

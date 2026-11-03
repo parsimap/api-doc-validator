@@ -1,10 +1,10 @@
 {
   "rules": {
-    "eslint(complexity)": 49,
-    "eslint(max-lines)": 22,
-    "eslint(max-lines-per-function)": 73,
+    "eslint(complexity)": 48,
+    "eslint(max-lines)": 20,
+    "eslint(max-lines-per-function)": 72,
     "eslint(no-unused-expressions)": 1,
-    "eslint(no-unused-vars)": 17,
+    "eslint(no-unused-vars)": 16,
     "eslint(no-useless-escape)": 11,
     "unicorn(no-new-array)": 1,
     "unicorn(no-thenable)": 3,

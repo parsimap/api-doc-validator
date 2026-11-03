@@ -1,5 +1,5 @@
 import type { OptionalScalar, ValidatorConfig } from './types.js';
-import { CREDENTIAL_FIELDS } from './configuration/authentication.js';
+import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
 
 const SENSITIVE_KEY =
   /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;

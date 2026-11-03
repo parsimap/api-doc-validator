@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import type { ErrorObject } from 'ajv/dist/2020.js';
+import { compileSchema } from '../core/schema-validator.js';
 import type { ConfigurationIssue } from '../configuration/model.js';
 import {
   ExtensionDefinitionError,
@@ -21,10 +22,9 @@ import {
   EXTENSION_API_VERSION,
   checkApiCompatibility,
 } from '../extension/version.js';
+import { DEFAULT_PLUGIN_TIMEOUT_MS } from '../extension/diagnostics.js';
 import type { JsonValue } from '../types.js';
 import { fileStatus, fileStatusMessage } from '../file-status.js';
-
-export const DEFAULT_PLUGIN_TIMEOUT_MS = 30_000;
 
 /** One `plugins[]` configuration entry. Loading a plugin always requires one. */
 export interface PluginConfig {
@@ -217,11 +217,6 @@ export async function loadPlugins(
   const issues: ConfigurationIssue[] = [];
   const plugins: LoadedPlugin[] = [];
   const names = new Set<string>();
-  const ajv = new Ajv2020({
-    allErrors: true,
-    strict: false,
-    allowUnionTypes: true,
-  });
   for (const [index, entry] of entries.entries()) {
     const at = `plugins.${index}`;
     const moduleIssue = pluginModuleIssue(entry.module);
@@ -284,7 +279,7 @@ export async function loadPlugins(
     const options = structuredClone(entry.options ?? {});
     if (plugin.configSchema) {
       try {
-        const validate = ajv.compile(plugin.configSchema);
+        const validate = compileSchema(plugin.configSchema);
         if (!validate(options))
           issues.push({
             path: `${at}.options`,

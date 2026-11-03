@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MANUAL_CONTRACT_SCHEMA_PATH } from '../contracts/manual-contract.js';
-import { validateArtifact } from '../output/artifact-validation.js';
+import { manualContractSchema } from '../contracts/manual-contract.js';
+import { validateSchema } from '../core/artifact-validation.js';
 import { closestName } from './schema.js';
 import {
   mergeHtmlSettings,
@@ -21,9 +21,19 @@ import { postmanCollectionIssues } from '../postman.js';
 import {
   BUILT_IN_EXTENSION_NAMES,
   BUILT_IN_SOURCE_KIND_PROVIDERS,
-  EMPTY_EXTENSION_REGISTRY,
-  type ExtensionRegistry,
-} from '../plugins/registry.js';
+} from '../extension/catalog.js';
+
+export interface SourceExtensions {
+  sourceKindProviders(): Record<string, string>;
+  documentationAdapterNames(): string[];
+}
+
+const BUILT_IN_SOURCE_EXTENSIONS: SourceExtensions = {
+  sourceKindProviders: () => ({ ...BUILT_IN_SOURCE_KIND_PROVIDERS }),
+  documentationAdapterNames: () => [
+    ...BUILT_IN_EXTENSION_NAMES['documentation-adapter'],
+  ],
+};
 
 /** Built-in providers by source kind. Kinds are namespaced strings, not a closed core enum. */
 export const SOURCE_KIND_PROVIDERS: Readonly<Record<string, string>> =
@@ -133,8 +143,7 @@ const FILE_SOURCE_CHECKS: Readonly<
 > = {
   'manual/contract': {
     label: 'Contract file',
-    check: (document) =>
-      validateArtifact(MANUAL_CONTRACT_SCHEMA_PATH, document),
+    check: (document) => validateSchema(manualContractSchema, document),
   },
   'collection/postman': {
     label: 'Postman collection',
@@ -150,7 +159,7 @@ export interface SourceResolutionInput {
   cli: CliArgs;
   profiles: ProfileRegistry;
   /** Plugin-provided source kinds and documentation adapters. */
-  extensions?: ExtensionRegistry;
+  extensions?: SourceExtensions;
 }
 
 function absoluteHttpUrl(value: string): string | undefined {
@@ -194,7 +203,7 @@ export async function resolveSources(
   input: SourceResolutionInput,
 ): Promise<SourceResolution> {
   const { config, fileConfig, cli, profiles } = input;
-  const extensions = input.extensions ?? EMPTY_EXTENSION_REGISTRY;
+  const extensions = input.extensions ?? BUILT_IN_SOURCE_EXTENSIONS;
   const kindProviders = extensions.sourceKindProviders();
   const adapters = extensions.documentationAdapterNames();
   const issues: ConfigurationIssue[] = [

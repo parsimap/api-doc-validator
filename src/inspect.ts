@@ -15,7 +15,7 @@ import {
   isOpenApiSource,
   isPluginSource,
 } from './configuration/sources.js';
-import { PluginDiagnostics } from './plugins/diagnostics.js';
+import { PluginDiagnostics } from './extension/diagnostics.js';
 import { extractPluginSource } from './plugins/sources.js';
 import { extractSpecification } from './openapi/acquire.js';
 import { extractDocumentationPage } from './openapi/discovered-sources.js';
@@ -40,12 +40,13 @@ import {
   INSPECTION_REPORT_SCHEMA_PATH,
   INSPECTION_REPORT_SCHEMA_VERSION,
 } from './output/artifact-schemas.js';
-import { assertValidArtifact } from './output/artifact-validation.js';
+import { assertValidArtifact } from './core/artifact-validation.js';
 import type {
   DocumentationContract,
   ResolvedValidatorConfig,
 } from './types.js';
-import { ensureDir, nowIso, slugify, writeJson, writeText } from './util.js';
+import { ensureDir, nowIso, slugify } from './util.js';
+import { writeJson, writeText } from './output/write.js';
 
 export interface InspectionOptions {
   /** Machine-readable diagnostic report path. */

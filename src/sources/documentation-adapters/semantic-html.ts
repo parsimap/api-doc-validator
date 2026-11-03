@@ -7,14 +7,13 @@ import {
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
-  SOURCE_DESCRIPTOR_SCHEMA_VERSION,
   type EvidenceItem,
   type EvidenceSubject,
   type ExtractionDiagnostic,
   type ExtractionResult,
   type SourceDescriptor,
 } from '../../evidence/model.js';
-import { operationId, sha256, stableId } from '../../evidence/identity.js';
+import { operationId, stableId } from '../../evidence/identity.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
 import {
@@ -30,8 +29,9 @@ import type {
   RequestInput,
   ResponseField,
 } from '../../types.js';
-import type { AdapterContext, DocumentationAdapter } from '../contracts.js';
-import { applyConfiguredSource } from '../configured.js';
+import type { DocumentationAdapter } from '../contracts.js';
+import { htmlPageSourceDescriptor } from '../../evidence/page-source.js';
+export { htmlPageSourceDescriptor } from '../../evidence/page-source.js';
 
 function partitionRequests(
   requests: RequestInput[],
@@ -390,32 +390,6 @@ function structuredDiagnostics(
     });
   }
   return diagnostics;
-}
-
-/** The snapshot identity of one fetched documentation page, shared with specification discovery. */
-export function htmlPageSourceDescriptor(
-  input: DocumentationPage,
-  context: Pick<AdapterContext, 'capturedAt' | 'provider' | 'configuredSource'>,
-): SourceDescriptor {
-  const revision = sha256(input.html);
-  const configuredSourceId = context.configuredSource?.id;
-  return applyConfiguredSource(
-    {
-      schemaVersion: SOURCE_DESCRIPTOR_SCHEMA_VERSION,
-      id: stableId('source', {
-        kind: 'documentation/html',
-        locator: input.url,
-        revision,
-        ...(configuredSourceId ? { configuredSourceId } : {}),
-      }),
-      kind: 'documentation/html',
-      locator: input.url,
-      revision: { kind: 'sha256', value: revision },
-      capturedAt: context.capturedAt,
-      provider: context.provider,
-    },
-    context.configuredSource,
-  );
 }
 
 export const semanticHtmlAdapter: DocumentationAdapter = {

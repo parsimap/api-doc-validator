@@ -1,4 +1,13 @@
-import { canonicalJson, operationId } from '../evidence/identity.js';
+import { operationId } from '../evidence/identity.js';
+import {
+  type PluginProbeGenerator,
+  type PluginProbes,
+} from '../execution/probe-extension.js';
+export {
+  requestSignature,
+  type PluginProbeGenerator,
+  type PluginProbes,
+} from '../execution/probe-extension.js';
 import type {
   ProbeDefinition,
   ProbeProviderDefinition,
@@ -24,16 +33,6 @@ export const DEFAULT_MAX_PROBES_PER_PROVIDER = 4;
 
 const PROBE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-export interface PluginProbes {
-  cases: VerificationCase[];
-  omitted: Array<{ testCase: VerificationCase; reason: string }>;
-}
-
-export type PluginProbeGenerator = (
-  contract: DocumentationContract,
-  baseline: MaterializedRequest,
-) => PluginProbes;
 
 function frozen<T>(value: T): T {
   const copy = structuredClone(value);
@@ -162,24 +161,6 @@ function applyChange(
       ? { body: structuredClone(probe.change.body) }
       : {}),
   };
-}
-
-/** A request's identity for deduplication: method, URL with sorted query, headers (names case-insensitive), and body. */
-export function requestSignature(request: MaterializedRequest): string {
-  const url = new URL(request.url);
-  url.searchParams.sort();
-  const headers = Object.fromEntries(
-    Object.entries(request.headers ?? {}).map(([name, value]) => [
-      name.toLowerCase(),
-      value,
-    ]),
-  );
-  return canonicalJson({
-    method: request.method.toUpperCase(),
-    url: url.toString(),
-    headers,
-    body: request.body ?? null,
-  });
 }
 
 function probeCase(

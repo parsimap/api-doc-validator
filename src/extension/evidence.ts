@@ -11,12 +11,34 @@ import {
   type SourceDescriptor,
   type SourceScope,
 } from '../evidence/model.js';
-import {
-  applyConfiguredSource,
-  type ConfiguredSourceReference,
-} from '../sources/configured.js';
 import type { DocumentationContract, JsonValue } from '../types.js';
 import { normalizeDocumentedContractValues } from '../value-normalization.js';
+
+export interface ConfiguredSourceReference {
+  id: string;
+  label?: string;
+  environment?: string;
+}
+
+function applyConfiguredSource(
+  descriptor: SourceDescriptor,
+  reference?: ConfiguredSourceReference,
+): SourceDescriptor {
+  if (!reference) return descriptor;
+  return Object.fromEntries(
+    Object.entries({
+      ...descriptor,
+      label: descriptor.label ?? reference.label,
+      scope: reference.environment
+        ? { ...descriptor.scope, environment: reference.environment }
+        : descriptor.scope,
+      lineage: [
+        ...(descriptor.lineage ?? []),
+        { relation: 'member-of', sourceId: reference.id },
+      ],
+    }).filter(([, value]) => value !== undefined),
+  ) as unknown as SourceDescriptor;
+}
 
 export interface SourceDescriptorInput {
   kind: string;

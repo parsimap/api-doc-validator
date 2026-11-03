@@ -50,9 +50,6 @@ const SCHEME_FIELDS: Array<keyof AuthenticationConfig> = [
   'value',
   'provider',
 ];
-/** Fields that hold credential material and are redacted wherever they appear. */
-export const CREDENTIAL_FIELDS = ['token', 'password', 'value'] as const;
-
 function blank(value: string | undefined): boolean {
   return value === undefined || !String(value).trim();
 }

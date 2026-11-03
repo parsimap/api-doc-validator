@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { schemaValidator } from '../core/schema-validator.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_VERSION,
@@ -17,7 +18,7 @@ import {
 } from '../contracts/manual-contract.js';
 
 export { MANUAL_CONTRACT_SCHEMA_PATH } from '../contracts/manual-contract.js';
-import { writeJson } from '../util.js';
+import { writeJson } from './write.js';
 
 export type JsonSchema = Readonly<Record<string, unknown>>;
 export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
@@ -101,6 +102,55 @@ export const OPENAPI_PROVENANCE_SCHEMA_PATH =
 export const OPENAPI_UNRESOLVED_SCHEMA_PATH =
   'schemas/openapi-unresolved.schema.json' as const;
 export const PLUGINS_SCHEMA_PATH = 'schemas/plugins.schema.json' as const;
+export const DISCOVERY_SCHEMA_PATH = 'schemas/discovery.schema.json' as const;
+
+export const discoverySchema: JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: DISCOVERY_SCHEMA_PATH,
+  title: 'DiscoveryArtifact',
+  type: 'object',
+  required: [
+    'generatedAt',
+    'docsRoot',
+    'mode',
+    'selectedPages',
+    'stats',
+    'truncated',
+    'failures',
+    'sources',
+    'extraction',
+    'manualContracts',
+    'specifications',
+    'pluginSources',
+    'configuredOverrides',
+    'reconciliation',
+    'endpointPages',
+    'duplicateEndpointPages',
+    'mergedFactConflicts',
+    'nonEndpointPages',
+  ],
+  properties: {
+    generatedAt: { type: 'string', format: 'date-time' },
+    docsRoot: { type: ['string', 'null'] },
+    mode: { type: 'string' },
+    selectedPages: { type: 'array', items: { type: 'string' } },
+    stats: { type: 'object' },
+    truncated: { type: 'boolean' },
+    failures: { type: 'array' },
+    sources: { type: 'array', items: { type: 'object' } },
+    extraction: { type: 'array', items: { type: 'object' } },
+    manualContracts: { type: 'array', items: { type: 'object' } },
+    specifications: { type: 'array', items: { type: 'object' } },
+    pluginSources: { type: 'array', items: { type: 'object' } },
+    configuredOverrides: { type: 'array', items: { type: 'object' } },
+    reconciliation: { type: 'object' },
+    endpointPages: { type: 'array', items: { type: 'object' } },
+    duplicateEndpointPages: { type: 'array', items: { type: 'object' } },
+    mergedFactConflicts: { type: 'array', items: { type: 'object' } },
+    nonEndpointPages: { type: 'integer', minimum: 0 },
+  },
+  additionalProperties: false,
+};
 
 export const sourceDescriptorSchema: JsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -2429,7 +2479,13 @@ export const foundationalArtifactSchemas = {
     schema: openApiUnresolvedSchema,
   },
   plugins: { path: PLUGINS_SCHEMA_PATH, schema: pluginsSchema },
+  discovery: { path: DISCOVERY_SCHEMA_PATH, schema: discoverySchema },
 } as const;
+
+for (const { schema } of Object.values(foundationalArtifactSchemas)) {
+  const id = String(schema.$id);
+  if (!schemaValidator.getSchema(id)) schemaValidator.addSchema(schema);
+}
 
 export async function writeFoundationalArtifactSchemas(
   outputDir: string,

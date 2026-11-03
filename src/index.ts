@@ -75,7 +75,7 @@ export {
   type EvidenceProviderConformanceOptions,
   type ProbeProviderCase,
   type RequestBuilderCase,
-} from './extension/conformance.js';
+} from './run/conformance.js';
 
 export {
   canonicalJson,
@@ -137,12 +137,11 @@ export type {
 export type { ConfiguredSourceReference } from './sources/configured.js';
 export type {
   DocumentationContract,
-  DocumentationPage,
   Endpoint,
   Evidence,
-  JsonValue,
-  MaterializedRequest,
   ParameterContract,
-  RequestInput,
   ResponseField,
-} from './types.js';
+} from './contracts/documentation-contract.js';
+export type { JsonValue } from './core/json.js';
+export type { DocumentationPage } from './acquisition/model.js';
+export type { MaterializedRequest, RequestInput } from './execution/model.js';

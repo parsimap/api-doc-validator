@@ -1,7 +1,5 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import crypto from 'node:crypto';
-import { redactDeep, redactString } from './redact.js';
 import type { JsonValue, OptionalJsonValue, OptionalScalar } from './types.js';
 
 export function slugify(value: OptionalScalar): string {
@@ -52,47 +50,6 @@ export function deepClone<T>(value: T): T {
 
 export async function ensureDir(dir: string): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
-}
-
-/** Every writer redacts; `secrets` is required so a call cannot skip known-secret redaction by omission. */
-export async function writeJson<T>(
-  file: string,
-  value: T,
-  secrets: string[],
-): Promise<void> {
-  await ensureDir(path.dirname(file));
-  await fs.writeFile(
-    file,
-    JSON.stringify(redactDeep(value, secrets), null, 2) + '\n',
-    'utf8',
-  );
-}
-
-export async function writeCompactJson<T>(
-  file: string,
-  value: T,
-  secrets: string[],
-): Promise<void> {
-  await ensureDir(path.dirname(file));
-  await fs.writeFile(
-    file,
-    JSON.stringify(redactDeep(value, secrets)) + '\n',
-    'utf8',
-  );
-}
-
-export async function writeText<T>(
-  file: string,
-  value: T,
-  secrets: string[],
-): Promise<void> {
-  await ensureDir(path.dirname(file));
-  // Text files are validator-written reports; relative links to package artifacts keep resolving.
-  await fs.writeFile(
-    file,
-    redactString(String(value), secrets, 'report'),
-    'utf8',
-  );
 }
 
 export async function readJson<T = unknown>(file: string): Promise<T> {

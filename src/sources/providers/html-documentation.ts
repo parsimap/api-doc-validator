@@ -4,7 +4,7 @@ import { DeterministicHandlerRegistry } from '../registry.js';
 import {
   PluginExtensionError,
   type PluginDiagnostics,
-} from '../../plugins/diagnostics.js';
+} from '../../extension/diagnostics.js';
 
 export function createHtmlDocumentationProvider(
   adapters: DeterministicHandlerRegistry<

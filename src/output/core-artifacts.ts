@@ -6,7 +6,7 @@ import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import type { ValidatorConfig } from '../types.js';
-import { writeJson } from '../util.js';
+import { writeJson } from './write.js';
 import { endpointArtifactSlug } from './paths.js';
 import {
   EVIDENCE_LEDGER_SCHEMA_PATH,
@@ -21,7 +21,7 @@ import {
   foundationalArtifactSchemas,
   writeFoundationalArtifactSchemas,
 } from './artifact-schemas.js';
-import { assertValidArtifact } from './artifact-validation.js';
+import { assertValidArtifact } from '../core/artifact-validation.js';
 
 export { SOURCE_REGISTRY_ARTIFACT_VERSION } from './artifact-schemas.js';
 export const EVIDENCE_LEDGER_ARTIFACT_VERSION = '1.0.0' as const;

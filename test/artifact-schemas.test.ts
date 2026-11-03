@@ -78,6 +78,7 @@ test('publishes independently versioned source and evidence schemas', () => {
       'schemas/openapi-provenance.schema.json',
       'schemas/openapi-unresolved.schema.json',
       'schemas/plugins.schema.json',
+      'schemas/discovery.schema.json',
     ],
   );
 });
