@@ -588,7 +588,7 @@ function planVerificationCases(
   if (security?.status === 'negative-probe') {
     return {
       baseline,
-      cases: documentedCases.map((testCase) => ({
+      cases: documentedCases.map((testCase): VerificationCase => ({
         ...testCase,
         rule: 'unauthenticated-security-negative',
         expectedAcceptance: 'rejected',
@@ -597,8 +597,8 @@ function planVerificationCases(
           expectedAcceptance: 'rejected',
           description: `Request without a credential satisfying ${security.schemes.join(', ')} should be rejected.`,
         },
+        request: testCase.request ?? baseline,
       })),
-      blockedReason: null,
       generatedTotal: 0,
       generatedSelected: 0,
       omitted: [],

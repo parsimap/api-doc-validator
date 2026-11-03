@@ -206,8 +206,8 @@ export function resolveAuthentication(
               : (() => {
                   const resolved = resolveAuthentication({
                     ...source,
-                    headers: source.headers,
-                    query: source.query,
+                    headers: source.headers ?? {},
+                    query: source.query ?? {},
                   });
                   return {
                     ...source,
