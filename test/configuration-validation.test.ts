@@ -91,6 +91,34 @@ test('type errors identify the offending configuration path', () => {
   ]);
 });
 
+test('security-scheme credential mappings are schema-validated', () => {
+  assert.deepEqual(
+    validateConfigurationShape({
+      probe: { unauthenticatedNegatives: true },
+      auth: {
+        securitySchemes: {
+          configuredAuth: 'configured',
+          bearerAuth: { type: 'bearer', token: '${TOKEN}' },
+          oauth: { plugin: 'acme-oauth' },
+        },
+      },
+    }),
+    [],
+  );
+  const invalidPaths = validateConfigurationShape({
+    auth: {
+      securitySchemes: {
+        unknown: 'magic',
+        missingProvider: { plugin: '' },
+      },
+    },
+  }).map((issue) => issue.path);
+  assert.ok(invalidPaths.includes('auth.securitySchemes.unknown'));
+  assert.ok(
+    invalidPaths.includes('auth.securitySchemes.missingProvider.plugin'),
+  );
+});
+
 test('loadConfig rejects invalid files before any acquisition with every issue listed', async (t) => {
   const file = await writeConfig(t, {
     docsRoot: 'https://docs.example.test/',

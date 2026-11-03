@@ -592,6 +592,15 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
             ]),
           )
         : undefined,
+      notRun: input.extractionCoverage
+        ? new Map(
+            input.extractionCoverage.operations.flatMap((operation) =>
+              operation.notRun
+                ? [[operation.operationId, operation.notRun] as const]
+                : [],
+            ),
+          )
+        : undefined,
     },
   );
   inventory = applyReleaseReadiness(inventory, readiness);

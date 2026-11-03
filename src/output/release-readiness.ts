@@ -55,6 +55,7 @@ export interface OperationReadiness {
   slug: string;
   outcome: Exclude<InventoryReadiness, 'not-evaluated'>;
   gates: ReadinessGate[];
+  notRun?: { reason: 'security-unsatisfied'; schemes: string[] };
 }
 
 export interface ReleaseReadinessArtifact {
@@ -78,6 +79,11 @@ export interface ReadinessInputs {
   configuration?: ReadinessConfiguration;
   /** Whether each operation has a reproducible baseline request; operations without an entry skip that gate. */
   baselines?: ReadonlyMap<string, boolean>;
+  /** Structured reasons for deliberate coverage gaps, keyed by operation ID. */
+  notRun?: ReadonlyMap<
+    string,
+    { reason: 'security-unsatisfied'; schemes: string[] }
+  >;
 }
 
 const DEFAULT_UNMET: Record<ReadinessGateId, UnmetOutcome> = {
@@ -102,6 +108,7 @@ function evaluateGates(
   resolvedContracts: readonly ResolvedContractProjection[],
   sourceConflicts: readonly SourceConflict[],
   baselines: ReadonlyMap<string, boolean> | undefined,
+  notRun: { reason: 'security-unsatisfied'; schemes: string[] } | undefined,
 ): Partial<Record<ReadinessGateId, GateEvaluation>> {
   const resolved = resolvedContracts.filter(
     (candidate) => candidate.operationId === operation.operationId,
@@ -155,7 +162,11 @@ function evaluateGates(
               validation === 'fail' || validation === 'execution-error'
                 ? 'unmet'
                 : 'soft',
-            summary: `Runtime validation outcome is ${validation}.`,
+            summary:
+              validation === 'not-run' &&
+              notRun?.reason === 'security-unsatisfied'
+                ? `Runtime validation was not run because configured credentials do not satisfy declared security schemes: ${notRun.schemes.join(', ')}.`
+                : `Runtime validation outcome is ${validation}.`,
             references: report,
           },
     'high-severity-findings':
@@ -282,6 +293,7 @@ export function buildReleaseReadiness(
       resolvedContracts,
       sourceConflicts,
       inputs.baselines,
+      inputs.notRun?.get(operation.operationId),
     );
     const gates = settings.flatMap((setting): ReadinessGate[] => {
       const evaluation = evaluations[setting.id];
@@ -337,6 +349,7 @@ export function buildReleaseReadiness(
       slug: operation.slug,
       outcome: aggregate(gates.map((item) => item.outcome)),
       gates,
+      notRun: inputs.notRun?.get(operation.operationId),
     };
   });
   const outcome = !operations.length
@@ -352,11 +365,14 @@ export function buildReleaseReadiness(
       operation.gates.filter((item) => item.outcome === 'excepted').length,
     0,
   );
+  const securityGaps = operations.filter(
+    (operation) => operation.notRun?.reason === 'security-unsatisfied',
+  ).length;
   return {
     schemaVersion: RELEASE_READINESS_SCHEMA_VERSION,
     outcome,
     summary: operations.length
-      ? `${operations.filter((operation) => operation.outcome === 'candidate-ready').length} of ${operations.length} operations are candidate-ready${excepted ? `; ${excepted} gate(s) pass only by approved exception` : ''}.`
+      ? `${operations.filter((operation) => operation.outcome === 'candidate-ready').length} of ${operations.length} operations are candidate-ready${excepted ? `; ${excepted} gate(s) pass only by approved exception` : ''}${securityGaps ? `; ${securityGaps} operation(s) were not run because configured credentials do not satisfy declared security requirements` : ''}.`
       : 'No operations are available for publication.',
     configuration: { gates: settings, exceptions: exceptions.length },
     operations,

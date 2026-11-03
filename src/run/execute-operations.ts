@@ -33,6 +33,7 @@ import { createRequestMaterializer } from '../plugins/requests.js';
 import type { ExtensionRegistry } from '../plugins/registry.js';
 import { matchPostman } from '../postman.js';
 import { generateVerificationCases } from '../probes.js';
+import { resolveOperationSecurity } from '../security-requirements.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
 import { collectSecrets, redactHeaders, redactUrl } from '../redact.js';
 import { compareResponseJson, responseSnapshot } from '../response-diff.js';
@@ -106,20 +107,25 @@ export async function executeCases(
   config: ResolvedValidatorConfig,
   executor: ReturnType<typeof createHttpExecutor>,
   operation: string,
-  authenticator?: Authenticator,
+  authenticator?: Authenticator | readonly Authenticator[],
 ): Promise<Execution[]> {
+  const authenticators = authenticator
+    ? Array.isArray(authenticator)
+      ? authenticator
+      : [authenticator]
+    : [];
   return mapLimit(cases, config.request.concurrency, async (testCase) => {
     const safety = verificationCaseSafety(testCase, config);
     if (!safety.executable)
       return skippedExecution(testCase, config, safety.reason ?? 'blocked');
-    if (!authenticator) return executor.execute(testCase.request, testCase);
-    const authenticated = await authenticator.authenticate(
-      testCase.request,
-      operation,
-    );
-    if (authenticated.ok === false)
-      return skippedExecution(testCase, config, authenticated.reason);
-    return executor.execute(authenticated.request, testCase);
+    let request = testCase.request;
+    for (const provider of authenticators) {
+      const authenticated = await provider.authenticate(request, operation);
+      if (authenticated.ok === false)
+        return skippedExecution(testCase, config, authenticated.reason);
+      request = authenticated.request;
+    }
+    return executor.execute(request, testCase);
   });
 }
 
@@ -205,21 +211,27 @@ export async function executeOperations(
   } = input;
   config.runtimeSecrets ??= new Set();
   const executor = createHttpExecutor(config);
-  const authenticationProvider =
-    config.auth.type === 'plugin'
-      ? extensions.authenticationProviders.find(
-          ({ definition }) => definition.name === config.auth.provider,
-        )
-      : undefined;
-  const authenticator = authenticationProvider
-    ? createAuthenticator(
-        authenticationProvider,
-        config.runtimeSecrets,
+  const authenticators = new Map(
+    extensions.authenticationProviders.map((provider) => [
+      provider.definition.name,
+      createAuthenticator(
+        provider,
+        config.runtimeSecrets!,
         pluginDiagnostics,
         undefined,
         config.request.timeoutMs,
-      )
-    : undefined;
+      ),
+    ]),
+  );
+  const authenticationProviders = {
+    names: new Set(authenticators.keys()),
+    credentialNames: new Map(
+      [...authenticators].map(([name, authenticator]) => [
+        name,
+        authenticator.credentialNames,
+      ]),
+    ),
+  };
   const classify = createAcceptanceClassifier(
     config.acceptance,
     extensions,
@@ -246,8 +258,34 @@ export async function executeOperations(
     const postmanMatches = postmanCollections.flatMap((collection) =>
       matchPostman(contract.endpoint!, collection),
     );
+    const security = resolveOperationSecurity(
+      contract,
+      config,
+      authenticationProviders,
+    );
+    const operationAuthenticators = security.pluginProviders.flatMap((name) => {
+      const provider = authenticators.get(name);
+      return provider ? [provider] : [];
+    });
+    const credentialNames = {
+      headers: [
+        ...new Set(
+          operationAuthenticators.flatMap(
+            (provider) => provider.credentialNames.headers,
+          ),
+        ),
+      ],
+      query: [
+        ...new Set(
+          operationAuthenticators.flatMap(
+            (provider) => provider.credentialNames.query,
+          ),
+        ),
+      ],
+    };
     const probeConfig = {
       ...config,
+      auth: security.authentication,
       docsRoot:
         documentationRootByPage.get(contract.documentationUrl ?? '') ??
         config.docsRoot,
@@ -256,11 +294,13 @@ export async function executeOperations(
       materialize: createRequestMaterializer(
         probeConfig,
         extensions,
-        authenticator?.credentialNames,
+        credentialNames,
         pluginDiagnostics,
       ),
       pluginProbes,
-      credentialNames: authenticator?.credentialNames,
+      credentialNames,
+      authenticationProviders,
+      security,
     });
     const probePlanArtifact = buildProbePlanArtifact(
       operationId(contract.endpoint.method, contract.endpoint.path),
@@ -278,7 +318,7 @@ export async function executeOperations(
           config,
           executor,
           probePlanArtifact.operationId,
-          authenticator,
+          operationAuthenticators,
         )
       : [];
     executions = executions.map((execution) => ({

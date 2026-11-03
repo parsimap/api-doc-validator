@@ -220,6 +220,7 @@ export const configurationFileSchema = {
         testInvalidEnums: { type: 'boolean' },
         testDocumentedBounds: { type: 'boolean' },
         maxProbesPerProvider: { type: 'integer', minimum: 0 },
+        unauthenticatedNegatives: { type: 'boolean' },
       },
       additionalProperties: false,
     },
@@ -264,6 +265,45 @@ export const configurationFileSchema = {
         name: nonEmptyString,
         value: { type: 'string' },
         provider: nonEmptyString,
+        securitySchemes: {
+          type: 'object',
+          propertyNames: nonEmptyString,
+          additionalProperties: {
+            anyOf: [
+              { const: 'configured' },
+              {
+                type: 'object',
+                required: ['type'],
+                properties: {
+                  type: {
+                    enum: ['static', 'bearer', 'basic', 'api-key', 'cookie'],
+                  },
+                  headers: {
+                    type: 'object',
+                    additionalProperties: { type: 'string' },
+                  },
+                  query: {
+                    type: 'object',
+                    additionalProperties: { type: 'string' },
+                  },
+                  token: { type: 'string' },
+                  username: { type: 'string' },
+                  password: { type: 'string' },
+                  in: { enum: ['header', 'query'] },
+                  name: nonEmptyString,
+                  value: { type: 'string' },
+                },
+                additionalProperties: false,
+              },
+              {
+                type: 'object',
+                required: ['plugin'],
+                properties: { plugin: nonEmptyString },
+                additionalProperties: false,
+              },
+            ],
+          },
+        },
       },
       additionalProperties: false,
     },

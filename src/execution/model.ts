@@ -4,6 +4,7 @@ import type {
   SemanticAssertion,
 } from '../contracts/documentation-contract.js';
 import type { StructuralComparison } from '../evaluation/model.js';
+import type { OperationSecurityResolution } from '../security-requirements.js';
 
 export interface RequestInput {
   method?: string;
@@ -105,6 +106,11 @@ export interface ProbePlan {
   generatedSelected?: number;
   omitted?: VerificationCase[];
   omissionReasons?: Record<string, string>;
+  security?: Pick<
+    OperationSecurityResolution,
+    'status' | 'schemes' | 'mappings'
+  >;
+  notRun?: { reason: 'security-unsatisfied'; schemes: string[] };
 }
 
 export interface AcceptanceResult extends UnknownRecord {

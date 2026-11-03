@@ -678,6 +678,7 @@ export function mapOpenApiDocument(
           version: options.version,
           locator: options.locator,
           pointer: operationPointer,
+          securitySchemeCount: Object.keys(schemes).length,
         },
       });
       if (!Object.keys(contract.operationMetadata ?? {}).length)
