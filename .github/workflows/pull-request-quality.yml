@@ -140,6 +140,10 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run quality:strict
 
+      - name: Folder-cycle count must not rise
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run quality:folders
+
       - name: Repeat isolated resource-leak check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:leaks

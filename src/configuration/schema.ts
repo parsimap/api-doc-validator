@@ -1,4 +1,5 @@
-import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import type { ErrorObject } from 'ajv/dist/2020.js';
+import { compileSchema } from '../core/schema-validator.js';
 import {
   HEADING_ROLES,
   PARAMETER_COLUMN_ROLES,
@@ -432,13 +433,7 @@ function issueFromError(error: ErrorObject): ConfigurationIssue {
   };
 }
 
-const ajv = new Ajv2020({
-  allErrors: true,
-  strict: false,
-  allowUnionTypes: true,
-  verbose: true,
-});
-const validateConfigurationSchema = ajv.compile(configurationFileSchema);
+const validateConfigurationSchema = compileSchema(configurationFileSchema);
 
 /** Validates the shape of a configuration file before any defaults are merged. */
 export function validateConfigurationShape(

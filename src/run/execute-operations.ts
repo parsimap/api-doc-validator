@@ -1,0 +1,365 @@
+import { evaluateApplicableAssertions } from '../assertions.js';
+import { compareEvidence } from '../compare.js';
+import { evaluateExecution } from '../contract-result.js';
+import { verificationCaseSafety } from '../execution-safety.js';
+import { operationId } from '../evidence/identity.js';
+import type { OperationRunEvidence } from '../evidence/run-evidence.js';
+import { createHttpExecutor } from '../http.js';
+import {
+  aggregateDocumentedResponseShape,
+  aggregateObservedShape,
+} from '../observe.js';
+import type { CoverageOperation } from '../output/extraction-coverage.js';
+import { endpointArtifactSlug } from '../output/paths.js';
+import { pluginFailureDecisions } from '../output/plugins-artifact.js';
+import {
+  buildProbePlanArtifact,
+  writeProbePlan,
+} from '../output/probe-plan.js';
+import {
+  buildResponseCatalog,
+  writeResponseCatalog,
+  type ResponseCatalogArtifact,
+} from '../output/response-catalog.js';
+import type { ReportEntry } from '../types.js';
+import { createAcceptanceClassifier } from '../plugins/classifiers.js';
+import {
+  createAuthenticator,
+  type Authenticator,
+} from '../plugins/authentication.js';
+import type { PluginDiagnostics } from '../extension/diagnostics.js';
+import { createPluginProbeGenerator } from '../plugins/probes.js';
+import { createRequestMaterializer } from '../plugins/requests.js';
+import type { ExtensionRegistry } from '../plugins/registry.js';
+import { matchPostman } from '../postman.js';
+import { generateVerificationCases } from '../probes.js';
+import type { PlanningContractProjection } from '../reconciliation/planning.js';
+import { collectSecrets, redactHeaders, redactUrl } from '../redact.js';
+import { compareResponseJson, responseSnapshot } from '../response-diff.js';
+import { nowIso } from '../util.js';
+import { writeEndpointReport } from '../report.js';
+import type {
+  DocumentationContract,
+  Execution,
+  PostmanCollectionEvidence,
+  ResolvedValidatorConfig,
+  VerificationCase,
+} from '../types.js';
+
+export type RunLog = (message: string) => void;
+
+export async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function run(): Promise<void> {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(
+    Array.from(
+      { length: Math.max(1, Math.min(limit, items.length || 1)) },
+      run,
+    ),
+  );
+  return results;
+}
+
+export function skippedExecution(
+  testCase: VerificationCase,
+  config: ResolvedValidatorConfig,
+  reason: string,
+): Execution {
+  const secrets = collectSecrets(config);
+  return {
+    id: testCase.id,
+    rule: testCase.rule,
+    source: testCase.source,
+    expectation: testCase.expectation,
+    expectedAcceptance: testCase.expectedAcceptance,
+    probe: testCase.probe,
+    request: {
+      method: testCase.request.method,
+      url: redactUrl(testCase.request.url, secrets),
+      headers: redactHeaders(testCase.request.headers, secrets),
+      body: testCase.request.body ? '[REDACTED_OR_NOT_EXECUTED]' : undefined,
+    },
+    attempts: [] as Execution['attempts'],
+    response: {
+      skipped: true,
+      reason,
+      status: 0,
+      ok: false,
+      completedAt: nowIso(),
+    },
+  };
+}
+
+export async function executeCases(
+  cases: VerificationCase[],
+  config: ResolvedValidatorConfig,
+  executor: ReturnType<typeof createHttpExecutor>,
+  operation: string,
+  authenticator?: Authenticator,
+): Promise<Execution[]> {
+  return mapLimit(cases, config.request.concurrency, async (testCase) => {
+    const safety = verificationCaseSafety(testCase, config);
+    if (!safety.executable)
+      return skippedExecution(testCase, config, safety.reason ?? 'blocked');
+    if (!authenticator) return executor.execute(testCase.request, testCase);
+    const authenticated = await authenticator.authenticate(
+      testCase.request,
+      operation,
+    );
+    if (authenticated.ok === false)
+      return skippedExecution(testCase, config, authenticated.reason);
+    return executor.execute(authenticated.request, testCase);
+  });
+}
+
+export function enrichExecutionEvidence(
+  contract: DocumentationContract,
+  executions: Execution[],
+): Execution[] {
+  const baseline = executions.find(
+    (execution) =>
+      execution.rule === 'documented-example' &&
+      execution.validation?.acceptance?.result === 'accepted' &&
+      execution.response?.json !== undefined,
+  );
+  return executions.map((execution) => {
+    const acceptedJson =
+      execution.validation?.acceptance?.result === 'accepted' &&
+      execution.response?.json !== undefined;
+    const structuralComparison =
+      baseline && execution.id !== baseline.id && acceptedJson
+        ? {
+            baseline: baseline.id,
+            ...compareResponseJson(
+              baseline.response.json,
+              execution.response.json,
+            ),
+          }
+        : {
+            completed: false,
+            reason:
+              execution.id === baseline?.id
+                ? 'baseline'
+                : 'No accepted JSON baseline/probe pair was available.',
+          };
+    const snapshot = acceptedJson
+      ? responseSnapshot(execution.response.json)
+      : null;
+    return {
+      ...execution,
+      responseObservations: snapshot
+        ? { arrayLengths: snapshot.arrayLengths }
+        : {},
+      structuralComparison,
+      semanticValidation: evaluateApplicableAssertions(
+        contract.semanticAssertions ?? [],
+        execution,
+      ),
+    };
+  });
+}
+
+export interface ExecuteOperationsInput {
+  config: ResolvedValidatorConfig;
+  extensions: ExtensionRegistry;
+  pluginDiagnostics: PluginDiagnostics;
+  contracts: DocumentationContract[];
+  planningContracts: PlanningContractProjection[];
+  postmanCollections: PostmanCollectionEvidence[];
+  documentationRootByPage: Map<string, string>;
+  log: RunLog;
+}
+
+export interface ExecuteOperationsResult {
+  entries: ReportEntry[];
+  operationRunEvidence: OperationRunEvidence[];
+  coverageOperations: CoverageOperation[];
+  responseCatalogs: Map<string, ResponseCatalogArtifact>;
+}
+
+// eslint-disable-next-line max-lines-per-function -- one operation-level orchestration stage
+export async function executeOperations(
+  input: ExecuteOperationsInput,
+): Promise<ExecuteOperationsResult> {
+  const {
+    config,
+    extensions,
+    pluginDiagnostics,
+    contracts,
+    planningContracts,
+    postmanCollections,
+    documentationRootByPage,
+    log,
+  } = input;
+  config.runtimeSecrets ??= new Set();
+  const executor = createHttpExecutor(config);
+  const authenticationProvider =
+    config.auth.type === 'plugin'
+      ? extensions.authenticationProviders.find(
+          ({ definition }) => definition.name === config.auth.provider,
+        )
+      : undefined;
+  const authenticator = authenticationProvider
+    ? createAuthenticator(
+        authenticationProvider,
+        config.runtimeSecrets,
+        pluginDiagnostics,
+        undefined,
+        config.request.timeoutMs,
+      )
+    : undefined;
+  const classify = createAcceptanceClassifier(
+    config.acceptance,
+    extensions,
+    pluginDiagnostics,
+  );
+  const pluginProbes = extensions.probeProviders.length
+    ? createPluginProbeGenerator(
+        extensions.probeProviders,
+        config.probe.maxProbesPerProvider,
+        pluginDiagnostics,
+      )
+    : undefined;
+  const entries: ReportEntry[] = [];
+  const operationRunEvidence: OperationRunEvidence[] = [];
+  const coverageOperations: CoverageOperation[] = [];
+  const responseCatalogs = new Map<string, ResponseCatalogArtifact>();
+
+  for (let index = 0; index < contracts.length; index++) {
+    const contract = contracts[index];
+    log(
+      `[endpoint ${index + 1}/${contracts.length}] ${contract.endpoint?.method} ${contract.endpoint?.path}`,
+    );
+    if (!contract.endpoint) continue;
+    const postmanMatches = postmanCollections.flatMap((collection) =>
+      matchPostman(contract.endpoint!, collection),
+    );
+    const probeConfig = {
+      ...config,
+      docsRoot:
+        documentationRootByPage.get(contract.documentationUrl ?? '') ??
+        config.docsRoot,
+    };
+    const probePlan = generateVerificationCases(contract, probeConfig, {
+      materialize: createRequestMaterializer(
+        probeConfig,
+        extensions,
+        authenticator?.credentialNames,
+        pluginDiagnostics,
+      ),
+      pluginProbes,
+      credentialNames: authenticator?.credentialNames,
+    });
+    const probePlanArtifact = buildProbePlanArtifact(
+      operationId(contract.endpoint.method, contract.endpoint.path),
+      probePlan,
+      config,
+    );
+    const probePlanReference = await writeProbePlan(
+      config,
+      endpointArtifactSlug(contract),
+      probePlanArtifact,
+    );
+    let executions = probePlan.cases.length
+      ? await executeCases(
+          probePlan.cases,
+          config,
+          executor,
+          probePlanArtifact.operationId,
+          authenticator,
+        )
+      : [];
+    executions = executions.map((execution) => ({
+      ...execution,
+      validation: evaluateExecution(contract, execution, classify),
+    }));
+    executions = enrichExecutionEvidence(contract, executions);
+    const observedShape = aggregateObservedShape(executions, contract);
+    const documentedShape = aggregateDocumentedResponseShape(
+      contract.sampleResponses ?? [],
+      contract.documentedResponseFields ?? [],
+      contract.sourceCompleteness,
+    );
+    const comparison = compareEvidence({
+      contract,
+      postmanMatches,
+      postmanAvailable: postmanCollections.length > 0,
+      executions,
+      observedShape,
+      documentedShape,
+    });
+    if (probePlan.blockedReason)
+      comparison.unknowns.unshift(probePlan.blockedReason);
+    comparison.unknowns.push(
+      ...pluginFailureDecisions(
+        probePlanArtifact.operationId,
+        contract.documentationUrl,
+        pluginDiagnostics.list(),
+      ),
+    );
+    const entry = await writeEndpointReport({
+      config,
+      contract,
+      postmanMatches,
+      postmanAvailable: postmanCollections.length > 0,
+      executions,
+      observedShape,
+      documentedShape,
+      findings: comparison.findings,
+      unknowns: comparison.unknowns,
+      probeSummary: {
+        generatedTotal: probePlan.generatedTotal ?? 0,
+        generatedSelected: probePlan.generatedSelected ?? 0,
+        blockedReason: probePlan.blockedReason,
+        plannedCases: probePlan.cases.map((testCase) => ({
+          id: testCase.id,
+          rule: testCase.rule,
+          expectation: testCase.expectation,
+        })),
+      },
+    });
+    entry.probePlan = probePlanReference;
+    const responseCatalog = buildResponseCatalog(
+      probePlanArtifact.operationId,
+      planningContracts[index].contract,
+      executions,
+    );
+    responseCatalogs.set(responseCatalog.operationId, responseCatalog);
+    entry.responseCatalog = await writeResponseCatalog(
+      config,
+      entry.slug,
+      responseCatalog,
+    );
+    coverageOperations.push({
+      operationId: probePlanArtifact.operationId,
+      slug: entry.slug,
+      contract,
+      probePlan: probePlanArtifact,
+      executions,
+    });
+    entries.push(entry);
+    operationRunEvidence.push({
+      contract,
+      executions,
+      observedShape,
+      decisions: entry.report.decisions ?? [],
+    });
+  }
+  return {
+    entries,
+    operationRunEvidence,
+    coverageOperations,
+    responseCatalogs,
+  };
+}

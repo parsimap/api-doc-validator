@@ -15,26 +15,14 @@ import {
 } from '../../evidence/manual-overrides.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { mapOpenApiDocument, type MappedOperation } from '../../openapi/map.js';
-import type { OpenApiVersion } from '../../openapi/document.js';
-import type { DocumentSet } from '../../openapi/references.js';
+import { DISCOVERED_FROM_RELATION } from '../../openapi/model.js';
 import { applyConfiguredSource } from '../configured.js';
 import type { EvidenceProvider, SourceInput } from '../contracts.js';
 
 const PROVIDER = { name: 'openapi-document', version: '1.0.0' } as const;
 const MAX_SCHEMA_DIAGNOSTICS = 10;
 
-export const DISCOVERED_FROM_RELATION = 'discovered-from' as const;
-
-/** A parsed OpenAPI specification with its external references already loaded. */
-export interface OpenApiDocumentInput {
-  locator: string;
-  revision: string;
-  version: OpenApiVersion;
-  documents: DocumentSet;
-  pathPrefix?: string;
-  /** The documentation page snapshot this specification was discovered on, if any. */
-  discoveredFrom?: string;
-}
+export { DISCOVERED_FROM_RELATION } from '../../openapi/model.js';
 
 function factPointer(operation: MappedOperation, fact: ContractFact): string {
   const { contract } = operation;

@@ -5,9 +5,109 @@ import {
 } from './contract-result.js';
 import type { ConfigurationIssue } from './configuration/model.js';
 import { isHttpSuccess } from './util.js';
-import type { ValidatorConfig } from './types.js';
+import { canonicalPath, pathSegments } from './path-model.js';
+import type {
+  DocumentationContract,
+  ResolvedValidatorConfig,
+  ValidatorConfig,
+} from './types.js';
 
 export const DEFAULT_ACCEPTANCE_CLASSIFIER = 'application-status';
+
+function matchingStatusPaths(
+  contract: DocumentationContract,
+  paths: string[] = [],
+): string[] {
+  const documentedPaths = new Set(
+    (contract.documentedResponseFields ?? []).flatMap((field) =>
+      field.path ? [canonicalPath(field.path)] : [],
+    ),
+  );
+  return paths
+    .map(canonicalPath)
+    .filter(
+      (path) =>
+        documentedPaths.has(path) ||
+        (contract.sampleResponses ?? []).some(
+          (sample) => resolveCanonicalValues(sample.value, path).length > 0,
+        ),
+    );
+}
+
+/** Applies the configured global application-status policy only where documentation supports it. */
+export function applyAcceptancePolicy(
+  contract: DocumentationContract,
+  config: ResolvedValidatorConfig,
+): DocumentationContract {
+  const configured = config.acceptance?.applicationStatus;
+  if (!configured) return contract;
+
+  const fieldNames = (configured.fieldNames ?? ['status']).map((value) =>
+    String(value).toLowerCase(),
+  );
+  const documentedField = (contract.documentedResponseFields ?? []).find(
+    (field) => {
+      const segments = pathSegments(field.path ?? field.name);
+      return (
+        segments.length === 1 &&
+        segments[0].kind === 'field' &&
+        fieldNames.includes(String(field.name ?? '').toLowerCase())
+      );
+    },
+  );
+  const existing = contract.successCriteria?.applicationStatus;
+  const fieldPaths = matchingStatusPaths(contract, configured.fieldPaths);
+  if (!existing && !documentedField && !fieldPaths.length) return contract;
+
+  const documentedSuccessValues =
+    existing?.successValues ?? existing?.acceptedValues ?? [];
+  const successValues = [
+    ...new Set(
+      (documentedSuccessValues.length
+        ? documentedSuccessValues
+        : (configured.successValues ?? [])
+      ).map(String),
+    ),
+  ];
+  const failureValues = [
+    ...new Set(
+      [
+        ...(existing?.failureValues ?? []),
+        ...(configured.failureValues ?? []),
+      ].map(String),
+    ),
+  ];
+
+  return {
+    ...contract,
+    successCriteria: {
+      ...(contract.successCriteria ?? {}),
+      applicationStatus: {
+        ...(existing ?? {}),
+        path: fieldPaths.length
+          ? null
+          : (existing?.path ?? documentedField?.path ?? null),
+        fieldPaths: fieldPaths.length ? fieldPaths : existing?.fieldPaths,
+        name:
+          existing?.name ??
+          documentedField?.name ??
+          configured.fieldNames?.[0] ??
+          'status',
+        pathConfidence:
+          existing?.pathConfidence ??
+          documentedField?.pathConfidence ??
+          'unresolved',
+        successValues,
+        failureValues,
+        evidence: existing?.evidence ??
+          documentedField?.evidence ?? {
+            class: 'configured',
+            source: 'acceptance.applicationStatus',
+          },
+      },
+    },
+  };
+}
 
 /** Accepts every successful HTTP status and rejects every other one; application fields are ignored. */
 export const httpStatusClassifier: AcceptanceClassifierFn = (

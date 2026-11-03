@@ -6,12 +6,13 @@ import type {
   JsonValue,
   ResolvedValidatorConfig,
 } from '../types.js';
-import { isHttpSuccess, primitiveType, writeJson } from '../util.js';
+import { isHttpSuccess, primitiveType } from '../util.js';
+import { writeJson } from './write.js';
 import {
   RESPONSE_CATALOG_SCHEMA_PATH,
   RESPONSE_CATALOG_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-import { assertValidArtifact } from './artifact-validation.js';
+import { assertValidArtifact } from '../core/artifact-validation.js';
 import { executionEvidenceArtifact } from './evidence-index.js';
 
 export { RESPONSE_CATALOG_SCHEMA_VERSION } from './artifact-schemas.js';

@@ -16,8 +16,8 @@ import {
   encodePointer,
   ReferenceResolver,
   servedLocation,
-  type DocumentSet,
 } from './references.js';
+import type { OpenApiDocumentSet } from '../sources/contracts.js';
 import {
   dereference,
   diagnose,
@@ -157,7 +157,7 @@ function statusOrder(status: string): number {
  * diagnoses constructs it cannot normalize instead of approximating them.
  */
 export function mapOpenApiDocument(
-  set: DocumentSet,
+  set: OpenApiDocumentSet,
   options: OpenApiMappingOptions,
 ): OpenApiMapping {
   const resolver = new ReferenceResolver(set);

@@ -1,10 +1,10 @@
 import { deepClone, slugify, unique } from './util.js';
 import { materializeRequest } from './http.js';
-import { PluginExtensionError } from './plugins/diagnostics.js';
+import { PluginExtensionError } from './extension/diagnostics.js';
 import {
   requestSignature,
   type PluginProbeGenerator,
-} from './plugins/probes.js';
+} from './execution/probe-extension.js';
 import type { CredentialNames } from './plugins/requests.js';
 import {
   hasUnresolvedPlaceholder,

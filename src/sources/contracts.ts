@@ -10,7 +10,7 @@ import type {
 import type { HtmlExtractionSettings } from '../configuration/model.js';
 import type { ConfiguredSourceReference } from './configured.js';
 import type { ManualContractDocument } from '../contracts/manual-contract.js';
-import type { OpenApiDocumentInput } from './providers/openapi-document.js';
+import type { OpenApiVersion } from '../openapi/document.js';
 
 export interface Confidence {
   score: number;
@@ -45,6 +45,32 @@ export interface SourceDocument {
   revision: string;
   mediaType?: string;
   text: string;
+}
+
+/** Minimal reference index needed by the public provider contract. */
+export interface OpenApiReferenceIndex {
+  get(path: string): unknown;
+  exists(path: string): boolean;
+  paths(): string[];
+}
+
+/** Resolved OpenAPI documents without exposing the resolver implementation's third-party types. */
+export interface OpenApiDocumentSet {
+  rootLocation: string;
+  refs: OpenApiReferenceIndex;
+  documents: string[];
+  servedFrom: ReadonlyMap<string, string>;
+  diagnostics: ExtractionDiagnostic[];
+}
+
+/** A parsed OpenAPI specification with its external references already loaded. */
+export interface OpenApiDocumentInput {
+  locator: string;
+  revision: string;
+  version: OpenApiVersion;
+  documents: OpenApiDocumentSet;
+  pathPrefix?: string;
+  discoveredFrom?: string;
 }
 
 export interface SourceInput {

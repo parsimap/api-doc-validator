@@ -11,12 +11,12 @@ import type {
   ResolvedValidatorConfig,
   VerificationCase,
 } from '../types.js';
-import { writeJson } from '../util.js';
+import { writeJson } from './write.js';
 import {
   PROBE_PLAN_SCHEMA_PATH,
   PROBE_PLAN_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-import { assertValidArtifact } from './artifact-validation.js';
+import { assertValidArtifact } from '../core/artifact-validation.js';
 
 export { PROBE_PLAN_SCHEMA_VERSION } from './artifact-schemas.js';
 

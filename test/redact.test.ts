@@ -10,7 +10,7 @@ import {
   redactDeep,
   redactString,
 } from '../src/redact.js';
-import { writeCompactJson, writeJson, writeText } from '../src/util.js';
+import { writeCompactJson, writeJson, writeText } from '../src/output/write.js';
 import type { DocumentationContract } from '../src/types.js';
 
 test('redacts sensitive headers and query keys', () => {

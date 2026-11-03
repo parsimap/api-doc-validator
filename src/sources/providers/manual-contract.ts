@@ -14,10 +14,10 @@ import {
 } from '../../evidence/manual-overrides.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import {
-  MANUAL_CONTRACT_SCHEMA_PATH,
+  manualContractSchema,
   manualOperationContract,
 } from '../../contracts/manual-contract.js';
-import { validateArtifact } from '../../output/artifact-validation.js';
+import { validateSchema } from '../../core/artifact-validation.js';
 import { applyConfiguredSource } from '../configured.js';
 import type { EvidenceProvider, SourceInput } from '../contracts.js';
 
@@ -77,10 +77,7 @@ export const manualContractProvider: EvidenceProvider = {
     const contract = input.manualContract;
     if (!contract)
       throw new Error('Manual contract provider requires a contract document');
-    const issues = validateArtifact(
-      MANUAL_CONTRACT_SCHEMA_PATH,
-      contract.document,
-    );
+    const issues = validateSchema(manualContractSchema, contract.document);
     if (issues.length)
       throw new Error(
         `Manual contract ${contract.locator} is invalid: ${issues.join('; ')}`,

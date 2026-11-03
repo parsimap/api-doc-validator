@@ -14,9 +14,9 @@ import {
   EVIDENCE_ITEM_SCHEMA_PATH,
   SOURCE_DESCRIPTOR_SCHEMA_PATH,
 } from '../output/artifact-schemas.js';
-import { validateArtifact } from '../output/artifact-validation.js';
+import { validateArtifact } from '../core/artifact-validation.js';
 import { classificationIssues } from '../plugins/classifiers.js';
-import { PluginExtensionError } from '../plugins/diagnostics.js';
+import { PluginExtensionError } from '../extension/diagnostics.js';
 import {
   createPluginProbeGenerator,
   probeDefinitionIssues,
@@ -46,12 +46,12 @@ import type {
   EvidenceProviderDefinition,
   ProbeProviderDefinition,
   RequestBuilderDefinition,
-} from './model.js';
+} from '../extension/model.js';
 import {
   formatIssues,
   plainDataIssues,
   validateProviderResult,
-} from './validate.js';
+} from '../extension/validate.js';
 
 export interface ConformanceCheck {
   name: string;

@@ -9,9 +9,9 @@ import {
 import {
   applyConfiguredSource,
   type ConfiguredSourceReference,
-} from '../sources/configured.js';
+} from '../evidence/configured-source.js';
 import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
-import { DISCOVERED_FROM_RELATION } from '../sources/providers/openapi-document.js';
+import { DISCOVERED_FROM_RELATION } from './model.js';
 import {
   documentVersion,
   OpenApiParseError,

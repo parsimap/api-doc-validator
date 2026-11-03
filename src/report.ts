@@ -1,12 +1,6 @@
 import path from 'node:path';
-import {
-  ensureDir,
-  escapeMarkdown,
-  writeCompactJson,
-  writeJson,
-  writeText,
-  nowIso,
-} from './util.js';
+import { ensureDir, escapeMarkdown, nowIso } from './util.js';
+import { writeCompactJson, writeJson, writeText } from './output/write.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
@@ -19,7 +13,7 @@ import {
   EVIDENCE_INDEX_SCHEMA_PATH,
   EXECUTION_EVIDENCE_SCHEMA_PATH,
 } from './output/artifact-schemas.js';
-import { assertValidArtifact } from './output/artifact-validation.js';
+import { assertValidArtifact } from './core/artifact-validation.js';
 import type {
   Decision,
   DocumentationContract,

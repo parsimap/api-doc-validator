@@ -6,6 +6,7 @@ import $RefParser, {
   type FileInfo,
 } from '@apidevtools/json-schema-ref-parser';
 import type { ExtractionDiagnostic } from '../evidence/model.js';
+import type { OpenApiDocumentSet } from '../sources/contracts.js';
 import { parseDocumentText } from './document.js';
 
 export type ExternalReferenceMode = 'none' | 'same-location' | 'allow-list';
@@ -62,7 +63,7 @@ export function urlWithinPrefix(target: string, prefix: string): boolean {
 }
 
 /** A specification and the external documents it references, resolved by json-schema-ref-parser. */
-export interface DocumentSet {
+export interface DocumentSet extends OpenApiDocumentSet {
   /** Absolute file path or http(s) URL of the root document. */
   rootLocation: string;
   refs: $Refs;
@@ -74,7 +75,10 @@ export interface DocumentSet {
 }
 
 /** Where a loaded reference document was actually served, which is what its relative URLs resolve against. */
-export function servedLocation(set: DocumentSet, location: string): string {
+export function servedLocation(
+  set: OpenApiDocumentSet,
+  location: string,
+): string {
   return set.servedFrom.get(withoutHash(location)) ?? location;
 }
 
@@ -440,7 +444,7 @@ export interface ReferenceResult {
 /** Looks up `$ref` values in a resolved document set without any I/O. */
 export class ReferenceResolver {
   constructor(
-    private readonly set: DocumentSet,
+    private readonly set: OpenApiDocumentSet,
     private readonly rootLocator = set.documents[0],
   ) {}
 

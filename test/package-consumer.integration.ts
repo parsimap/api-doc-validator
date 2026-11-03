@@ -56,7 +56,6 @@ test(
       [],
     );
     assert.ok(packResult.files.some((file) => file.path === 'dist/src/cli.js'));
-    const archive = path.join(archiveDirectory, archiveName);
     await fs.writeFile(
       path.join(consumer, 'package.json'),
       JSON.stringify({
@@ -135,7 +134,7 @@ test(
           target: 'ES2022',
           strict: true,
           noEmit: true,
-          types: ['node'],
+          types: [],
         },
         include: ['index.ts'],
       }),

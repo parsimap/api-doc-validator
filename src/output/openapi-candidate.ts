@@ -17,14 +17,15 @@ import type {
   ResolvedValidatorConfig,
   SecurityRequirement,
 } from '../types.js';
-import { definedOnly, ensureDir, writeJson, writeText } from '../util.js';
+import { definedOnly, ensureDir } from '../util.js';
+import { writeJson, writeText } from './write.js';
 import {
   OPENAPI_PROVENANCE_SCHEMA_PATH,
   OPENAPI_PROVENANCE_SCHEMA_VERSION,
   OPENAPI_UNRESOLVED_SCHEMA_PATH,
   OPENAPI_UNRESOLVED_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-import { assertValidArtifact } from './artifact-validation.js';
+import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { ResponseCatalogArtifact } from './response-catalog.js';
 
 export {

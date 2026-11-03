@@ -47,7 +47,7 @@ import {
   INVENTORY_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-import { assertValidArtifact } from './artifact-validation.js';
+import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
 import { collectSecrets } from '../redact.js';
 import type {
@@ -57,7 +57,8 @@ import type {
   ResolvedValidatorConfig,
   ValidatorConfig,
 } from '../types.js';
-import { nowIso, writeJson, writeText } from '../util.js';
+import { nowIso } from '../util.js';
+import { writeJson, writeText } from './write.js';
 import {
   CLAIM_GROUPS_ARTIFACT_VERSION,
   EVIDENCE_LEDGER_ARTIFACT_VERSION,

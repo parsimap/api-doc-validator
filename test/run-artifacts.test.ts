@@ -190,6 +190,7 @@ const coreArtifacts: CoreArtifactReferences = {
     openapiProvenance: 'schemas/openapi-provenance.schema.json',
     openapiUnresolved: 'schemas/openapi-unresolved.schema.json',
     plugins: 'schemas/plugins.schema.json',
+    discovery: 'schemas/discovery.schema.json',
   },
   planningContracts: [
     {

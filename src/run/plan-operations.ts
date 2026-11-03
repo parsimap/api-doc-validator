@@ -1,0 +1,238 @@
+import { applyAcceptancePolicy } from '../acceptance.js';
+import { registerConfiguredSources } from '../acquisition.js';
+import {
+  configuredCredentialLocations,
+  type CredentialLocations,
+} from '../evidence/credentials.js';
+import {
+  buildClaimGroups,
+  findSourceConflicts,
+  type ClaimGroup,
+  type SourceConflict,
+} from '../evidence/claim-groups.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import {
+  associateManualContracts,
+  mergeDuplicateCandidates,
+  type ManualContractAssociation,
+  type MergedCandidates,
+} from '../evidence/manual-contracts.js';
+import {
+  applyManualOverrideEvidence,
+  rescueOperationWithManualOverride,
+  type AppliedManualOverride,
+} from '../evidence/manual-overrides.js';
+import type { OperationCandidate } from '../evidence/model.js';
+import {
+  EMPTY_EXTENSION_REGISTRY,
+  type ExtensionRegistry,
+} from '../plugins/registry.js';
+import { loadPostmanCollection } from '../postman.js';
+import {
+  configuredOverridePolicy,
+  executionContract,
+  projectPlanningContract,
+  type PlanningContractProjection,
+} from '../reconciliation/planning.js';
+import { configuredPolicyResolver } from '../reconciliation/configured.js';
+import { postmanCollectionSource } from '../sources/default-registry.js';
+import { configuredSourceReference } from '../sources/configured.js';
+import type {
+  DocumentationContract,
+  PostmanCollectionEvidence,
+} from '../types.js';
+import { normalizeDocumentedContractValues } from '../value-normalization.js';
+import {
+  writeCoreArtifacts,
+  type CoreArtifactReferences,
+} from '../output/core-artifacts.js';
+import {
+  buildDiscoveryArtifact,
+  writeDiscoveryArtifact,
+} from '../output/discovery.js';
+import type { CollectedEvidence } from './collect-evidence.js';
+import type { RunLog } from './execute-operations.js';
+
+function runCredentialLocations(
+  config: CollectedEvidence['config'],
+  extensions: ExtensionRegistry,
+): CredentialLocations {
+  const provider =
+    config.auth.type === 'plugin'
+      ? extensions.authenticationProviders.find(
+          ({ definition }) => definition.name === config.auth.provider,
+        )
+      : undefined;
+  return configuredCredentialLocations(
+    config.auth,
+    provider?.definition.credentialNames,
+  );
+}
+
+export interface PlannedOperations extends CollectedEvidence {
+  manualContracts: ManualContractAssociation;
+  overrideApplications: AppliedManualOverride[];
+  rescuedOverrideApplications: AppliedManualOverride[];
+  merged: MergedCandidates;
+  operationCandidates: OperationCandidate[];
+  postmanCollections: PostmanCollectionEvidence[];
+  ledgerSnapshot: EvidenceLedgerSnapshot;
+  claimGroups: ClaimGroup[];
+  sourceConflicts: SourceConflict[];
+  planningContracts: PlanningContractProjection[];
+  coreArtifacts: CoreArtifactReferences;
+  contracts: DocumentationContract[];
+}
+
+/** Reconciles extracted evidence and creates executable operation contracts. */
+// eslint-disable-next-line max-lines-per-function -- one explicit orchestration stage
+export async function planOperations(
+  collected: CollectedEvidence,
+  log: RunLog,
+): Promise<PlannedOperations> {
+  const {
+    config,
+    extractionCapturedAt,
+    extractionResults,
+    manualContractResults,
+    openApiResults,
+    pluginSourceResults,
+    evidenceLedger,
+    providerRegistry,
+    providerResults,
+  } = collected;
+  const extensions = config.extensions ?? EMPTY_EXTENSION_REGISTRY;
+  const manualContracts = associateManualContracts(
+    extractionResults.flatMap((result) => result.operationCandidates),
+    extractionResults,
+    manualContractResults,
+  );
+  const extractedCandidates = [
+    ...manualContracts.candidates,
+    ...openApiResults.flatMap(({ result }) => result.operationCandidates),
+    ...pluginSourceResults.flatMap(({ result }) => result.operationCandidates),
+  ];
+  const candidateOverrideApplications = extractedCandidates.map((candidate) =>
+    applyManualOverrideEvidence(
+      candidate,
+      config.manualOverrides,
+      extractionCapturedAt,
+    ),
+  );
+  const rescuedOverrideApplications = extractionResults
+    .filter(
+      (result) => !manualContracts.rescuedLocators.has(result.source.locator),
+    )
+    .flatMap((result) => {
+      const rescued = rescueOperationWithManualOverride(
+        result,
+        config.manualOverrides,
+        extractionCapturedAt,
+      );
+      return rescued ? [rescued] : [];
+    });
+  const overrideApplications = [
+    ...candidateOverrideApplications,
+    ...rescuedOverrideApplications,
+  ];
+  for (const application of overrideApplications) {
+    if (application.result)
+      evidenceLedger.addProviderResult(application.result);
+  }
+  const merged = mergeDuplicateCandidates(
+    overrideApplications.map((application) => ({
+      ...application.candidate,
+      contract: normalizeDocumentedContractValues(
+        application.candidate.contract,
+      ),
+    })),
+  );
+  const operationCandidates = merged.candidates;
+
+  // Postman matching depends on the merged operation identities, so it is intentionally
+  // collected only after the merge rather than in the pre-planning source pass.
+  const postmanCollections: PostmanCollectionEvidence[] = [];
+  const operationTargets = operationCandidates.flatMap((candidate) =>
+    candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
+  );
+  const credentialLocations = runCredentialLocations(config, extensions);
+  for (const source of config.sources.filter(
+    (candidate) => candidate.kind === 'collection/postman',
+  )) {
+    const collection = await loadPostmanCollection(
+      source.location,
+      credentialLocations,
+    );
+    for (const literal of collection.credentialLiterals ?? [])
+      config.runtimeSecrets?.add(literal);
+    log(
+      `[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`,
+    );
+    postmanCollections.push(collection);
+    const result = await providerRegistry.extract(
+      {
+        ...postmanCollectionSource(collection, operationTargets),
+        configuredSource: configuredSourceReference(source),
+      },
+      extractionCapturedAt,
+    );
+    evidenceLedger.addProviderResult(result);
+    providerResults.push({ configuredSourceId: source.id, result });
+  }
+  registerConfiguredSources(
+    evidenceLedger,
+    [...config.sources, ...(config.referencedSources ?? [])],
+    providerRegistry,
+    extractionCapturedAt,
+  );
+  const ledgerSnapshot = evidenceLedger.snapshot();
+  const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
+  const sourceConflicts = findSourceConflicts(claimGroups);
+  const planningPolicy = configuredOverridePolicy(
+    ledgerSnapshot.evidence,
+    configuredPolicyResolver(
+      config.reconciliation,
+      'planning',
+      ledgerSnapshot.evidence,
+      ledgerSnapshot.sources,
+    ),
+  );
+  const planningContracts = operationCandidates.map((candidate) =>
+    projectPlanningContract(
+      candidate,
+      claimGroups,
+      [planningPolicy],
+      ledgerSnapshot.evidence,
+    ),
+  );
+  const coreArtifacts = await writeCoreArtifacts({
+    config,
+    ledger: ledgerSnapshot,
+    claimGroups,
+    sourceConflicts,
+    planningContracts,
+  });
+  const contracts = operationCandidates.map((candidate, index) =>
+    applyAcceptancePolicy(
+      executionContract(candidate.contract, planningContracts[index]),
+      config,
+    ),
+  );
+  const planned: PlannedOperations = {
+    ...collected,
+    manualContracts,
+    overrideApplications,
+    rescuedOverrideApplications,
+    merged,
+    operationCandidates,
+    postmanCollections,
+    ledgerSnapshot,
+    claimGroups,
+    sourceConflicts,
+    planningContracts,
+    coreArtifacts,
+    contracts,
+  };
+  await writeDiscoveryArtifact(config, buildDiscoveryArtifact(planned));
+  return planned;
+}

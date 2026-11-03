@@ -3,10 +3,10 @@ import type {
   ExtractionDiagnostic,
   ExtractionResult,
 } from '../evidence/model.js';
-import { configuredSourceReference } from '../sources/configured.js';
+import { configuredSourceReference } from '../evidence/configured-source.js';
 import type { SourceInput } from '../sources/contracts.js';
 import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
-import { htmlPageSourceDescriptor } from '../sources/documentation-adapters/semantic-html.js';
+import { htmlPageSourceDescriptor } from '../evidence/page-source.js';
 import type { DocumentationPage } from '../types.js';
 import { extractSpecification, referencePolicy } from './acquire.js';
 import {
