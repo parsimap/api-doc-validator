@@ -195,6 +195,8 @@ function applyHttpieItem(
     token.startsWith('-') ||
     token.startsWith('@') ||
     /^[^:=@\s]+@.+/.test(token) ||
+    // `=@`, `:=@`, `==@`, and `:@` read the value from a file in HTTPie.
+    /^[^:=\s]+(?:==|:=|=|:)@/.test(token) ||
     /\$\(|\$\{|\$[A-Za-z_]|`/.test(token)
   )
     return false;
