@@ -1,4 +1,4 @@
-import type { RequestInput } from './types.js';
+import type { JsonValue, RequestInput } from './types.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
 
@@ -62,6 +62,11 @@ function appendEncodedPair(url: string, pair: string): string {
   const parsed = new URL(url);
   parsed.searchParams.append(name, value);
   return parsed.toString();
+}
+
+export interface RequestParseOptions {
+  /** Configured API root used to admit otherwise ambiguous method-less examples. */
+  apiBaseUrl?: string | null;
 }
 
 export function parseCurl(code: string): RequestInput | null {
@@ -168,9 +173,134 @@ export function parseCurl(code: string): RequestInput | null {
   };
 }
 
-export function parseRequestCode(code: string): RequestInput | null {
+function httpieUrl(command: string, value: string): string | null {
+  const scheme = command.toLowerCase() === 'https' ? 'https' : 'http';
+  const candidate = /^https?:\/\//i.test(value)
+    ? value
+    : /^:\d+(?:\/|$)/.test(value)
+      ? `${scheme}://localhost${value}`
+      : /^[A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/.test(value)
+        ? `${scheme}://${value}`
+        : null;
+  return validAbsoluteHttpUrl(candidate) ? candidate : null;
+}
+
+function applyHttpieItem(
+  token: string,
+  url: URL,
+  headers: Record<string, string>,
+  body: Record<string, JsonValue>,
+): boolean {
+  if (
+    token.startsWith('-') ||
+    token.startsWith('@') ||
+    /^[^:=@\s]+@.+/.test(token) ||
+    // `=@`, `:=@`, `==@`, and `:@` read the value from a file in HTTPie.
+    /^[^:=\s]+(?:==|:=|=|:)@/.test(token) ||
+    /\$\(|\$\{|\$[A-Za-z_]|`/.test(token)
+  )
+    return false;
+  const query = token.match(/^([^:=\s]+)==(.*)$/s);
+  if (query) {
+    url.searchParams.append(query[1], query[2]);
+    return true;
+  }
+  const rawJson = token.match(/^([^:=\s]+):=(.*)$/s);
+  if (rawJson) {
+    try {
+      body[rawJson[1]] = JSON.parse(rawJson[2]) as JsonValue;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const field = token.match(/^([^:=\s]+)=(.*)$/s);
+  if (field) {
+    body[field[1]] = field[2];
+    return true;
+  }
+  const header = token.match(/^([^:=\s]+):(.*)$/s);
+  if (!header) return false;
+  headers[header[1]] = header[2];
+  return true;
+}
+
+/** Conservative HTTPie command subset; unknown or shell-sensitive tokens reject the command. */
+export function parseHttpie(code: string): RequestInput | null {
+  if (!/^\s*https?\b/i.test(String(code))) return null;
+  if (/\$\(|\$\{|\$[A-Za-z_]|`/.test(String(code))) return null;
+  const args = shellSplit(code);
+  if (!args?.length || !['http', 'https'].includes(args[0].toLowerCase()))
+    return null;
+  let index = 1;
+  let method: string | undefined;
+  if (METHODS.includes(String(args[index] ?? '').toUpperCase()))
+    method = args[index++].toUpperCase();
+  const url = httpieUrl(args[0], args[index++]);
+  if (!url) return null;
+  const parsedUrl = new URL(url);
+  const headers: Record<string, string> = {};
+  const body: Record<string, JsonValue> = {};
+  for (; index < args.length; index++) {
+    const token = args[index];
+    if (!applyHttpieItem(token, parsedUrl, headers, body)) return null;
+  }
+  const hasBody = Object.keys(body).length > 0;
+  method ??= hasBody ? 'POST' : 'GET';
+  return {
+    method,
+    url: parsedUrl.toString(),
+    headers,
+    ...(hasBody ? { body } : {}),
+    source: 'httpie',
+  };
+}
+
+function inferredGet(
+  code: string,
+  apiBaseUrl: string | null | undefined,
+): RequestInput | null {
+  const value = String(code).trim();
+  if (!apiBaseUrl || !/^(?:https?:\/\/[^\s]+|\/[^\s]+)$/.test(value))
+    return null;
+  let base: URL;
+  let resolved: URL;
+  try {
+    base = new URL(apiBaseUrl);
+    resolved = new URL(value, base);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(resolved.protocol)) return null;
+  if (resolved.origin !== base.origin) return null;
+  if (value.startsWith('/')) {
+    const basePath = base.pathname.endsWith('/')
+      ? base.pathname
+      : `${base.pathname}/`;
+    if (
+      basePath !== '/' &&
+      resolved.pathname !== base.pathname.replace(/\/$/, '') &&
+      !resolved.pathname.startsWith(basePath)
+    )
+      return null;
+  }
+  return {
+    method: 'GET',
+    url: resolved.toString(),
+    headers: {},
+    source: 'inferred-get',
+  };
+}
+
+export function parseRequestCode(
+  code: string,
+  options: RequestParseOptions = {},
+): RequestInput | null {
   const curl = parseCurl(code);
   if (curl) return curl;
+
+  const httpie = parseHttpie(code);
+  if (httpie) return httpie;
 
   const direct = String(code).match(
     new RegExp(
@@ -186,11 +316,5 @@ export function parseRequestCode(code: string): RequestInput | null {
       source: 'method-url',
     };
 
-  if (/^\s*https?:\/\//i.test(String(code).trim())) {
-    const url = String(code).trim().split(/\s/)[0];
-    return validAbsoluteHttpUrl(url)
-      ? { method: 'GET', url, headers: {}, source: 'url' }
-      : null;
-  }
-  return null;
+  return inferredGet(code, options.apiBaseUrl);
 }

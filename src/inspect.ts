@@ -140,7 +140,7 @@ export const SUGGESTED_ACTIONS: Readonly<Record<string, string>> = {
   INSUFFICIENT_ENDPOINT_EVIDENCE:
     'Configure heading or table-column aliases so parameters and responses are recognized, or add an explicit contract file.',
   REQUEST_EXAMPLE_UNPARSED:
-    'Provide a complete cURL or METHOD URL example, restrict html.requestExampleSelector, or create an adapter for the request format.',
+    'Provide a supported cURL, HTTPie, METHOD URL, or origin-bounded URL example; restrict html.requestExampleSelector; or create an adapter.',
   UNSUPPORTED_PARAMETER_TABLE_HEADERS:
     'Configure html.tableColumns aliases for the parameter table headers.',
   UNSUPPORTED_RESPONSE_TABLE_HEADERS:
@@ -159,6 +159,14 @@ export const SUGGESTED_ACTIONS: Readonly<Record<string, string>> = {
     'Fix html.contentSelector or choose a different profile.',
   ENDPOINT_SELECTOR_NOT_MATCHED:
     'Fix html.endpointSelector so it matches the endpoint containers.',
+  SECTION_SELECTOR_NOT_MATCHED:
+    'Fix the html.selectors.sections role selector or remove it to use heading text fallback.',
+  TABLE_SELECTOR_NOT_MATCHED:
+    'Fix the html.selectors.tables role selector or remove it to use table heuristics.',
+  COLUMN_SELECTOR_NOT_MATCHED:
+    'Fix the html.selectors.columns role selector or remove it to use header text fallback.',
+  HTML_ROLE_SELECTOR_OVERLAP:
+    'Make html.selectors role selectors mutually exclusive within each endpoint container.',
   PROFILE_AVAILABLE: 'Set "profile" on this source to the suggested profile.',
 };
 

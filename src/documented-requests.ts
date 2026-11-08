@@ -150,7 +150,9 @@ export function unparsedRequestCodeBlocks(
       /request|example/i.test(block.heading ?? '') ||
       /\bcurl\b|\b(?:GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i.test(
         block.text ?? '',
-      );
+      ) ||
+      /^\s*https?\s+/i.test(block.text ?? '') ||
+      /^\s*https?:\/\//i.test(block.text ?? '');
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });
 }

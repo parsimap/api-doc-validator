@@ -16,7 +16,7 @@ import {
 } from './references.js';
 
 export type DocumentationFramework =
-  'swagger-ui' | 'redoc' | 'scalar' | 'docusaurus-openapi-docs';
+  'swagger-ui' | 'redoc' | 'scalar' | 'docusaurus-openapi-docs' | 'gitbook';
 
 /** A specification a documentation page points at, before it is read. */
 export interface SpecificationCandidate {
@@ -672,7 +672,37 @@ export async function discoverSpecifications(
     }
   });
 
-  const docusaurusOpenApi = $('.api-method, [class*="openapi-"]').length > 0;
+  const gitBookOpenApi = $('.openapi-operation.openapi-block').length > 0;
+  if (gitBookOpenApi) findings.frameworks.add('gitbook');
+  if (gitBookOpenApi)
+    $('a[href]').each((_, element) => {
+      const href = $(element).attr('href');
+      const label = $(element).text().replace(/\s+/g, ' ').trim();
+      if (
+        !href ||
+        !/(?:openapi|swagger)[^/]*\.(?:json|ya?ml)(?:$|[?#])/i.test(
+          `${label} ${href}`,
+        )
+      )
+        return;
+      const url = resolveCandidateUrl(
+        href,
+        page.url,
+        page.url,
+        'GitBook OpenAPI source link',
+        diagnostics,
+      );
+      if (url)
+        findings.candidates.push({
+          framework: 'gitbook',
+          mode: 'linked',
+          url,
+          foundIn: page.url,
+          pattern: 'GitBook OpenAPI source link',
+        });
+    });
+  const docusaurusOpenApi =
+    !gitBookOpenApi && $('.api-method, [class*="openapi-"]').length > 0;
   if (docusaurusOpenApi) findings.frameworks.add('docusaurus-openapi-docs');
   if (docusaurusOpenApi)
     $('a[href]').each((_, element) => {

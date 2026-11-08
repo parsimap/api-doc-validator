@@ -139,6 +139,69 @@ test('heading aliases select request and response-structure sections', () => {
   );
 });
 
+test('role selectors extract localized sections, tables, and columns before text fallbacks', () => {
+  const html = `<main><h1>جستجو</h1><pre>GET https://api.example.test/search?q=tea</pre>
+    <section data-role="inputs"><h2>ورودی‌ها</h2><ul><li><code>q</code><code>string</code></li></ul></section>
+    <section data-role="result"><h2>خروجی</h2>
+      <table data-kind="fields"><tr><th data-col="field">ویژگی</th><th data-col="kind">گونه</th></tr>
+      <tr><td>items[].id</td><td>integer</td></tr></table></section></main>`;
+  const contract = extractDocumentationPage(
+    { url: 'https://docs.example.test/search', html },
+    {
+      selectors: {
+        sections: { request: '[data-role="inputs"]' },
+        tables: { responseFields: '[data-kind="fields"]' },
+        columns: {
+          responseFields: {
+            path: 'th[data-col="field"]',
+            type: 'th[data-col="kind"]',
+          },
+        },
+      },
+    },
+  );
+  assert.equal(
+    contract.parameters!.find((parameter) => parameter.name === 'q')?.type,
+    'string',
+  );
+  assert.deepEqual(
+    contract.documentedResponseFields!.map((field) => [
+      field.name,
+      field.path,
+      field.type,
+    ]),
+    [['id', 'items[].id', 'integer']],
+  );
+});
+
+test('unmatched and overlapping role selectors fall back or emit conservative diagnostics', async () => {
+  const html = `<main><h1>Thing</h1><pre>GET https://api.example.test/thing?a=1</pre>
+    <h2>Request</h2><ul><li><code>a</code><code>integer</code></li></ul>
+    <h2>Response schema</h2><table class="both"><tr><th>Name</th><th>Type</th></tr><tr><td>id</td><td>integer</td></tr></table></main>`;
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/thing', html },
+    context({
+      selectors: {
+        sections: { request: '.missing' },
+        tables: { parameters: '.both', responseFields: '.both' },
+      },
+    }),
+  );
+  const codes = result.diagnostics.map((diagnostic) => diagnostic.code);
+  assert.ok(codes.includes('SECTION_SELECTOR_NOT_MATCHED'));
+  assert.ok(codes.includes('HTML_ROLE_SELECTOR_OVERLAP'));
+  assert.equal(
+    result.operationCandidates[0]!.contract.parameters!.some(
+      (parameter) => parameter.name === 'a',
+    ),
+    true,
+  );
+  assert.equal(
+    result.operationCandidates[0]!.contract.documentedResponseFields!.length,
+    0,
+  );
+});
+
 test('request and response example selectors restrict which code blocks are interpreted', () => {
   const html = `<main><h1>Echo</h1>
     <div class="request-sample"><pre>GET https://api.example.test/echo?v=1</pre></div>
@@ -159,6 +222,35 @@ test('request and response example selectors restrict which code blocks are inte
   assert.deepEqual(
     contract.sampleResponses.map((response) => response.value),
     [{ echo: 1 }],
+  );
+});
+
+test('the HTML adapter admits bare URLs only on the configured API origin and parses HTTPie', async () => {
+  const html = `<main><h1>Examples</h1>
+    <section data-method="GET" data-path="/v1/items"><pre>https://api.example.test/v1/items</pre></section>
+    <section data-method="GET" data-path="/v1/search"><pre>http GET api.example.test/v1/search q==tea</pre></section>
+    <section data-method="GET" data-path="/foreign"><pre>https://other.example.test/foreign</pre></section></main>`;
+  const result = await semanticHtmlAdapter.extract(
+    { url: 'https://docs.example.test/examples', html },
+    {
+      ...context({ endpointSelector: 'section' }),
+      apiBaseUrl: 'https://api.example.test/v1/',
+    },
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => [
+      candidate.id,
+      candidate.contract.sampleRequests?.[0]?.source,
+    ]),
+    [
+      ['operation:get:/v1/items', 'inferred-get'],
+      ['operation:get:/v1/search', 'httpie'],
+    ],
+  );
+  assert.ok(
+    result.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'REQUEST_EXAMPLE_UNPARSED',
+    ),
   );
 });
 

@@ -31,10 +31,25 @@ export const RESPONSE_COLUMN_ROLES = [
   'description',
   'example',
 ] as const;
+export const TABLE_SELECTOR_ROLES = [
+  'parameters',
+  'responseFields',
+  'applicationStatuses',
+] as const;
 
 export type HeadingRole = (typeof HEADING_ROLES)[number];
 export type ParameterColumnRole = (typeof PARAMETER_COLUMN_ROLES)[number];
 export type ResponseColumnRole = (typeof RESPONSE_COLUMN_ROLES)[number];
+export type TableSelectorRole = (typeof TABLE_SELECTOR_ROLES)[number];
+
+export interface HtmlRoleSelectors {
+  sections?: Partial<Record<HeadingRole, string>>;
+  tables?: Partial<Record<TableSelectorRole, string>>;
+  columns?: {
+    parameters?: Partial<Record<ParameterColumnRole, string>>;
+    responseFields?: Partial<Record<ResponseColumnRole, string>>;
+  };
+}
 
 /**
  * Declarative HTML structure hints. Aliases extend the built-in vocabulary; selectors narrow
@@ -47,6 +62,8 @@ export interface HtmlExtractionSettings {
   headings?: Partial<Record<HeadingRole, string[]>>;
   tableColumns?: Partial<Record<ParameterColumnRole, string[]>>;
   responseTableColumns?: Partial<Record<ResponseColumnRole, string[]>>;
+  /** Selector-first section, table, and column roles. Text aliases remain fallbacks. */
+  selectors?: HtmlRoleSelectors;
   requestExampleSelector?: string;
   responseExampleSelector?: string;
   attributes?: { method?: string; path?: string };

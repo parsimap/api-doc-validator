@@ -433,9 +433,18 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `headings.request`, `.requiredParameters`, `.optionalParameters`, `.responseSchema` | Extra heading names for these sections |
 | `tableColumns.<role>` | Extra parameter-table header names (`name`, `type`, `required`, `description`, `example`, `default`, `allowed`, `location`, `min`, `max`) |
 | `responseTableColumns.<role>` | Extra response-table header names (`name`, `path`, `type`, `required`, `description`, `example`) |
+| `selectors.sections.<role>` | Selector-first request, required/optional parameter, and response-schema section roles |
+| `selectors.tables.<role>` | Selector-first `parameters`, `responseFields`, and `applicationStatuses` table roles |
+| `selectors.columns.parameters.<role>`, `selectors.columns.responseFields.<role>` | Header-cell selectors that assign parameter and response-field column roles |
 | `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
+Role selectors run inside each configured endpoint container, or otherwise inside the content root. A selector that matches replaces text matching for that role; an unmatched selector emits a `*_SELECTOR_NOT_MATCHED` warning and falls back to configured aliases and built-in heuristics. If one element matches multiple roles, `HTML_ROLE_SELECTOR_OVERLAP` is emitted and that element is used for none of them. Existing `headings`, `tableColumns`, and `responseTableColumns` settings remain compatible text fallbacks.
+
 Tables under response headings become response fields rather than request parameters. A response-section table with no field name, path, or type column whose first column is a status value (`Status`, `Status code`, `Code`, `Result`, `State`, `Value`), such as `Status | Description`, lists application statuses instead: it contributes no response fields and raises no `UNSUPPORTED_RESPONSE_TABLE_HEADERS` warning. A table row gets an explicit path only when it states one (`items[].id`, `$.status`); table order never invents a parent. Conditions, loops, transformations, and complex hierarchy reconstruction belong in a documentation adapter, not in configuration.
+
+Request examples support cURL, explicit `METHOD URL`, and a conservative HTTPie subset: `http`/`https`, an optional method, a URL or HTTPie host shorthand, `Header:value`, `name==value` query items, and `name=value`/`name:=json` body items. Unsupported options, file uploads, shell expansion, and ambiguous tokens are rejected as unparsed examples. A code block containing only one URL or absolute path is inferred as `GET` only when it resolves to the configured `apiBaseUrl` origin (and a relative path stays under its base path); the normal placeholder, method, and origin safety gates still apply.
+
+GitBook OpenAPI blocks are split into operation-local contracts and their structured parameter and response trees are read directly. When GitBook links its source OpenAPI file, normal OpenAPI discovery registers it if the URL is on the page origin or admitted by `openapiDiscovery.allow`; otherwise the link is reported as blocked and HTML extraction remains available.
 
 A response section documents a binary body (`kind: binary`, `format: binary`, an `image/*` or `application/octet-stream` media type, and no JSON fields) when it shows an inline `Blob` or `binary` marker, or, if the page documents no JSON response fields or examples, when a sentence there names a binary representation (binary, blob, byte array, raw bytes) and says the body is that representation or is not JSON. Such a response contract is complete.
 

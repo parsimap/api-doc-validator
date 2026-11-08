@@ -346,7 +346,7 @@ test('discovers separated block endpoints without adjoining JSON or encoded brac
   assert.equal(second.endpoint?.path, '/api/v2/ability/{id}/');
 });
 
-test('does not treat an unqualified base URL as a root operation', () => {
+test('does not treat an unqualified or unconfigured base URL as a root operation', () => {
   const page = (content: string) =>
     extractDocumentationPage({
       url: 'https://docs.example.test/',
@@ -363,9 +363,8 @@ test('does not treat an unqualified base URL as a root operation', () => {
     '/',
   );
   assert.equal(
-    page('<pre><code>https://api.example.test/?q=term</code></pre>').endpoint
-      ?.path,
-    '/',
+    page('<pre><code>https://api.example.test/?q=term</code></pre>').endpoint,
+    null,
   );
 });
 

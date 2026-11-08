@@ -444,17 +444,31 @@ test('aliases accumulate while selectors are replaced when settings are layered'
       {
         contentSelector: 'main',
         tableColumns: { name: ['Field'] },
+        selectors: {
+          sections: { request: '.request' },
+          columns: { parameters: { name: 'th.name' } },
+        },
         attributes: { method: 'data-verb' },
       },
       {
         contentSelector: 'article',
         tableColumns: { name: ['Key'], type: ['Kind'] },
+        selectors: {
+          sections: { request: '.inputs', responseSchema: '.response' },
+          columns: { parameters: { type: 'th.type' } },
+        },
         attributes: { path: 'data-route' },
       },
     ),
     {
       contentSelector: 'article',
       tableColumns: { name: ['Field', 'Key'], type: ['Kind'] },
+      selectors: {
+        sections: { request: '.inputs', responseSchema: '.response' },
+        columns: {
+          parameters: { name: 'th.name', type: 'th.type' },
+        },
+      },
       attributes: { method: 'data-verb', path: 'data-route' },
     },
   );
