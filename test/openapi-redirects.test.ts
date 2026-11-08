@@ -285,7 +285,7 @@ test('a redirected reference document resolves its own relative references again
   );
 });
 
-test('redirected bootstrap scripts and configuration documents resolve relative values where they were served', async (t) => {
+test('bootstrap scripts use the page base while configuration documents use their served location', async (t) => {
   const { origin } = await startServer(t);
   const script = await discoverSpecifications(
     {
@@ -298,7 +298,7 @@ test('redirected bootstrap scripts and configuration documents resolve relative 
     script.candidates.map((candidate) => [candidate.url, candidate.foundIn]),
     [
       [
-        `${origin}/assets/v2/openapi.json`,
+        `${origin}/docs/reference/openapi.json`,
         `${origin}/assets/v2/swagger-initializer.js`,
       ],
     ],

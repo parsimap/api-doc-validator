@@ -6,7 +6,7 @@ import {
   type ObjectExpression,
   type SpreadElement,
 } from 'acorn';
-import { simple as walk } from 'acorn-walk';
+import { ancestor as walk } from 'acorn-walk';
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import type { DocumentationPage, JsonValue } from '../types.js';
 import {
@@ -154,6 +154,52 @@ function literalFetchFromPromiseChain(node: Node): string | undefined {
     : undefined;
 }
 
+function fetchedSpecification(
+  spec: Expression,
+  ancestors: Node[],
+): string | undefined {
+  if (spec.type !== 'Identifier') return undefined;
+  for (let index = ancestors.length - 2; index > 0; index--) {
+    const callback = ancestors[index] as Node & {
+      params?: Array<Node & { name?: string }>;
+    };
+    if (
+      !['ArrowFunctionExpression', 'FunctionExpression'].includes(
+        callback.type,
+      ) ||
+      !callback.params?.some(
+        (parameter) =>
+          parameter.type === 'Identifier' && parameter.name === spec.name,
+      )
+    )
+      continue;
+    return literalFetchFromPromiseChain(ancestors[index - 1]);
+  }
+  return undefined;
+}
+
+function resolveCandidateUrl(
+  value: string,
+  baseUrl: string,
+  foundIn: string,
+  pattern: string,
+  diagnostics: ExtractionDiagnostic[],
+): string | undefined {
+  try {
+    return new URL(value, baseUrl).toString();
+  } catch {
+    diagnostics.push({
+      code: 'OPENAPI_DISCOVERY_INVALID_URL',
+      severity: 'warning',
+      message: `The ${pattern} value ${JSON.stringify(value)} found in ${foundIn} is not a valid URL and was ignored.`,
+      suggestion:
+        'Use an absolute HTTP(S) URL or a URL reference that is valid relative to the documentation page.',
+      details: { pattern, foundIn, value },
+    });
+    return undefined;
+  }
+}
+
 function addEmbeddedCandidate(
   findings: ScriptFindings,
   framework: DocumentationFramework,
@@ -186,15 +232,25 @@ function addEmbeddedCandidate(
 
 function scalarConfiguration(
   value: Literal,
+  baseUrl: string,
   foundIn: string,
   pattern: string,
   findings: ScriptFindings,
+  diagnostics: ExtractionDiagnostic[],
 ): boolean {
   if (value === DYNAMIC) return false;
   if (Array.isArray(value)) {
     let found = false;
     for (const entry of value)
-      found = scalarConfiguration(entry, foundIn, pattern, findings) || found;
+      found =
+        scalarConfiguration(
+          entry,
+          baseUrl,
+          foundIn,
+          pattern,
+          findings,
+          diagnostics,
+        ) || found;
     return found;
   }
   if (!value || typeof value !== 'object') return false;
@@ -204,14 +260,22 @@ function scalarConfiguration(
     if (!source || typeof source !== 'object' || Array.isArray(source)) return;
     const name = typeof source.title === 'string' ? source.title : undefined;
     if (typeof source.url === 'string' && source.url.trim()) {
-      findings.candidates.push({
-        framework: 'scalar',
-        mode: 'linked',
-        url: new URL(source.url, foundIn).toString(),
+      const sourceUrl = resolveCandidateUrl(
+        source.url,
+        baseUrl,
         foundIn,
-        pattern: `${sourcePattern}.url`,
-        name,
-      });
+        `${sourcePattern}.url`,
+        diagnostics,
+      );
+      if (sourceUrl)
+        findings.candidates.push({
+          framework: 'scalar',
+          mode: 'linked',
+          url: sourceUrl,
+          foundIn,
+          pattern: `${sourcePattern}.url`,
+          name,
+        });
       found = true;
     }
     if (source.content !== undefined) {
@@ -253,6 +317,7 @@ interface ScriptFindings {
 function scanScript(
   source: string,
   scriptUrl: string,
+  pageUrl: string,
   findings: ScriptFindings,
   diagnostics: ExtractionDiagnostic[],
 ): void {
@@ -289,20 +354,28 @@ function scanScript(
     name?: string,
   ): void => {
     if (typeof value === 'string' && value.trim()) {
-      findings.candidates.push({
-        framework,
-        mode: 'linked',
-        url: new URL(value, scriptUrl).toString(),
-        foundIn: scriptUrl,
+      const url = resolveCandidateUrl(
+        value,
+        pageUrl,
+        scriptUrl,
         pattern,
-        name,
-      });
+        diagnostics,
+      );
+      if (url)
+        findings.candidates.push({
+          framework,
+          mode: 'linked',
+          url,
+          foundIn: scriptUrl,
+          pattern,
+          name,
+        });
     } else {
       findings.dynamic.push({ pattern, foundIn: scriptUrl });
     }
   };
   walk(program, {
-    CallExpression(node) {
+    CallExpression(node, _state, ancestors) {
       const name = calleeName(node);
       if (
         name === 'SwaggerUIBundle' ||
@@ -357,22 +430,46 @@ function scanScript(
               foundIn: scriptUrl,
               pattern: 'SwaggerUIBundle.spec',
             });
-          else
-            findings.dynamic.push({
-              pattern: 'SwaggerUIBundle.spec',
-              foundIn: scriptUrl,
-            });
+          else {
+            const fetched = fetchedSpecification(spec, ancestors);
+            const url = fetched
+              ? resolveCandidateUrl(
+                  fetched,
+                  pageUrl,
+                  scriptUrl,
+                  'fetch(literal) -> SwaggerUIBundle.spec',
+                  diagnostics,
+                )
+              : undefined;
+            if (url)
+              findings.candidates.push({
+                framework: 'swagger-ui',
+                mode: 'linked',
+                url,
+                foundIn: scriptUrl,
+                pattern: 'fetch(literal) -> SwaggerUIBundle.spec',
+              });
+            else
+              findings.dynamic.push({
+                pattern: 'SwaggerUIBundle.spec',
+                foundIn: scriptUrl,
+              });
+          }
         }
         const configUrl = objectProperty(options, 'configUrl');
         if (configUrl) {
           declared = true;
           const value = literalValue(configUrl);
-          if (typeof value === 'string')
-            findings.configUrls.push({
-              url: new URL(value, scriptUrl).toString(),
-              foundIn: scriptUrl,
-            });
-          else
+          if (typeof value === 'string') {
+            const url = resolveCandidateUrl(
+              value,
+              pageUrl,
+              scriptUrl,
+              'SwaggerUIBundle.configUrl',
+              diagnostics,
+            );
+            if (url) findings.configUrls.push({ url, foundIn: scriptUrl });
+          } else
             findings.dynamic.push({
               pattern: 'SwaggerUIBundle.configUrl',
               foundIn: scriptUrl,
@@ -411,9 +508,11 @@ function scanScript(
         if (
           !scalarConfiguration(
             literalValue(argument),
+            pageUrl,
             scriptUrl,
             pattern,
             findings,
+            diagnostics,
           )
         )
           findings.dynamic.push({ pattern, foundIn: scriptUrl });
@@ -447,54 +546,6 @@ function scanScript(
         findings.dynamic.push({ pattern: '__redoc_state', foundIn: scriptUrl });
     },
   });
-
-  // Some generated Swagger UI pages fetch a literal specification and pass its parsed result as
-  // `spec`. Only accept a URL when the same promise expression contains both calls, so unrelated
-  // page fetches are not mistaken for specifications.
-  let resolvedFetchSpecs = 0;
-  walk(program, {
-    CallExpression(node) {
-      const fetched = literalFetchFromPromiseChain(node);
-      if (!fetched) return;
-      let usesSwaggerSpec = false;
-      for (const argument of node.arguments) {
-        walk(argument, {
-          CallExpression(inner) {
-            if (
-              ![
-                'SwaggerUI',
-                'SwaggerUIBundle',
-                'SwaggerUIBundle.default',
-              ].includes(calleeName(inner) ?? '')
-            )
-              return;
-            const options = inner.arguments[0];
-            if (
-              options?.type === 'ObjectExpression' &&
-              objectProperty(options, 'spec')
-            )
-              usesSwaggerSpec = true;
-          },
-        });
-      }
-      if (usesSwaggerSpec) {
-        findings.candidates.push({
-          framework: 'swagger-ui',
-          mode: 'linked',
-          url: new URL(fetched, scriptUrl).toString(),
-          foundIn: scriptUrl,
-          pattern: 'fetch(literal) -> SwaggerUIBundle.spec',
-        });
-        resolvedFetchSpecs += 1;
-      }
-    },
-  });
-  while (resolvedFetchSpecs-- > 0) {
-    const index = findings.dynamic.findIndex(
-      (entry) => entry.pattern === 'SwaggerUIBundle.spec',
-    );
-    if (index >= 0) findings.dynamic.splice(index, 1);
-  }
 }
 
 function admitted(
@@ -565,29 +616,54 @@ export async function discoverSpecifications(
     findings.frameworks.add('swagger-ui');
   if ($('redoc').length || $('script[src*="redoc"]').length)
     findings.frameworks.add('redoc');
-  const scalarElements = $('#api-reference, script[src*="scalar"]');
-  if (scalarElements.length) findings.frameworks.add('scalar');
+  const scalarElements = $(
+    '#api-reference[data-url], #api-reference[data-configuration]',
+  );
+  const scalarScripts = $('script[src]').filter((_, element) =>
+    /(?:@scalar\/api-reference|scalar[-./]api-reference|api-reference[-./]scalar)/i.test(
+      $(element).attr('src') ?? '',
+    ),
+  );
+  if (scalarElements.length || scalarScripts.length)
+    findings.frameworks.add('scalar');
   $('#api-reference[data-url]').each((_, element) => {
     const value = $(element).attr('data-url');
-    if (value)
-      findings.candidates.push({
-        framework: 'scalar',
-        mode: 'linked',
-        url: new URL(value, page.url).toString(),
-        foundIn: page.url,
-        pattern: '#api-reference[data-url]',
-      });
+    if (value) {
+      const url = resolveCandidateUrl(
+        value,
+        page.url,
+        page.url,
+        '#api-reference[data-url]',
+        diagnostics,
+      );
+      if (url)
+        findings.candidates.push({
+          framework: 'scalar',
+          mode: 'linked',
+          url,
+          foundIn: page.url,
+          pattern: '#api-reference[data-url]',
+        });
+    }
   });
   $('#api-reference[data-configuration]').each((_, element) => {
     const raw = $(element).attr('data-configuration');
     if (!raw) return;
     try {
-      scalarConfiguration(
+      const found = scalarConfiguration(
         JSON.parse(raw) as JsonValue,
+        page.url,
         page.url,
         '[data-configuration]',
         findings,
+        diagnostics,
       );
+      if (!found)
+        findings.dynamic.push({
+          pattern:
+            '#api-reference[data-configuration] without url, sources, or content',
+          foundIn: page.url,
+        });
     } catch {
       findings.dynamic.push({
         pattern: '#api-reference[data-configuration]',
@@ -598,27 +674,33 @@ export async function discoverSpecifications(
 
   const docusaurusOpenApi = $('.api-method, [class*="openapi-"]').length > 0;
   if (docusaurusOpenApi) findings.frameworks.add('docusaurus-openapi-docs');
-  $('a[href]').each((_, element) => {
-    const href = $(element).attr('href');
-    const label = $(element).text().replace(/\s+/g, ' ').trim();
-    if (
-      !href ||
-      (!/download\s+openapi\s+spec/i.test(label) &&
-        !(
-          docusaurusOpenApi &&
-          /(?:^|\/)openapi\.(?:json|ya?ml)(?:$|[?#])/i.test(href)
-        ))
-    )
-      return;
-    findings.frameworks.add('docusaurus-openapi-docs');
-    findings.candidates.push({
-      framework: 'docusaurus-openapi-docs',
-      mode: 'linked',
-      url: new URL(href, page.url).toString(),
-      foundIn: page.url,
-      pattern: 'docusaurus-plugin-openapi-docs download link',
+  if (docusaurusOpenApi)
+    $('a[href]').each((_, element) => {
+      const href = $(element).attr('href');
+      const label = $(element).text().replace(/\s+/g, ' ').trim();
+      if (
+        !href ||
+        (!/download\s+openapi\s+spec/i.test(label) &&
+          !/(?:^|\/)openapi\.(?:json|ya?ml)(?:$|[?#])/i.test(href))
+      )
+        return;
+      findings.frameworks.add('docusaurus-openapi-docs');
+      const url = resolveCandidateUrl(
+        href,
+        page.url,
+        page.url,
+        'docusaurus-plugin-openapi-docs download link',
+        diagnostics,
+      );
+      if (url)
+        findings.candidates.push({
+          framework: 'docusaurus-openapi-docs',
+          mode: 'linked',
+          url,
+          foundIn: page.url,
+          pattern: 'docusaurus-plugin-openapi-docs download link',
+        });
     });
-  });
   $('redoc[spec-url]').each((_, element) => {
     const value = $(element).attr('spec-url');
     if (value)
@@ -631,7 +713,7 @@ export async function discoverSpecifications(
       });
   });
   $('script:not([src])').each((_, element) =>
-    scanScript($(element).text(), page.url, findings, diagnostics),
+    scanScript($(element).text(), page.url, page.url, findings, diagnostics),
   );
 
   // Swagger UI 4+ keeps its configuration in swagger-initializer.js; other deployments use similar files.
@@ -640,7 +722,7 @@ export async function discoverSpecifications(
     .map((element) => $(element).attr('src') ?? '')
     .filter(
       (src) =>
-        /initializer|swagger-config|swagger-ui-init|redoc-init|scalar-(?:config|init)|api-reference-init/i.test(
+        /initializer|swagger-config|swagger(?:-ui)?-init|redoc-init|scalar-(?:config|init)|api-reference-init/i.test(
           src,
         ) && !/bundle|standalone|\.min\./i.test(src),
     )
@@ -669,8 +751,8 @@ export async function discoverSpecifications(
       });
       continue;
     }
-    // Relative bootstrap values resolve against where the script was served, after any redirect.
-    scanScript(result.text, result.finalUrl, findings, diagnostics);
+    // Browser URL references in a script resolve against the document, not the script location.
+    scanScript(result.text, result.finalUrl, page.url, findings, diagnostics);
   }
   for (const { url } of findings.configUrls) {
     if (!admitted(url, page.url, allow)) {

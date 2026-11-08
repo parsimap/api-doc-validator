@@ -79,6 +79,32 @@ test('local and remote specification reads enforce maxBytes without truncating d
   assert.deepEqual(requests, ['/large.json']);
 });
 
+test('a root document over the cumulative budget is unavailable with normalized limit details', async () => {
+  const result = await extractSpecification(
+    {
+      location: 'https://docs.example.test/openapi.json',
+      locator: 'https://docs.example.test/openapi.json',
+      text: validSpecification,
+      settings: { references: { maxTotalBytes: 10 } },
+    },
+    createDefaultProviderRegistry(),
+    noNetwork,
+    capturedAt,
+  );
+  assert.equal(result.completeness, 'unavailable');
+  assert.deepEqual(result.diagnostics[0].details, {
+    partial: false,
+    limits: { maxDocuments: 0, maxTotalBytes: 1 },
+    skipped: [
+      {
+        reference: 'https://docs.example.test/openapi.json',
+        limit: 'maxTotalBytes',
+        bytes: Buffer.byteLength(validSpecification),
+      },
+    ],
+  });
+});
+
 test('remote specification fetches abort at the configured timeout', async (t) => {
   const requests: string[] = [];
   // Wide margins between timeout, wall-clock bound, and server delay keep this deterministic on

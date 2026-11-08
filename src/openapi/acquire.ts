@@ -186,8 +186,8 @@ export async function extractSpecification(
         suggestion:
           'Raise openapi.references.maxTotalBytes only after reviewing the specification size and trust boundary.',
         details: {
-          partial: true,
-          limits: { maxTotalBytes: 1 },
+          partial: false,
+          limits: { maxDocuments: 0, maxTotalBytes: 1 },
           skipped: [
             {
               reference: request.locator,
