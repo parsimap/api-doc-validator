@@ -62,6 +62,8 @@ export interface OpenApiMappingOptions {
   version: OpenApiVersion;
   /** `servers` (default) prefixes each operation path with the base path its effective servers share; `none` keeps spec paths; a string is used as is. */
   pathPrefix?: string;
+  /** Maps pointers into the mapped document back to the document the user configured, such as a Swagger 2.0 original. */
+  translatePointer?: (pointer: string) => string;
 }
 
 export interface MappedOperation {
@@ -710,5 +712,87 @@ export function mapOpenApiDocument(
       'Check that the specification URL points at the full document rather than a fragment.',
     );
   }
-  return { operations, diagnostics, servers: rootServers, pathPrefix };
+  const mapping = { operations, diagnostics, servers: rootServers, pathPrefix };
+  return options.translatePointer
+    ? translateMapping(mapping, options.translatePointer)
+    : mapping;
+}
+
+const REFERENCE_ANNOTATIONS = new Set(['x-source-ref', 'x-circular-ref']);
+
+/** Rewrites `#pointer` reference targets in the root document; targets in other documents are kept. */
+function translateTarget(
+  target: string,
+  translate: (pointer: string) => string,
+): string {
+  return target.startsWith('#') ? `#${translate(target.slice(1))}` : target;
+}
+
+/** Rewrites OpenAPI evidence pointers and reference annotations anywhere inside a contract value. */
+function translateContractValue(
+  value: unknown,
+  translate: (pointer: string) => string,
+): unknown {
+  if (Array.isArray(value))
+    return value.map((item) => translateContractValue(item, translate));
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (REFERENCE_ANNOTATIONS.has(key) && typeof item === 'string')
+        return [key, translateTarget(item, translate)];
+      if (
+        key === 'evidence' &&
+        isObject(item) &&
+        item.class === 'openapi' &&
+        typeof item.source === 'string'
+      )
+        return [key, { ...item, source: translate(item.source) }];
+      return [key, translateContractValue(item, translate)];
+    }),
+  );
+}
+
+/** Points every pointer a mapping reports into the original document rather than the one that was mapped. */
+function translateMapping(
+  mapping: OpenApiMapping,
+  translate: (pointer: string) => string,
+): OpenApiMapping {
+  return {
+    ...mapping,
+    diagnostics: mapping.diagnostics.map((diagnostic) =>
+      typeof diagnostic.details?.pointer === 'string'
+        ? {
+            ...diagnostic,
+            details: {
+              ...diagnostic.details,
+              pointer: translate(diagnostic.details.pointer),
+            },
+          }
+        : diagnostic,
+    ),
+    operations: mapping.operations.map((operation) => {
+      const contract = translateContractValue(
+        operation.contract,
+        translate,
+      ) as DocumentationContract;
+      if (contract.source && typeof contract.source.pointer === 'string')
+        contract.source.pointer = translate(contract.source.pointer);
+      return {
+        ...operation,
+        pointer: translate(operation.pointer),
+        contract,
+        pointers: {
+          operation: translate(operation.pointers.operation),
+          security: translate(operation.pointers.security),
+          servers: translate(operation.pointers.servers),
+        },
+        parameterRefs: new Map(
+          [...operation.parameterRefs].map(([index, refs]) => [
+            index,
+            refs.map((ref) => translateTarget(ref, translate)),
+          ]),
+        ),
+      };
+    }),
+  };
 }

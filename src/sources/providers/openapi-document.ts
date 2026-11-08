@@ -16,40 +16,99 @@ import {
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import { mapOpenApiDocument, type MappedOperation } from '../../openapi/map.js';
 import { DISCOVERED_FROM_RELATION } from '../../openapi/model.js';
+import { pointerTranslator } from '../../openapi/swagger2.js';
 import { applyConfiguredSource } from '../configured.js';
-import type { EvidenceProvider, SourceInput } from '../contracts.js';
+import type {
+  EvidenceProvider,
+  OpenApiDocumentConversion,
+  OpenApiDocumentInput,
+  SourceInput,
+} from '../contracts.js';
 
 const PROVIDER = { name: 'openapi-document', version: '1.0.0' } as const;
 const MAX_SCHEMA_DIAGNOSTICS = 10;
 
 export { DISCOVERED_FROM_RELATION } from '../../openapi/model.js';
 
+// Contract lists whose entries carry their own evidence pointer.
+const INDEXED_SECTIONS = new Set([
+  'parameters',
+  'documentedResponseFields',
+  'documentedResponses',
+]);
+
 function factPointer(operation: MappedOperation, fact: ContractFact): string {
   const { contract } = operation;
-  const indexed = (pattern: RegExp) => Number(fact.pointer.match(pattern)?.[1]);
-  if (fact.pointer.startsWith('parameters/'))
+  const [section, index] = fact.pointer.split('/');
+  if (INDEXED_SECTIONS.has(section)) {
+    const entries = contract[section as 'parameters'] as
+      Array<{ evidence?: { source?: unknown } }> | undefined;
     return String(
-      contract.parameters?.[indexed(/^parameters\/(\d+)/)]?.evidence?.source ??
-        operation.pointer,
+      entries?.[Number(index)]?.evidence?.source ?? operation.pointer,
     );
-  if (fact.pointer.startsWith('documentedResponseFields/'))
+  }
+  if (section === 'requestBody')
     return String(
-      contract.documentedResponseFields?.[
-        indexed(/^documentedResponseFields\/(\d+)/)
-      ]?.evidence?.source ?? operation.pointer,
+      contract.requestBody?.evidence?.source ??
+        `${operation.pointer}/requestBody`,
     );
-  if (fact.pointer.startsWith('documentedResponses/'))
-    return String(
-      contract.documentedResponses?.[indexed(/^documentedResponses\/(\d+)/)]
-        ?.evidence?.source ?? operation.pointer,
-    );
-  if (fact.pointer.startsWith('requestBody'))
-    return `${operation.pointer}/requestBody`;
-  if (fact.pointer.startsWith('operationMetadata/'))
+  if (section === 'operationMetadata')
     return `${operation.pointer}/${fact.pointer.slice('operationMetadata/'.length)}`;
   if (fact.pointer === 'security') return operation.pointers.security;
   if (fact.pointer === 'servers') return operation.pointers.servers;
   return operation.pointer;
+}
+
+/**
+ * What a Swagger 2.0 conversion changes about extraction: pointers translate back to the original, the original
+ * is what gets schema-validated, and the conversion's own diagnostics and notice are reported.
+ */
+function conversionView(document: OpenApiDocumentInput, sourceId: string) {
+  const { conversion, documents } = document;
+  if (!conversion)
+    return {
+      label: `an OpenAPI ${document.version}`,
+      validated: documents.refs.get(`${documents.rootLocation}#`),
+      diagnostics: [] as ExtractionDiagnostic[],
+      notices: [] as ExtractionDiagnostic[],
+    };
+  return {
+    label: 'a Swagger 2.0',
+    translatePointer: pointerTranslator(conversion.pointers),
+    validated: conversion.original,
+    diagnostics: conversion.diagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      sourceId,
+    })),
+    notices: [conversionDiagnostic(conversion, sourceId)],
+  };
+}
+
+/** The info diagnostic recorded whenever a Swagger 2.0 document was converted before mapping. */
+function conversionDiagnostic(
+  conversion: OpenApiDocumentConversion,
+  sourceId: string,
+): ExtractionDiagnostic {
+  const unsupported = conversion.diagnostics.length;
+  return {
+    code: 'OPENAPI_CONVERTED_FROM_SWAGGER2',
+    severity: 'info',
+    message: [
+      'The Swagger 2.0 document was converted to OpenAPI 3.0 for import; evidence points into the original document.',
+      ...conversion.notes,
+      ...(unsupported
+        ? [
+            `${unsupported} construct(s) could not be converted (OPENAPI_SWAGGER2_UNSUPPORTED).`,
+          ]
+        : []),
+    ].join(' '),
+    sourceId,
+    details: {
+      from: conversion.from,
+      to: '3.0',
+      unsupportedCount: unsupported,
+    },
+  };
 }
 
 function evidenceItem(
@@ -166,17 +225,18 @@ export const openApiDocumentProvider: EvidenceProvider = {
         }
       : described;
 
+    const view = conversionView(document, source.id);
     const mapping = mapOpenApiDocument(document.documents, {
       locator: document.locator,
       sourceId: source.id,
       version: document.version,
       pathPrefix: document.pathPrefix,
+      translatePointer: view.translatePointer,
     });
     const diagnostics: ExtractionDiagnostic[] = [
-      ...(await schemaDiagnostics(
-        document.documents.refs.get(`${document.documents.rootLocation}#`),
-        source.id,
-      )),
+      // A converted document is validated as the user wrote it, so violations point into the original.
+      ...(await schemaDiagnostics(view.validated, source.id)),
+      ...view.diagnostics,
       ...mapping.diagnostics.map((diagnostic) => ({
         ...diagnostic,
         sourceId: source.id,
@@ -222,7 +282,7 @@ export const openApiDocumentProvider: EvidenceProvider = {
     diagnostics.unshift({
       code: 'OPENAPI_DOCUMENT_LOADED',
       severity: 'info',
-      message: `Loaded ${candidates.length} operation(s) from an OpenAPI ${document.version} document as declared evidence.`,
+      message: `Loaded ${candidates.length} operation(s) from ${view.label} document as declared evidence.`,
       sourceId: source.id,
       details: {
         operationCount: candidates.length,
@@ -231,6 +291,7 @@ export const openApiDocumentProvider: EvidenceProvider = {
         pathPrefix: mapping.pathPrefix,
       },
     });
+    diagnostics.splice(1, 0, ...view.notices);
     const completeOperations = mapping.operations.filter(
       (operation) => operation.complete,
     ).length;
@@ -244,7 +305,9 @@ export const openApiDocumentProvider: EvidenceProvider = {
       diagnostics,
       completeness: !candidates.length
         ? 'unavailable'
-        : !referenceLimited && completeOperations === mapping.operations.length
+        : !referenceLimited &&
+            !view.diagnostics.length &&
+            completeOperations === mapping.operations.length
           ? 'complete'
           : 'partial',
     };

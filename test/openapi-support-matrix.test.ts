@@ -13,8 +13,12 @@ test('the published OpenAPI support matrix matches executable version and limita
     [/\| OpenAPI 3\.1\.x \| Supported \|/, 'OpenAPI 3.1 support'],
     [/\| OpenAPI 3\.0\.x \| Supported \|/, 'OpenAPI 3.0 support'],
     [
-      /\| Swagger \/ OpenAPI 2\.0 \| Not supported \|[^\n]*OPENAPI_UNSUPPORTED_VERSION/,
-      'Swagger 2 limitation',
+      /\| Swagger \/ OpenAPI 2\.0 \| Supported \|[^\n]*OPENAPI_CONVERTED_FROM_SWAGGER2/,
+      'Swagger 2 conversion',
+    ],
+    [
+      /\| Other Swagger versions or missing `openapi` field \| Not supported \|[^\n]*OPENAPI_UNSUPPORTED_VERSION/,
+      'other version limitation',
     ],
     [
       /\| `minLength`, `maxLength`, `pattern`, `multipleOf`, `exclusiveMinimum\/Maximum` \| Partial \|[^\n]*not imported for parameters/,

@@ -12,8 +12,10 @@ import {
 } from '../evidence/configured-source.js';
 import type { EvidenceProviderRegistry } from '../sources/default-registry.js';
 import { DISCOVERED_FROM_RELATION } from './model.js';
+import { convertSwagger2, SWAGGER2 } from './swagger2.js';
 import {
   documentVersion,
+  type DocumentVersion,
   OpenApiParseError,
   parseSpecification,
 } from './document.js';
@@ -213,7 +215,16 @@ export async function extractSpecification(
       },
     ]);
   }
-  const version = documentVersion(parsed.value);
+  const declared = documentVersion(parsed.value);
+  // Relative references resolve against where the document was actually served after redirects.
+  const location = read.location ?? request.location;
+  const conversion =
+    declared.kind === 'swagger' && declared.declared === '2.0'
+      ? convertSwagger2(parsed.value, location)
+      : undefined;
+  const version: DocumentVersion = conversion
+    ? { kind: 'openapi', version: '3.0', declared: '3.0.3' }
+    : declared;
   if (version.kind !== 'openapi') {
     return unavailableResult(request, parsed.revision, capturedAt, [
       {
@@ -221,21 +232,19 @@ export async function extractSpecification(
         severity: 'error',
         message:
           version.kind === 'swagger'
-            ? `Swagger ${version.declared} documents are not supported; only OpenAPI 3.0 and 3.1 are imported.`
+            ? `Swagger ${version.declared} documents are not supported; only Swagger 2.0 and OpenAPI 3.0 and 3.1 are imported.`
             : `The document does not declare a supported OpenAPI version${version.declared ? ` (found ${version.declared})` : ''}.`,
         suggestion:
           version.kind === 'swagger'
-            ? 'Convert the document to OpenAPI 3.x (for example with swagger2openapi) and configure the converted file.'
+            ? 'Convert the document to Swagger 2.0 or OpenAPI 3.x and configure the converted file.'
             : 'Configure an OpenAPI 3.0 or 3.1 document.',
       },
     ]);
   }
-  // Relative references resolve against where the document was actually served after redirects.
-  const location = read.location ?? request.location;
   const documents = await loadDocumentSet(
     location,
     request.locator,
-    parsed.value,
+    conversion ? conversion.document : parsed.value,
     policy,
     fetcher,
     undefined,
@@ -251,6 +260,17 @@ export async function extractSpecification(
         documents,
         pathPrefix: request.settings?.pathPrefix,
         discoveredFrom: request.discoveredFrom,
+        ...(conversion
+          ? {
+              conversion: {
+                from: SWAGGER2,
+                original: parsed.value,
+                pointers: conversion.pointers,
+                diagnostics: conversion.diagnostics,
+                notes: conversion.notes,
+              },
+            }
+          : {}),
       },
       configuredSource: request.configuredSource,
     },

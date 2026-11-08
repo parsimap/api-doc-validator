@@ -10,11 +10,34 @@ either diagnosed or ignored as noted; nothing unsupported is silently approximat
 |---|---|---|
 | OpenAPI 3.1.x | Supported | JSON Schema 2020-12 type arrays, `examples` arrays, and `$ref` siblings are honored |
 | OpenAPI 3.0.x | Supported | `nullable`, `example`, and 3.0 `$ref` semantics (siblings ignored) |
-| Swagger / OpenAPI 2.0 | Not supported | `OPENAPI_UNSUPPORTED_VERSION`; convert with a tool such as `swagger2openapi` and configure the result |
-| Other or missing `openapi` field | Not supported | `OPENAPI_UNSUPPORTED_VERSION` |
+| Swagger / OpenAPI 2.0 | Supported | Converted to OpenAPI 3.0 before mapping and reported as `OPENAPI_CONVERTED_FROM_SWAGGER2` (info); evidence and diagnostics point into the original Swagger document. See [Swagger 2.0 conversion](#swagger-20-conversion) |
+| Other Swagger versions or missing `openapi` field | Not supported | `OPENAPI_UNSUPPORTED_VERSION` |
 
 Documents are also checked against the official OpenAPI schemas with `@seriousme/openapi-schema-validator`.
-Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction continues.
+Violations are reported as `OPENAPI_SCHEMA_VIOLATION` warnings and extraction continues. A Swagger 2.0 document is
+validated against the Swagger 2.0 schema as written, not after conversion.
+
+## Swagger 2.0 conversion
+
+| Swagger 2.0 construct | Converted to |
+|---|---|
+| `host`, `basePath`, `schemes` | One server per `http`/`https` scheme. Without `schemes`, the scheme the document was fetched with, or `https` for a local file (noted in `OPENAPI_CONVERTED_FROM_SWAGGER2`). Without `host`, `basePath` as a relative server. Server facts point at `/host` (or `/basePath`) |
+| `definitions` | `components.schemas`; `x-nullable` becomes `nullable`, a string `discriminator` becomes `propertyName`, `type: file` becomes a binary string |
+| Reusable `parameters` (`path`, `query`, `header`) | `components.parameters`, with type keywords moved into `schema`; `x-example` becomes `example`; `collectionFormat` `csv`, `multi`, `ssv`, `pipes` become `style`/`explode` |
+| `in: body` parameters | `requestBody` with one entry per `consumes` media type (default `application/json`); `x-examples` become media examples |
+| `in: formData` parameters | One object schema under the form media types of `consumes` (`multipart/form-data` when a parameter is a file, otherwise `application/x-www-form-urlencoded`) |
+| `responses` (operation and reusable) | Response `content` for each `produces` media type (operation level overrides document level), `examples` per media type, and `headers` with schemas |
+| `securityDefinitions` | `basic` becomes `http`/`basic`; `apiKey` is kept; `oauth2` flows `implicit`, `password`, `application`, `accessCode` become 3.0 flows |
+
+Evidence pointers translate back to the Swagger location: a request body points at its `in: body` (or first
+`in: formData`) parameter, `content/<media type>/schema` points at the response's `schema`, and references such as
+`#/parameters/limit` or `x-source-ref: #/definitions/Pet` keep their Swagger form.
+
+Constructs the conversion cannot represent are reported as `OPENAPI_SWAGGER2_UNSUPPORTED` warnings and make the
+import partial: `collectionFormat: tsv` and other serializations OpenAPI 3.0 cannot express, non-HTTP schemes,
+operation-level `schemes`, more than one body parameter or a body mixed with form parameters, parameter and response
+references to other documents, path item `$ref`s, unknown security types, and unknown OAuth2 flows. Documents
+reached through external references are read as they are and are not converted.
 
 ## Input formats
 
