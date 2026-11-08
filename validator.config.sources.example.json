@@ -30,7 +30,17 @@
       "html": {
         "ignoreSelectors": [".announcement-banner"],
         "endpointSelector": ".api-operation",
-        "attributes": { "method": "data-method", "path": "data-path" }
+        "attributes": { "method": "data-method", "path": "data-path" },
+        "selectors": {
+          "sections": { "responseSchema": "[data-role=response-schema]" },
+          "tables": { "responseFields": "table[data-kind=fields]" },
+          "columns": {
+            "responseFields": {
+              "path": "th[data-column=path]",
+              "type": "th[data-column=type]"
+            }
+          }
+        }
       },
       "openapiDiscovery": { "allow": ["https://specs.example.test/"] }
     },

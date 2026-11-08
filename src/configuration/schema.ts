@@ -4,6 +4,7 @@ import {
   HEADING_ROLES,
   PARAMETER_COLUMN_ROLES,
   RESPONSE_COLUMN_ROLES,
+  TABLE_SELECTOR_ROLES,
   type ConfigurationIssue,
 } from './model.js';
 import { readinessConfigurationSchema } from './readiness.js';
@@ -22,6 +23,14 @@ function aliasMap(roles: readonly string[]) {
   } as const;
 }
 
+function selectorMap(roles: readonly string[]) {
+  return {
+    type: 'object',
+    properties: Object.fromEntries(roles.map((role) => [role, nonEmptyString])),
+    additionalProperties: false,
+  } as const;
+}
+
 export const htmlSettingsSchema = {
   type: 'object',
   properties: {
@@ -31,6 +40,22 @@ export const htmlSettingsSchema = {
     headings: aliasMap(HEADING_ROLES),
     tableColumns: aliasMap(PARAMETER_COLUMN_ROLES),
     responseTableColumns: aliasMap(RESPONSE_COLUMN_ROLES),
+    selectors: {
+      type: 'object',
+      properties: {
+        sections: selectorMap(HEADING_ROLES),
+        tables: selectorMap(TABLE_SELECTOR_ROLES),
+        columns: {
+          type: 'object',
+          properties: {
+            parameters: selectorMap(PARAMETER_COLUMN_ROLES),
+            responseFields: selectorMap(RESPONSE_COLUMN_ROLES),
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
     requestExampleSelector: nonEmptyString,
     responseExampleSelector: nonEmptyString,
     attributes: {

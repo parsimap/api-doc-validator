@@ -187,6 +187,26 @@ test('Redoc spec-url, Redoc.init, and bundled redoc state are discovered', async
   assert.equal(bundled.candidates[0].pattern, '__redoc_state.spec.data');
 });
 
+test('GitBook OpenAPI source links are discovered without treating the page as Docusaurus', async () => {
+  const result = await discoverSpecifications(
+    {
+      url: `${pageBase}gitbook.html`,
+      html: `<main><div class="openapi-operation openapi-block"></div>
+        <a href="./openapi-spec.yml">openapi-spec.yml</a></main>`,
+    },
+    { fetcher: fixtureFetcher() },
+  );
+  assert.deepEqual(result.frameworks, ['gitbook']);
+  assert.deepEqual(
+    result.candidates.map((candidate) => [
+      candidate.framework,
+      candidate.url,
+      candidate.pattern,
+    ]),
+    [['gitbook', `${pageBase}openapi-spec.yml`, 'GitBook OpenAPI source link']],
+  );
+});
+
 test('client-only bootstrap values produce an actionable diagnostic', async () => {
   const result = await discoverSpecifications(
     await page('swagger-dynamic.html'),

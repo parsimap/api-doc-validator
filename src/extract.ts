@@ -40,7 +40,7 @@ interface Cell {
 interface ParsedTable {
   index: number;
   heading: string;
-  role: 'parameters' | 'response' | 'application-status';
+  role: 'parameters' | 'response' | 'application-status' | 'unclassified';
   headers: string[];
   rawHeaders: string[];
   rows: Cell[][];
@@ -74,6 +74,18 @@ interface DiscoveredEndpoint extends Endpoint {
 interface BehavioralStatement {
   text: string;
   evidence: Evidence;
+}
+
+interface SelectorMatchIssue {
+  kind: 'section' | 'table' | 'column';
+  role?: string;
+  selector?: string;
+  roles?: string[];
+}
+
+interface SelectorMatchSummary {
+  unmatched: SelectorMatchIssue[];
+  overlaps: SelectorMatchIssue[];
 }
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
@@ -212,6 +224,57 @@ function nearestHeading($: CheerioAPI, el: AnyNode): string {
   return '';
 }
 
+function scopedMatches($: CheerioAPI, selector: string): AnyNode[] {
+  const root = ($('main').length ? $('main') : $('body')).first();
+  return root.find(selector).addBack(selector).toArray();
+}
+
+function outermost(elements: AnyNode[], $: CheerioAPI): AnyNode[] {
+  return elements.filter(
+    (element) =>
+      !elements.some(
+        (other) => other !== element && $.contains(other, element),
+      ),
+  );
+}
+
+function selectorMatchesByRole(
+  $: CheerioAPI,
+  kind: SelectorMatchIssue['kind'],
+  selectors: Record<string, string | undefined>,
+  summary: SelectorMatchSummary,
+): {
+  byRole: Map<string, Set<AnyNode>>;
+  rolesByElement: Map<AnyNode, string[]>;
+  matchedRoles: Set<string>;
+} {
+  const byRole = new Map<string, Set<AnyNode>>();
+  const rolesByElement = new Map<AnyNode, string[]>();
+  const matchedRoles = new Set<string>();
+  for (const [role, selector] of Object.entries(selectors)) {
+    if (!selector) continue;
+    const matches = scopedMatches($, selector);
+    if (!matches.length) {
+      summary.unmatched.push({ kind, role, selector });
+      continue;
+    }
+    matchedRoles.add(role);
+    const selected = new Set(matches);
+    byRole.set(role, selected);
+    for (const element of selected)
+      rolesByElement.set(element, [
+        ...(rolesByElement.get(element) ?? []),
+        role,
+      ]);
+  }
+  for (const [element, roles] of rolesByElement) {
+    if (roles.length < 2) continue;
+    summary.overlaps.push({ kind, roles: [...roles].sort() });
+    for (const role of roles) byRole.get(role)?.delete(element);
+  }
+  return { byRole, rolesByElement, matchedRoles };
+}
+
 function normalizeType(value?: string): string | undefined {
   const t = normalizeWhitespace(value).toLowerCase();
   if (!t) return undefined;
@@ -306,11 +369,32 @@ function isApplicationStatusTable(headers: string[]): boolean {
   return STATUS_VALUE_HEADER.test(headers[0] ?? '');
 }
 
+// eslint-disable-next-line complexity,max-lines-per-function -- one precedence pass assigns selector, alias, and heuristic table roles together
 function parseTables(
   $: CheerioAPI,
   settings: HtmlExtractionSettings,
+  selectorSummary: SelectorMatchSummary,
 ): ParsedTable[] {
   const tables: ParsedTable[] = [];
+  const tableSelectors = selectorMatchesByRole(
+    $,
+    'table',
+    settings.selectors?.tables ?? {},
+    selectorSummary,
+  );
+  const parameterColumnSelectors = selectorMatchesByRole(
+    $,
+    'column',
+    settings.selectors?.columns?.parameters ?? {},
+    selectorSummary,
+  );
+  const responseColumnSelectors = selectorMatchesByRole(
+    $,
+    'column',
+    settings.selectors?.columns?.responseFields ?? {},
+    selectorSummary,
+  );
+  // eslint-disable-next-line max-lines-per-function -- one table is classified and normalized without duplicating its DOM traversal
   $('table').each((index, table) => {
     const rows: Cell[][] = [];
     $(table)
@@ -332,16 +416,84 @@ function parseTables(
     const rawHeaders = rows[0].map((c) => c.text);
     const heading = nearestHeading($, table);
     const responseSection = isResponseTableHeading(heading, settings);
-    const headers = rawHeaders.map((header) =>
+    const heuristicHeaders = rawHeaders.map((header) =>
       responseSection
         ? canonicalResponseHeader(header, settings.responseTableColumns)
         : canonicalHeader(header, settings.tableColumns),
     );
-    const role = responseSection
-      ? isApplicationStatusTable(headers)
+    const inferredRole = responseSection
+      ? isApplicationStatusTable(heuristicHeaders)
         ? 'application-status'
         : 'response'
       : 'parameters';
+    const configuredRoles = [
+      ['parameters', 'parameters'],
+      ['responseFields', 'response'],
+      ['applicationStatuses', 'application-status'],
+    ] as const;
+    const selectedRoles = configuredRoles.filter(([configuredRole]) =>
+      [...(tableSelectors.byRole.get(configuredRole) ?? [])].some(
+        (element) =>
+          element === table ||
+          $.contains(element, table) ||
+          $.contains(table, element),
+      ),
+    );
+    const inferredConfiguredRole =
+      inferredRole === 'response'
+        ? 'responseFields'
+        : inferredRole === 'application-status'
+          ? 'applicationStatuses'
+          : 'parameters';
+    const role =
+      selectedRoles.length === 1
+        ? selectedRoles[0][1]
+        : selectedRoles.length > 1 ||
+            tableSelectors.matchedRoles.has(inferredConfiguredRole)
+          ? 'unclassified'
+          : inferredRole;
+    if (selectedRoles.length > 1)
+      selectorSummary.overlaps.push({
+        kind: 'table',
+        roles: selectedRoles.map(([selectedRole]) => selectedRole),
+      });
+
+    const headerElements = $(table).find('tr').first().find('th,td').toArray();
+    const columnSelectors =
+      role === 'response'
+        ? responseColumnSelectors
+        : role === 'parameters'
+          ? parameterColumnSelectors
+          : undefined;
+    const headers = rawHeaders.map((header, headerIndex) => {
+      if (!columnSelectors)
+        return role === 'response'
+          ? canonicalResponseHeader(header, settings.responseTableColumns)
+          : canonicalHeader(header, settings.tableColumns);
+      const headerElement = headerElements[headerIndex];
+      const selected = [...columnSelectors.byRole.entries()]
+        .filter(([, elements]) =>
+          [...elements].some(
+            (element) =>
+              element === headerElement ||
+              $.contains(element, headerElement) ||
+              $.contains(headerElement, element),
+          ),
+        )
+        .map(([selectedRole]) => selectedRole);
+      if (selected.length === 1) return selected[0];
+      if (selected.length > 1) {
+        selectorSummary.overlaps.push({ kind: 'column', roles: selected });
+        return normalizedLabel(header);
+      }
+      const fallback =
+        role === 'response'
+          ? canonicalResponseHeader(header, settings.responseTableColumns)
+          : canonicalHeader(header, settings.tableColumns);
+      return columnSelectors.matchedRoles.has(fallback)
+        ? normalizedLabel(header)
+        : fallback;
+    });
     tables.push({
       index,
       heading,
@@ -495,11 +647,20 @@ function getInlineCode($: CheerioAPI): CodeText[] {
     .filter((item): item is CodeText => Boolean(item));
 }
 
-function collectSemanticTokens($: CheerioAPI): SemanticToken[] {
-  const root = $('main').first()[0] ?? $('body').first()[0];
+// eslint-disable-next-line max-lines-per-function -- one recursive DOM walk keeps token ordering and list depth together
+function collectSemanticTokens(
+  $: CheerioAPI,
+  roots?: AnyNode[],
+): SemanticToken[] {
+  const semanticRoots =
+    roots ??
+    ([$('main').first()[0] ?? $('body').first()[0]].filter(
+      Boolean,
+    ) as AnyNode[]);
   const tokens: SemanticToken[] = [];
-  if (!root) return tokens;
+  if (!semanticRoots.length) return tokens;
 
+  // eslint-disable-next-line complexity -- tag-specific tokenization stays in one recursive traversal
   function walk(
     node: AnyNode,
     context: { listDepth: number } = { listDepth: 0 },
@@ -569,8 +730,30 @@ function collectSemanticTokens($: CheerioAPI): SemanticToken[] {
     for (const child of node.children ?? []) walk(child, nextContext);
   }
 
-  walk(root);
+  for (const root of semanticRoots) walk(root);
   return tokens;
+}
+
+function selectedSectionTokens(
+  $: CheerioAPI,
+  settings: HtmlExtractionSettings,
+  summary: SelectorMatchSummary,
+): Map<HeadingRole, SemanticToken[]> {
+  const selections = selectorMatchesByRole(
+    $,
+    'section',
+    settings.selectors?.sections ?? {},
+    summary,
+  );
+  const out = new Map<HeadingRole, SemanticToken[]>();
+  for (const [role, elements] of selections.byRole) {
+    if (!selections.matchedRoles.has(role)) continue;
+    out.set(
+      role as HeadingRole,
+      collectSemanticTokens($, outermost([...elements], $)),
+    );
+  }
+  return out;
 }
 
 function sectionTokens(
@@ -595,19 +778,17 @@ function sectionTokens(
 function semanticParameters(
   tokens: SemanticToken[],
   settings: HtmlExtractionSettings,
+  selected: Map<HeadingRole, SemanticToken[]>,
 ): { parameters: ParameterContract[]; sectionsPresent: boolean } {
-  const generalTokens = sectionTokens(
-    tokens,
-    headingMatcher('request', settings),
-  );
-  const requiredTokens = sectionTokens(
-    tokens,
-    headingMatcher('requiredParameters', settings),
-  );
-  const optionalTokens = sectionTokens(
-    tokens,
-    headingMatcher('optionalParameters', settings),
-  );
+  const generalTokens =
+    selected.get('request') ??
+    sectionTokens(tokens, headingMatcher('request', settings));
+  const requiredTokens =
+    selected.get('requiredParameters') ??
+    sectionTokens(tokens, headingMatcher('requiredParameters', settings));
+  const optionalTokens =
+    selected.get('optionalParameters') ??
+    sectionTokens(tokens, headingMatcher('optionalParameters', settings));
   const general = parseParameterTokenSection(generalTokens, undefined).map(
     (p) => ({
       ...p,
@@ -645,11 +826,11 @@ function semanticParameters(
 function semanticResponseFields(
   tokens: SemanticToken[],
   settings: HtmlExtractionSettings,
+  selected: Map<HeadingRole, SemanticToken[]>,
 ): { fields: ResponseField[]; sectionPresent: boolean } {
-  const responseTokens = sectionTokens(
-    tokens,
-    headingMatcher('responseSchema', settings),
-  );
+  const responseTokens =
+    selected.get('responseSchema') ??
+    sectionTokens(tokens, headingMatcher('responseSchema', settings));
   const fields = parseResponseFieldTokenSection(responseTokens).map((f) => ({
     ...f,
     evidence: { class: 'documented', source: 'section:response-structure' },
@@ -835,14 +1016,18 @@ function isBareOrigin(url: string): boolean {
 function extractExamples(
   codeBlocks: CodeText[],
   pageUrl: string,
+  apiBaseUrl?: string | null,
 ): { requests: RequestExample[]; responses: ResponseExample[] } {
   const requests: RequestExample[] = [];
   const responses: ResponseExample[] = [];
   for (const block of codeBlocks) {
     const request =
-      block.requestCandidate === false ? null : parseRequestCode(block.text);
+      block.requestCandidate === false
+        ? null
+        : parseRequestCode(block.text, { apiBaseUrl });
     if (request) {
-      if (request.source === 'url' && isBareOrigin(request.url)) continue;
+      if (request.source === 'inferred-get' && isBareOrigin(request.url))
+        continue;
       if (request.url.startsWith('/'))
         request.url = new URL(request.url, pageUrl).toString();
       requests.push({
@@ -1043,6 +1228,168 @@ function tableResponseFields(tables: ParsedTable[]): ResponseField[] {
   return fields;
 }
 
+function gitBookExample(
+  $: CheerioAPI,
+  presentation: AnyNode,
+): string | undefined {
+  const element = $(presentation).find('.openapi-schema-example').first();
+  const code = normalizeWhitespace(element.find('code').first().text());
+  if (code) return code;
+  return (
+    normalizeWhitespace(element.text()).replace(/^example:\s*/i, '') ||
+    undefined
+  );
+}
+
+function gitBookType(
+  $: CheerioAPI,
+  presentation: AnyNode,
+): {
+  normalized?: string;
+  raw?: string;
+} {
+  const raw = normalizeWhitespace(
+    $(presentation).find('.openapi-schema-type').first().text(),
+  ).split(' · ')[0];
+  return { raw: raw || undefined, normalized: normalizeType(raw) };
+}
+
+/** Structured fields rendered by GitBook's OpenAPI block, kept local to the operation block. */
+function gitBookOpenApiParameters($: CheerioAPI): ParameterContract[] {
+  const parameters: ParameterContract[] = [];
+  $('.openapi-section.openapi-parameters').each((sectionIndex, section) => {
+    const heading = normalizeWhitespace(
+      $(section).find('.openapi-parameters-header-content').first().text(),
+    );
+    const location = /path/i.test(heading)
+      ? 'path'
+      : /header/i.test(heading)
+        ? 'header'
+        : /body|payload/i.test(heading)
+          ? 'body'
+          : 'query';
+    $(section)
+      .find('.openapi-schema-presentation')
+      .each((fieldIndex, presentation) => {
+        const name = normalizeWhitespace(
+          $(presentation).find('.openapi-schema-propertyname').first().text(),
+        );
+        if (!name || parameters.some((parameter) => parameter.name === name))
+          return;
+        const type = gitBookType($, presentation);
+        parameters.push({
+          name,
+          type: type.normalized,
+          rawType: type.raw,
+          location,
+          required:
+            $(presentation).find('.openapi-schema-required').length > 0
+              ? true
+              : $(presentation).find('.openapi-schema-optional').length > 0
+                ? false
+                : undefined,
+          description:
+            normalizeWhitespace(
+              $(presentation)
+                .find('.openapi-schema-description')
+                .first()
+                .text(),
+            ) || undefined,
+          example: gitBookExample($, presentation),
+          evidence: {
+            class: 'documented',
+            source: `gitbook:parameter:${sectionIndex}:${fieldIndex}`,
+            heading,
+          },
+        });
+      });
+  });
+  return parameters;
+}
+
+function gitBookPresentationName($: CheerioAPI, presentation: AnyNode): string {
+  return normalizeWhitespace(
+    $(presentation).find('.openapi-schema-propertyname').first().text(),
+  );
+}
+
+function gitBookPresentationSegment(
+  $: CheerioAPI,
+  presentation: AnyNode,
+): string {
+  const name = gitBookPresentationName($, presentation);
+  return gitBookType($, presentation).normalized === 'array'
+    ? `${name}[]`
+    : name;
+}
+
+function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
+  const responseGroups = $('.openapi-section.openapi-responses').find(
+    '.openapi-disclosure-group',
+  );
+  const successful = responseGroups
+    .filter(
+      (_, group) => $(group).find('.openapi-statuscode-success').length > 0,
+    )
+    .first();
+  const response = successful.length ? successful : responseGroups.first();
+  if (!response.length) return [];
+  const fields: ResponseField[] = [];
+  response.find('.openapi-schema-presentation').each((index, presentation) => {
+    const name = gitBookPresentationName($, presentation);
+    if (!name) return;
+    const segments: string[] = [];
+    for (const disclosure of $(presentation)
+      .parents('.openapi-disclosure')
+      .toArray()
+      .reverse()) {
+      const ancestorPresentation = $(disclosure)
+        .children('.openapi-disclosure-trigger')
+        .find('.openapi-schema-presentation')
+        .first()[0];
+      if (!ancestorPresentation || ancestorPresentation === presentation)
+        continue;
+      const segment = gitBookPresentationSegment($, ancestorPresentation);
+      if (segment) segments.push(segment);
+    }
+    const ownSegment = gitBookPresentationSegment($, presentation);
+    if (!ownSegment) return;
+    segments.push(ownSegment);
+    const path = canonicalPath(segments.join('.'));
+    const type = gitBookType($, presentation);
+    const key = `${path}|${type.normalized ?? ''}`;
+    if (fields.some((field) => `${field.path}|${field.type ?? ''}` === key))
+      return;
+    fields.push({
+      name,
+      type: type.normalized,
+      rawType: type.raw,
+      required:
+        $(presentation).find('.openapi-schema-required').length > 0
+          ? true
+          : $(presentation).find('.openapi-schema-optional').length > 0
+            ? false
+            : undefined,
+      description:
+        normalizeWhitespace(
+          $(presentation).find('.openapi-schema-description').first().text(),
+        ) || undefined,
+      example: normalizeDocumentedValue(
+        gitBookExample($, presentation),
+        type.normalized,
+      ),
+      path,
+      pathConfidence: 'explicit',
+      evidence: {
+        class: 'documented',
+        source: `gitbook:response-field:${index}`,
+        heading: 'Responses',
+      },
+    });
+  });
+  return fields;
+}
+
 export interface PreparedDocumentationPage {
   page: DocumentationPage;
   /** Whether a configured content selector matched; undefined when none is configured. */
@@ -1118,6 +1465,8 @@ export function extractDocumentationPage(
 export interface ExtractionHints {
   /** Explicit endpoint identity declared by the page structure, such as endpoint-block attributes. */
   endpoint?: { method: string; path: string; source: string };
+  /** Configured API root used to admit method-less request examples. */
+  apiBaseUrl?: string | null;
 }
 
 const TEXT_BLOCKS =
@@ -1158,10 +1507,15 @@ export function extractPreparedDocumentationPage(
   const text = normalizeWhitespace(
     $('main').length ? $('main').text() : $('body').text(),
   );
+  const selectorSummary: SelectorMatchSummary = {
+    unmatched: [],
+    overlaps: [],
+  };
   const codeBlocks = getCodeBlocks($, settings);
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
-  const examples = extractExamples(codeBlocks, page.url);
+  const selectedSections = selectedSectionTokens($, settings, selectorSummary);
+  const examples = extractExamples(codeBlocks, page.url, hints.apiBaseUrl);
   const endpointText = blockSeparatedText($);
   const endpoint: DiscoveredEndpoint | null = hints.endpoint
     ? {
@@ -1172,13 +1526,18 @@ export function extractPreparedDocumentationPage(
         alternatives: [],
       }
     : discoverEndpoint(endpointText, codeBlocks, inlineCode, examples.requests);
-  const tables = parseTables($, settings);
+  const tables = parseTables($, settings, selectorSummary);
 
-  const semanticParamResult = semanticParameters(tokens, settings);
+  const semanticParamResult = semanticParameters(
+    tokens,
+    settings,
+    selectedSections,
+  );
+  const gitBookParameters = gitBookOpenApiParameters($);
   const semanticParams = semanticParamResult.parameters;
   const tableParams = tableParameters(tables);
-  const parameters: ParameterContract[] = [...semanticParams];
-  for (const p of tableParams)
+  const parameters: ParameterContract[] = [...gitBookParameters];
+  for (const p of [...semanticParams, ...tableParams])
     if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
 
   if (endpoint) {
@@ -1242,10 +1601,15 @@ export function extractPreparedDocumentationPage(
     }
   }
 
-  const responseResult = semanticResponseFields(tokens, settings);
+  const responseResult = semanticResponseFields(
+    tokens,
+    settings,
+    selectedSections,
+  );
+  const gitBookResponseFields = gitBookOpenApiResponseFields($);
   const responseTableFields = tableResponseFields(tables);
-  const responseFields = [...responseResult.fields];
-  for (const field of responseTableFields) {
+  const responseFields = [...gitBookResponseFields];
+  for (const field of [...responseResult.fields, ...responseTableFields]) {
     if (
       !responseFields.some(
         (existing) =>
@@ -1277,10 +1641,13 @@ export function extractPreparedDocumentationPage(
     parameters,
     responseFields,
   );
-  const hasSectionedParams = semanticParamResult.sectionsPresent;
+  const hasSectionedParams =
+    semanticParamResult.sectionsPresent || gitBookParameters.length > 0;
   const responseTables = tables.filter((table) => table.role === 'response');
   const hasSectionedResponse =
-    responseResult.sectionPresent || responseTables.length > 0;
+    responseResult.sectionPresent ||
+    responseTables.length > 0 ||
+    gitBookResponseFields.length > 0;
   const unresolvedResponsePaths = responseFields.filter(
     (f) => !f.synthetic && (!f.path || f.pathConfidence === 'unresolved'),
   ).length;
@@ -1344,16 +1711,25 @@ export function extractPreparedDocumentationPage(
       title,
       textLength: text.length,
       staticContentLikelyIncomplete: text.length < 200,
+      configuredStructure:
+        selectorSummary.unmatched.length || selectorSummary.overlaps.length
+          ? { roleSelectors: selectorSummary }
+          : undefined,
       format:
-        hasSectionedParams || responseResult.sectionPresent
-          ? 'sectioned-api'
-          : tables.length
-            ? 'table-api'
-            : 'generic',
+        gitBookParameters.length || gitBookResponseFields.length
+          ? 'gitbook-openapi'
+          : hasSectionedParams || responseResult.sectionPresent
+            ? 'sectioned-api'
+            : tables.length
+              ? 'table-api'
+              : 'generic',
       formatEvidence: {
         parameterSections: hasSectionedParams,
         responseStructureSection: hasSectionedResponse,
         responseTables: responseTables.length,
+        gitbookOpenApi: Boolean(
+          gitBookParameters.length || gitBookResponseFields.length,
+        ),
       },
       tables: tables.map((t) => ({
         heading: t.heading,

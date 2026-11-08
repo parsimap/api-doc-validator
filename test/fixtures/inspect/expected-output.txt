@@ -32,7 +32,7 @@ Diagnostics:
   - [warning] UNSUPPORTED_PARAMETER_TABLE_HEADERS: 1 parameter-like table(s) did not expose a recognized name column.
   - [warning] RESPONSE_HIERARCHY_UNAVAILABLE: A response-structure section was found, but no response field hierarchy could be reconstructed.
 Suggested actions:
-  - REQUEST_EXAMPLE_UNPARSED: Provide a complete cURL or METHOD URL example, restrict html.requestExampleSelector, or create an adapter for the request format.
+  - REQUEST_EXAMPLE_UNPARSED: Provide a supported cURL, HTTPie, METHOD URL, or origin-bounded URL example; restrict html.requestExampleSelector; or create an adapter.
   - RESPONSE_HIERARCHY_UNAVAILABLE: Document explicit field paths or nested lists, configure response table aliases, or create an adapter.
   - RESPONSE_SCHEMA_UNAVAILABLE: Configure response field selectors (html.headings.responseSchema or html.responseTableColumns) or create an adapter.
   - UNSUPPORTED_PARAMETER_TABLE_HEADERS: Configure html.tableColumns aliases for the parameter table headers.

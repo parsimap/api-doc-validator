@@ -6,6 +6,7 @@ import {
   RESPONSE_COLUMN_ROLES,
   type ConfigurationIssue,
   type HtmlExtractionSettings,
+  type HtmlRoleSelectors,
   type ProfileDefinition,
 } from './model.js';
 
@@ -151,6 +152,43 @@ function mergeAliases<Role extends string>(
   return out;
 }
 
+function mergeSelectors<Role extends string>(
+  base: Partial<Record<Role, string>> | undefined,
+  override: Partial<Record<Role, string>> | undefined,
+): Partial<Record<Role, string>> | undefined {
+  if (!base && !override) return undefined;
+  return { ...base, ...override };
+}
+
+function mergeRoleSelectors(
+  base: HtmlRoleSelectors | undefined,
+  override: HtmlRoleSelectors | undefined,
+): HtmlRoleSelectors | undefined {
+  if (!base && !override) return undefined;
+  const columns =
+    base?.columns || override?.columns
+      ? Object.fromEntries(
+          Object.entries({
+            parameters: mergeSelectors(
+              base?.columns?.parameters,
+              override?.columns?.parameters,
+            ),
+            responseFields: mergeSelectors(
+              base?.columns?.responseFields,
+              override?.columns?.responseFields,
+            ),
+          }).filter(([, value]) => value !== undefined),
+        )
+      : undefined;
+  return Object.fromEntries(
+    Object.entries({
+      sections: mergeSelectors(base?.sections, override?.sections),
+      tables: mergeSelectors(base?.tables, override?.tables),
+      columns,
+    }).filter(([, value]) => value !== undefined),
+  ) as HtmlRoleSelectors;
+}
+
 /**
  * Layers HTML settings. Selectors in the override replace the base; ignored regions and
  * aliases accumulate so a source can extend a profile's vocabulary without restating it.
@@ -175,6 +213,7 @@ export function mergeHtmlSettings(
       base.responseTableColumns,
       override.responseTableColumns,
     ),
+    selectors: mergeRoleSelectors(base.selectors, override.selectors),
     requestExampleSelector:
       override.requestExampleSelector ?? base.requestExampleSelector,
     responseExampleSelector:
@@ -274,6 +313,27 @@ function selectorIssue(
   }
 }
 
+function validateRoleSelectors(
+  settings: HtmlExtractionSettings,
+  path: string,
+): ConfigurationIssue[] {
+  const groups = [
+    ['sections', settings.selectors?.sections],
+    ['tables', settings.selectors?.tables],
+    ['columns.parameters', settings.selectors?.columns?.parameters],
+    ['columns.responseFields', settings.selectors?.columns?.responseFields],
+  ] as const;
+  return groups.flatMap(([group, selectors]) =>
+    Object.entries(selectors ?? {}).flatMap(([role, selector]) => {
+      const issue = selectorIssue(
+        selector,
+        `${path}.selectors.${group}.${role}`,
+      );
+      return issue ? [issue] : [];
+    }),
+  );
+}
+
 export function validateHtmlSettings(
   settings: HtmlExtractionSettings | undefined,
   path: string,
@@ -296,6 +356,7 @@ export function validateHtmlSettings(
     const issue = selectorIssue(selector, `${path}.ignoreSelectors.${index}`);
     if (issue) issues.push(issue);
   }
+  issues.push(...validateRoleSelectors(settings, path));
   for (const [key, attribute] of Object.entries(settings.attributes ?? {})) {
     if (!/^[A-Za-z_][\w.:-]*$/.test(attribute))
       issues.push({

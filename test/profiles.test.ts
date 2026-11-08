@@ -247,6 +247,46 @@ test('gitbook profile extracts the page and excludes navigation, outline, and fo
   );
 });
 
+test('GitBook OpenAPI blocks yield block-local structured operation contracts', async () => {
+  const result = await extract(
+    await fixture('gitbook', 'openapi-reference'),
+    BUILT_IN_PROFILES.gitbook.html,
+  );
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/v1/items', 'operation:get:/v1/items/{itemId}'],
+  );
+  const [list, get] = result.operationCandidates.map(
+    (candidate) => candidate.contract,
+  );
+  assert.deepEqual(parameterSummary(list), [
+    {
+      name: 'limit',
+      location: 'query',
+      type: 'integer',
+      required: false,
+    },
+  ]);
+  assert.deepEqual(fieldSummary(list), [
+    ['items[]', 'explicit', 'array'],
+    ['items[].id', 'explicit', 'string'],
+  ]);
+  assert.deepEqual(parameterSummary(get), [
+    {
+      name: 'itemId',
+      location: 'path',
+      type: 'string',
+      required: true,
+    },
+  ]);
+  assert.deepEqual(fieldSummary(get), [['id', 'explicit', 'string']]);
+  assert.ok(
+    result.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'MULTIPLE_ENDPOINT_BLOCKS',
+    ),
+  );
+});
+
 test('generic profile pages with endpoint blocks yield multiple operations without collision', async () => {
   const result = await extract(
     await fixture('generic', 'routes'),

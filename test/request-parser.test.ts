@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCurl, parseRequestCode } from '../src/request-parser.js';
+import {
+  parseCurl,
+  parseHttpie,
+  parseRequestCode,
+} from '../src/request-parser.js';
 
 test('parses supported curl forms without inventing request data', () => {
   const cases = [
@@ -82,19 +86,89 @@ test('curl --get retains repeated query keys and repeated data arguments', () =>
   assert.equal(request?.body, undefined);
 });
 
-test('direct method and bare URL syntax have explicit source classifications', () => {
+test('direct method and origin-bounded inferred GET syntax have explicit source classifications', () => {
   assert.deepEqual(parseRequestCode('PATCH /v1/items'), {
     method: 'PATCH',
     url: '/v1/items',
     headers: {},
     source: 'method-url',
   });
-  assert.deepEqual(parseRequestCode('https://api.example.test/v1/items'), {
+  assert.deepEqual(
+    parseRequestCode('https://api.example.test/v1/items', {
+      apiBaseUrl: 'https://api.example.test/v1/',
+    }),
+    {
+      method: 'GET',
+      url: 'https://api.example.test/v1/items',
+      headers: {},
+      source: 'inferred-get',
+    },
+  );
+  assert.deepEqual(
+    parseRequestCode('/v1/items', {
+      apiBaseUrl: 'https://api.example.test/v1/',
+    }),
+    {
+      method: 'GET',
+      url: 'https://api.example.test/v1/items',
+      headers: {},
+      source: 'inferred-get',
+    },
+  );
+  assert.equal(parseRequestCode('https://api.example.test/v1/items'), null);
+  assert.equal(
+    parseRequestCode('https://other.example.test/v1/items', {
+      apiBaseUrl: 'https://api.example.test/v1/',
+    }),
+    null,
+  );
+  assert.equal(
+    parseRequestCode('/outside', {
+      apiBaseUrl: 'https://api.example.test/v1/',
+    }),
+    null,
+  );
+  assert.equal(
+    parseRequestCode('https://api.example.test/v1/{item}', {
+      apiBaseUrl: 'https://api.example.test/v1/',
+    })?.source,
+    'inferred-get',
+  );
+});
+
+test('parses the documented conservative HTTPie subset', () => {
+  assert.deepEqual(
+    parseHttpie(
+      `https PATCH api.example.test/items q==tea X-Trace:abc name=widget count:=2 enabled:=true`,
+    ),
+    {
+      method: 'PATCH',
+      url: 'https://api.example.test/items?q=tea',
+      headers: { 'X-Trace': 'abc' },
+      body: { name: 'widget', count: 2, enabled: true },
+      source: 'httpie',
+    },
+  );
+  assert.deepEqual(parseHttpie('http :8080/health'), {
     method: 'GET',
-    url: 'https://api.example.test/v1/items',
+    url: 'http://localhost:8080/health',
     headers: {},
-    source: 'url',
+    source: 'httpie',
   });
+});
+
+test('HTTPie parsing rejects unsupported, ambiguous, and shell-sensitive tokens', () => {
+  for (const source of [
+    'http --offline api.example.test/items',
+    'http --session=mine api.example.test/items',
+    'http api.example.test/items file@payload.json',
+    'http api.example.test/items value=$TOKEN',
+    'http api.example.test/items value=${TOKEN}',
+    'http api.example.test/items value=$(whoami)',
+    'http api.example.test/items unknown-token',
+    'http api.example.test/items count:=not-json',
+  ])
+    assert.equal(parseHttpie(source), null, source);
 });
 
 test('curl parser conservatively refuses malformed commands', () => {

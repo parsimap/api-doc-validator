@@ -132,6 +132,7 @@ export async function extractDocumentationPage(
           'swagger-ui': 'Swagger UI',
           scalar: 'Scalar',
           'docusaurus-openapi-docs': 'Docusaurus OpenAPI Docs',
+          gitbook: 'GitBook',
         }[candidate.framework]
       } specification through ${candidate.pattern}.`,
       details: {

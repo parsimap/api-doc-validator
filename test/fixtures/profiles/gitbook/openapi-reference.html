@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta name="generator" content="GitBook (11.2.0)" />
+    <title>Reference | Example API</title>
+  </head>
+  <body>
+    <main data-gitbook-page="reference">
+      <h1>Reference</h1>
+      <div class="openapi-operation openapi-block">
+        <div class="openapi-summary">
+          <h3>List items</h3>
+          <div class="openapi-path">
+            <span class="openapi-method openapi-method-get">get</span>
+            <span class="openapi-path-title"
+              ><span class="openapi-path-server">https://api.example.test</span
+              ><span>/v1/items</span></span
+            >
+          </div>
+        </div>
+        <div class="openapi-section openapi-parameters">
+          <div class="openapi-parameters-header-content">Query parameters</div>
+          <div class="openapi-schema-presentation">
+            <span class="openapi-schema-propertyname">limit</span>
+            <span class="openapi-schema-type">integer</span>
+            <span class="openapi-schema-optional">Optional</span>
+            <span class="openapi-schema-example">Example: <code>10</code></span>
+          </div>
+        </div>
+        <div class="openapi-section openapi-responses">
+          <div class="openapi-disclosure-group">
+            <span class="openapi-statuscode-success">200</span>
+            <div class="openapi-responsebody">
+              <div class="openapi-disclosure">
+                <button class="openapi-disclosure-trigger">
+                  <span class="openapi-schema-presentation">
+                    <span class="openapi-schema-propertyname">items</span>
+                    <span class="openapi-schema-type">object[]</span>
+                    <span class="openapi-schema-required">Required</span>
+                  </span>
+                </button>
+                <div class="openapi-schema-properties">
+                  <div class="openapi-schema-presentation">
+                    <span class="openapi-schema-propertyname">id</span>
+                    <span class="openapi-schema-type">string</span>
+                    <span class="openapi-schema-required">Required</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="openapi-operation openapi-block">
+        <div class="openapi-summary">
+          <h3>Get item</h3>
+          <div class="openapi-path">
+            <span class="openapi-method openapi-method-get">get</span>
+            <span class="openapi-path-title"
+              ><span class="openapi-path-server">https://api.example.test</span
+              ><span>/v1/items/</span
+              ><span class="openapi-path-variable">{itemId}</span></span
+            >
+          </div>
+        </div>
+        <div class="openapi-section openapi-parameters">
+          <div class="openapi-parameters-header-content">Path parameters</div>
+          <div class="openapi-schema-presentation">
+            <span class="openapi-schema-propertyname">itemId</span>
+            <span class="openapi-schema-type">string</span>
+            <span class="openapi-schema-required">Required</span>
+          </div>
+        </div>
+        <div class="openapi-section openapi-responses">
+          <div class="openapi-disclosure-group">
+            <span class="openapi-statuscode-success">200</span>
+            <div class="openapi-responsebody">
+              <div class="openapi-schema-presentation">
+                <span class="openapi-schema-propertyname">id</span>
+                <span class="openapi-schema-type">string</span>
+                <span class="openapi-schema-required">Required</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

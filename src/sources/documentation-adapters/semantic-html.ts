@@ -206,6 +206,19 @@ interface ExtractionSourceSummary {
     requestCandidate?: boolean;
   }>;
   staticContentLikelyIncomplete?: boolean;
+  configuredStructure?: {
+    roleSelectors?: {
+      unmatched?: Array<{
+        kind?: 'section' | 'table' | 'column';
+        role?: string;
+        selector?: string;
+      }>;
+      overlaps?: Array<{
+        kind?: 'section' | 'table' | 'column';
+        roles?: string[];
+      }>;
+    };
+  };
 }
 
 const HTTP_METHODS = new Set([
@@ -233,7 +246,8 @@ function endpointBlockPages(
   const pathAttribute = settings.attributes?.path ?? 'data-path';
   const configured = Boolean(settings.endpointSelector);
   const matched = $(
-    settings.endpointSelector ?? `[${methodAttribute}][${pathAttribute}]`,
+    settings.endpointSelector ??
+      `[${methodAttribute}][${pathAttribute}], .openapi-operation.openapi-block`,
   ).toArray();
   // Nested containers describe the same endpoint block; keep the outermost match.
   const elements = matched.filter(
@@ -241,8 +255,22 @@ function endpointBlockPages(
       !matched.some((other) => other !== element && $.contains(other, element)),
   );
   const pages = elements.flatMap((element) => {
-    const method = String($(element).attr(methodAttribute) ?? '').toUpperCase();
-    const endpointPath = String($(element).attr(pathAttribute) ?? '');
+    const gitBookSummary = $(element).find('.openapi-summary').first();
+    const method = String(
+      $(element).attr(methodAttribute) ??
+        gitBookSummary.find('.openapi-method').first().text(),
+    ).toUpperCase();
+    const endpointPath = String(
+      $(element).attr(pathAttribute) ??
+        gitBookSummary
+          .find('.openapi-path-title')
+          .first()
+          .clone()
+          .find('.openapi-path-server')
+          .remove()
+          .end()
+          .text(),
+    ).trim();
     const hasIdentity =
       HTTP_METHODS.has(method) &&
       endpointPath.startsWith('/') &&
@@ -254,7 +282,10 @@ function endpointBlockPages(
           endpoint: {
             method,
             path: endpointPath,
-            source: `attribute:${methodAttribute}+${pathAttribute}`,
+            source:
+              $(element).attr(methodAttribute) && $(element).attr(pathAttribute)
+                ? `attribute:${methodAttribute}+${pathAttribute}`
+                : 'gitbook:openapi-summary',
           },
         }
       : {};
@@ -290,6 +321,37 @@ function structuredDiagnostics(
 ): ExtractionDiagnostic[] {
   const diagnostics: ExtractionDiagnostic[] = [];
   const source = (contract.source ?? {}) as ExtractionSourceSummary;
+  for (const unmatched of source.configuredStructure?.roleSelectors
+    ?.unmatched ?? []) {
+    const kind = unmatched.kind ?? 'section';
+    diagnostics.push({
+      code: `${kind.toUpperCase()}_SELECTOR_NOT_MATCHED`,
+      severity: 'warning',
+      message: `The configured ${kind} selector for ${unmatched.role ?? 'an unknown role'} matched no element; text matching was used as a fallback.`,
+      sourceId,
+      suggestion: `Check the selector against the static HTML or remove it to use text matching directly.`,
+      details: {
+        kind,
+        role: unmatched.role ?? '',
+        selector: unmatched.selector ?? '',
+      },
+    });
+  }
+  for (const overlap of source.configuredStructure?.roleSelectors?.overlaps ??
+    []) {
+    diagnostics.push({
+      code: 'HTML_ROLE_SELECTOR_OVERLAP',
+      severity: 'warning',
+      message: `One ${overlap.kind ?? 'HTML'} element matched multiple configured roles and was used for none of them.`,
+      sourceId,
+      suggestion:
+        'Make role selectors mutually exclusive within each endpoint container.',
+      details: {
+        kind: overlap.kind ?? '',
+        roles: overlap.roles ?? [],
+      },
+    });
+  }
   const unparsedRequestBlocks = unparsedRequestCodeBlocks(contract);
   if (unparsedRequestBlocks.length) {
     diagnostics.push({
@@ -298,7 +360,7 @@ function structuredDiagnostics(
       message: `${unparsedRequestBlocks.length} request-like code block(s) could not be parsed as executable examples.`,
       sourceId,
       suggestion:
-        'Provide a complete cURL command, METHOD URL example, or an adapter for the documented request format.',
+        'Provide a supported cURL, HTTPie, METHOD URL, or origin-bounded URL example, or an adapter for the documented request format.',
       details: {
         count: unparsedRequestBlocks.length,
         codeBlockIndexes: unparsedRequestBlocks.map(
@@ -411,12 +473,16 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     const wholeContract = extractPreparedDocumentationPage(
       prepared.page,
       settings,
+      { apiBaseUrl: context.apiBaseUrl },
     );
     const blocks = endpointBlockPages(prepared.page, settings);
     const operationPages = blocks.pages;
     const contracts = operationPages.length
       ? operationPages.map(({ page, hints }) =>
-          extractPreparedDocumentationPage(page, settings, hints),
+          extractPreparedDocumentationPage(page, settings, {
+            ...hints,
+            apiBaseUrl: context.apiBaseUrl,
+          }),
         )
       : [wholeContract];
     const diagnostics: ExtractionDiagnostic[] = [];
