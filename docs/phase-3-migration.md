@@ -91,7 +91,7 @@ Generic problems use maintained libraries; project code covers only what is spec
 | Reading Swagger UI and Redoc bootstrap scripts | [`acorn`](https://github.com/acornjs/acorn) and `acorn-walk` | Recognizing bootstrap calls and literal arguments |
 | Writing the candidate specification | `yaml` | Projection, provenance, and unresolved catalogs |
 
-Swagger 2.0 is pointed at existing converters (such as `swagger2openapi`) rather than reimplemented.
+Swagger 2.0 was first pointed at existing converters (such as `swagger2openapi`). It is now converted in `src/openapi/swagger2.ts` (#133), because a general converter cannot report where each converted construct came from, and evidence must point into the document the user configured. The supported subset is listed in [`openapi-support.md`](openapi-support.md#swagger-20-conversion).
 
 ## Status
 

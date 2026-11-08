@@ -71,6 +71,21 @@ export interface OpenApiDocumentInput {
   documents: OpenApiDocumentSet;
   pathPrefix?: string;
   discoveredFrom?: string;
+  /** Set when `documents` holds a conversion of the configured document rather than the document itself. */
+  conversion?: OpenApiDocumentConversion;
+}
+
+/** How a configured Swagger 2.0 document was converted before mapping, so evidence can point into the original. */
+export interface OpenApiDocumentConversion {
+  from: 'swagger-2.0';
+  /** The configured document as parsed, before conversion. */
+  original: unknown;
+  /** Converted-document pointer prefixes and the original pointers they stand for. */
+  pointers: Array<{ converted: string; original: string; collapse?: boolean }>;
+  /** Constructs the conversion could not represent, with pointers into the original document. */
+  diagnostics: ExtractionDiagnostic[];
+  /** Assumptions the conversion made. */
+  notes: string[];
 }
 
 export interface SourceInput {

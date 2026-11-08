@@ -504,7 +504,7 @@ test('unsupported versions, syntax errors, and schema violations become diagnost
     await write(
       'swagger.json',
       JSON.stringify({
-        swagger: '2.0',
+        swagger: '1.2',
         info: { title: 'Old', version: '1' },
         paths: {},
       }),
