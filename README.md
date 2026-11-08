@@ -475,18 +475,20 @@ A machine-readable source is not an authority. Its claims join the same claim gr
 | `pathPrefix` | `servers` (default) prefixes each operation path with the base path its effective servers share (`/v1`), so identities and probe URLs match documentation that shows full request paths. Operation servers take precedence over path-item servers, which take precedence over root servers; when one server list declares different base paths, its operations are not prefixed and `OPENAPI_AMBIGUOUS_SERVER_PATH` is reported; `none` keeps specification paths; a literal such as `/api` is used as is |
 | `references.external` | `same-location` (default) loads external `$ref` targets only under the specification's directory (files) or URL directory (same origin); `none` loads none; `allow-list` also admits `references.allow` prefixes |
 | `references.allow` | URL prefixes or absolute directories for `allow-list` |
-| `references.maxDocuments`, `references.maxBytes` | Bounds on how many documents, and how many bytes per document, are read (defaults 20 and 5 MB) |
+| `references.maxDocuments`, `references.maxBytes`, `references.maxTotalBytes` | Bounds on how many documents, how many bytes per document, and how many bytes across the complete specification are read (defaults 500, 5 MB, and 50 MB) |
 
 References are resolved with [`@apidevtools/json-schema-ref-parser`](https://github.com/APIDevTools/json-schema-ref-parser) behind a guard that applies these limits before anything is read. Every redirect hop is checked before it is requested: a remote specification may redirect only within its own origin (or to `references.allow` prefixes under `allow-list`), a discovered specification only within the page origin and `openapiDiscovery.allow`, and a reference only within the reference policy. References resolve against the location a document was finally served from. A remote specification can never reference local files. Circular references stay references and are diagnosed. YAML is parsed with the [`yaml`](https://eemeli.org/yaml/) core schema: duplicate keys and custom tags are rejected and alias expansion is bounded.
 
 ### Swagger UI and Redoc pages
 
-Documentation sources discover the specification behind Swagger UI and Redoc pages instead of scraping their rendered DOM:
+Documentation sources discover the specification behind supported API-reference pages instead of scraping their rendered DOM:
 
 | Front end | Recognized pattern |
 |---|---|
-| Swagger UI | `SwaggerUIBundle({ url })`, `urls: [...]`, embedded `spec: {...}`, and `configUrl`, inline or in `swagger-initializer.js`-style scripts |
+| Swagger UI | `SwaggerUIBundle({ url })`, `urls: [...]`, embedded `spec: {...}`, `configUrl`, and literal `fetch(...)` promise bootstraps, inline or in `swagger-initializer.js`-style scripts |
 | Redoc | `<redoc spec-url>`, `Redoc.init(url or spec)`, and bundled `__redoc_state` |
+| Scalar | `#api-reference[data-url]`, `data-configuration`, `Scalar.createApiReference(...)`, legacy `initialize(...)`, `url`, `sources`, and embedded `content` |
+| Docusaurus OpenAPI Docs | “Download OpenAPI spec” links and conventional `openapi.json`/`openapi.yaml` links on plugin-rendered pages |
 
 Bootstrap scripts are parsed with [acorn](https://github.com/acornjs/acorn), never executed. Values computed in the browser (such as `window.location.origin + "/openapi.json"`) produce an `OPENAPI_DISCOVERY_UNRESOLVED` diagnostic that suggests configuring an `openapi/document` source. Several specifications on one page are each registered and reported as `OPENAPI_DISCOVERY_MULTIPLE_CANDIDATES`.
 

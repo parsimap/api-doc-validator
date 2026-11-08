@@ -341,11 +341,70 @@ test('bounds remote references by origin, redirects, and document count', async 
     { ...DEFAULT_REFERENCE_POLICY, maxDocuments: 1 },
     fetcher,
   );
-  assert.ok(
-    limited.diagnostics.some(
-      (diagnostic) => diagnostic.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
-    ),
+  const limitDiagnostics = limited.diagnostics.filter(
+    (diagnostic) => diagnostic.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
   );
+  assert.equal(limitDiagnostics.length, 1);
+  assert.match(limitDiagnostics[0].message, /import is partial/);
+  assert.deepEqual(limitDiagnostics[0].details, {
+    partial: true,
+    limits: { maxDocuments: 2, maxTotalBytes: 0 },
+    skipped: [
+      {
+        reference: 'https://docs.example.test/api/a.json',
+        limit: 'maxDocuments',
+      },
+      {
+        reference: 'https://docs.example.test/api/b.json',
+        limit: 'maxDocuments',
+      },
+    ],
+  });
+});
+
+test('enforces one cumulative byte budget and records every skipped reference', async () => {
+  const location = 'https://docs.example.test/api/openapi.json';
+  const set = await loadDocumentSet(
+    location,
+    location,
+    {
+      components: {
+        schemas: {
+          A: { $ref: 'a.json' },
+          B: { $ref: 'b.json' },
+        },
+      },
+    },
+    { ...DEFAULT_REFERENCE_POLICY, maxTotalBytes: 20 },
+    async (url) => ({
+      ok: true,
+      status: 200,
+      finalUrl: url,
+      text: '{"type":"string"}',
+    }),
+    undefined,
+    10,
+  );
+  const diagnostic = set.diagnostics.find(
+    (entry) => entry.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
+  );
+  assert.ok(diagnostic);
+  assert.deepEqual(diagnostic.details, {
+    partial: true,
+    limits: { maxDocuments: 0, maxTotalBytes: 2 },
+    skipped: [
+      {
+        reference: 'https://docs.example.test/api/a.json',
+        limit: 'maxTotalBytes',
+        bytes: 17,
+      },
+      {
+        reference: 'https://docs.example.test/api/b.json',
+        limit: 'maxTotalBytes',
+        bytes: 17,
+      },
+    ],
+  });
 });
 
 test('diagnoses compositions that fields cannot express', async () => {

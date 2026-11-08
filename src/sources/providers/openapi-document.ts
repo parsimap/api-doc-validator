@@ -234,6 +234,9 @@ export const openApiDocumentProvider: EvidenceProvider = {
     const completeOperations = mapping.operations.filter(
       (operation) => operation.complete,
     ).length;
+    const referenceLimited = document.documents.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
+    );
     const result: ExtractionResult = {
       source,
       operationCandidates: candidates,
@@ -241,7 +244,7 @@ export const openApiDocumentProvider: EvidenceProvider = {
       diagnostics,
       completeness: !candidates.length
         ? 'unavailable'
-        : completeOperations === mapping.operations.length
+        : !referenceLimited && completeOperations === mapping.operations.length
           ? 'complete'
           : 'partial',
     };

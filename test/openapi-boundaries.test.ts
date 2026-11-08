@@ -159,6 +159,38 @@ test('discovery maxSpecifications stops before fetching excess specifications', 
   );
 });
 
+test('a reference limit marks an otherwise complete root operation import as partial', async () => {
+  const specification = JSON.stringify({
+    openapi: '3.1.0',
+    info: { title: 'Partial', version: '1' },
+    paths: {
+      '/root': {
+        get: { responses: { '200': { description: 'OK' } } },
+      },
+      '/external': { $ref: 'paths.json' },
+    },
+  });
+  const result = await extractSpecification(
+    {
+      location: 'https://docs.example.test/openapi.json',
+      locator: 'https://docs.example.test/openapi.json',
+      text: specification,
+      settings: { references: { maxDocuments: 1 } },
+    },
+    createDefaultProviderRegistry(),
+    noNetwork,
+    capturedAt,
+  );
+  assert.equal(result.operationCandidates.length, 1);
+  assert.equal(result.completeness, 'partial');
+  assert.equal(
+    result.diagnostics.filter(
+      (diagnostic) => diagnostic.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
+    ).length,
+    1,
+  );
+});
+
 test('YAML alias expansion is bounded', () => {
   const aliases = Array.from({ length: 101 }, () => '*value').join(', ');
   assert.throws(

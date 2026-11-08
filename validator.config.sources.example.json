@@ -42,7 +42,11 @@
       "revision": "release-a",
       "openapi": {
         "pathPrefix": "servers",
-        "references": { "external": "same-location", "maxDocuments": 20 }
+        "references": {
+          "external": "same-location",
+          "maxDocuments": 500,
+          "maxTotalBytes": 50000000
+        }
       }
     },
     {

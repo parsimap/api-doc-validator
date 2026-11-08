@@ -109,7 +109,9 @@ export async function extractDocumentationPage(
         locator: embedded
           ? `${page.url}#embedded-specification-${index + 1}`
           : candidate.url,
-        text: embedded ? JSON.stringify(candidate.document) : undefined,
+        text: embedded
+          ? (candidate.text ?? JSON.stringify(candidate.document))
+          : undefined,
         settings: source.openapi,
         configuredSource,
         discoveredFrom: pageDescriptor.id,
@@ -124,7 +126,14 @@ export async function extractDocumentationPage(
     diagnostics.push({
       code: 'OPENAPI_SPECIFICATION_DISCOVERED',
       severity: 'info',
-      message: `Found a ${candidate.mode} ${candidate.framework === 'redoc' ? 'Redoc' : 'Swagger UI'} specification through ${candidate.pattern}.`,
+      message: `Found a ${candidate.mode} ${
+        {
+          redoc: 'Redoc',
+          'swagger-ui': 'Swagger UI',
+          scalar: 'Scalar',
+          'docusaurus-openapi-docs': 'Docusaurus OpenAPI Docs',
+        }[candidate.framework]
+      } specification through ${candidate.pattern}.`,
       details: {
         framework: candidate.framework,
         mode: candidate.mode,

@@ -176,6 +176,29 @@ export async function extractSpecification(
       ],
     );
   }
+  const rootBytes = Buffer.byteLength(read.text);
+  if (rootBytes > policy.maxTotalBytes) {
+    return unavailableResult(request, sha256(read.text), capturedAt, [
+      {
+        code: 'OPENAPI_REFERENCE_LIMIT_REACHED',
+        severity: 'error',
+        message: `The root OpenAPI document uses ${rootBytes} bytes, exceeding the ${policy.maxTotalBytes}-byte total document budget.`,
+        suggestion:
+          'Raise openapi.references.maxTotalBytes only after reviewing the specification size and trust boundary.',
+        details: {
+          partial: true,
+          limits: { maxTotalBytes: 1 },
+          skipped: [
+            {
+              reference: request.locator,
+              limit: 'maxTotalBytes',
+              bytes: rootBytes,
+            },
+          ],
+        },
+      },
+    ]);
+  }
   let parsed: ReturnType<typeof parseSpecification>;
   try {
     parsed = parseSpecification(read.text, request.locator);
@@ -215,6 +238,8 @@ export async function extractSpecification(
     parsed.value,
     policy,
     fetcher,
+    undefined,
+    rootBytes,
   );
   const result = await registry.extract(
     {

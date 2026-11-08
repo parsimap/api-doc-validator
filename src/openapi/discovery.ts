@@ -15,7 +15,8 @@ import {
   type TextFetcher,
 } from './references.js';
 
-export type DocumentationFramework = 'swagger-ui' | 'redoc';
+export type DocumentationFramework =
+  'swagger-ui' | 'redoc' | 'scalar' | 'docusaurus-openapi-docs';
 
 /** A specification a documentation page points at, before it is read. */
 export interface SpecificationCandidate {
@@ -25,6 +26,8 @@ export interface SpecificationCandidate {
   url?: string;
   /** Specification object embedded in the page or its configuration script. */
   document?: JsonValue;
+  /** Specification text embedded in the page or its configuration script. */
+  text?: string;
   /** Page or script where the reference was found. */
   foundIn: string;
   /** Bootstrap pattern that declared it, for example `SwaggerUIBundle.url` or `redoc[spec-url]`. */
@@ -134,6 +137,111 @@ function calleeName(node: Node & { callee?: Node }): string | undefined {
   return undefined;
 }
 
+function literalFetchFromPromiseChain(node: Node): string | undefined {
+  if (node.type !== 'CallExpression') return undefined;
+  const call = node as Node & {
+    callee: Node & { object?: Node; property?: Node & { name?: string } };
+    arguments: Array<Expression | SpreadElement>;
+  };
+  if (calleeName(call) === 'fetch') {
+    const value = literalValue(call.arguments[0]);
+    return typeof value === 'string' && value.trim() ? value : undefined;
+  }
+  return call.callee.type === 'MemberExpression' &&
+    call.callee.property?.name === 'then' &&
+    call.callee.object
+    ? literalFetchFromPromiseChain(call.callee.object)
+    : undefined;
+}
+
+function addEmbeddedCandidate(
+  findings: ScriptFindings,
+  framework: DocumentationFramework,
+  value: JsonValue,
+  foundIn: string,
+  pattern: string,
+  name?: string,
+): void {
+  if (typeof value === 'string') {
+    if (!value.trim()) return;
+    findings.candidates.push({
+      framework,
+      mode: 'embedded',
+      text: value,
+      foundIn,
+      pattern,
+      name,
+    });
+  } else if (value && typeof value === 'object') {
+    findings.candidates.push({
+      framework,
+      mode: 'embedded',
+      document: value,
+      foundIn,
+      pattern,
+      name,
+    });
+  }
+}
+
+function scalarConfiguration(
+  value: Literal,
+  foundIn: string,
+  pattern: string,
+  findings: ScriptFindings,
+): boolean {
+  if (value === DYNAMIC) return false;
+  if (Array.isArray(value)) {
+    let found = false;
+    for (const entry of value)
+      found = scalarConfiguration(entry, foundIn, pattern, findings) || found;
+    return found;
+  }
+  if (!value || typeof value !== 'object') return false;
+
+  let found = false;
+  const addSource = (source: JsonValue, sourcePattern: string): void => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    const name = typeof source.title === 'string' ? source.title : undefined;
+    if (typeof source.url === 'string' && source.url.trim()) {
+      findings.candidates.push({
+        framework: 'scalar',
+        mode: 'linked',
+        url: new URL(source.url, foundIn).toString(),
+        foundIn,
+        pattern: `${sourcePattern}.url`,
+        name,
+      });
+      found = true;
+    }
+    if (source.content !== undefined) {
+      addEmbeddedCandidate(
+        findings,
+        'scalar',
+        source.content,
+        foundIn,
+        `${sourcePattern}.content`,
+        name,
+      );
+      found = true;
+    }
+  };
+
+  addSource(value, pattern);
+  for (const [index, source] of (Array.isArray(value.sources)
+    ? value.sources
+    : []
+  ).entries())
+    addSource(source, `${pattern}.sources[${index}]`);
+  if (
+    value.spec &&
+    typeof value.spec === 'object' &&
+    !Array.isArray(value.spec)
+  )
+    addSource(value.spec, `${pattern}.spec`);
+  return found;
+}
+
 interface ScriptFindings {
   candidates: SpecificationCandidate[];
   configUrls: Array<{ url: string; foundIn: string }>;
@@ -141,7 +249,7 @@ interface ScriptFindings {
   frameworks: Set<DocumentationFramework>;
 }
 
-/** Reads Swagger UI and Redoc bootstrap calls from a script without executing it. */
+/** Reads supported documentation bootstrap calls from a script without executing it. */
 function scanScript(
   source: string,
   scriptUrl: string,
@@ -162,7 +270,7 @@ function scanScript(
         sourceType: 'module',
       });
     } catch (error) {
-      if (/SwaggerUI|Redoc/.test(source)) {
+      if (/SwaggerUI|Redoc|Scalar|createApiReference/.test(source)) {
         diagnostics.push({
           code: 'OPENAPI_DISCOVERY_SCRIPT_UNPARSEABLE',
           severity: 'warning',
@@ -289,6 +397,26 @@ function scanScript(
           });
         else
           findings.dynamic.push({ pattern: 'Redoc.init', foundIn: scriptUrl });
+      } else if (
+        name === 'Scalar.createApiReference' ||
+        name === 'createApiReference' ||
+        name === 'Scalar.initialize' ||
+        name === 'ScalarApiReference.initialize'
+      ) {
+        findings.frameworks.add('scalar');
+        const argument = name.endsWith('createApiReference')
+          ? (node.arguments[1] as Expression | undefined)
+          : (node.arguments[0] as Expression | undefined);
+        const pattern = `${name}.configuration`;
+        if (
+          !scalarConfiguration(
+            literalValue(argument),
+            scriptUrl,
+            pattern,
+            findings,
+          )
+        )
+          findings.dynamic.push({ pattern, foundIn: scriptUrl });
       }
     },
     VariableDeclarator(node) {
@@ -319,6 +447,54 @@ function scanScript(
         findings.dynamic.push({ pattern: '__redoc_state', foundIn: scriptUrl });
     },
   });
+
+  // Some generated Swagger UI pages fetch a literal specification and pass its parsed result as
+  // `spec`. Only accept a URL when the same promise expression contains both calls, so unrelated
+  // page fetches are not mistaken for specifications.
+  let resolvedFetchSpecs = 0;
+  walk(program, {
+    CallExpression(node) {
+      const fetched = literalFetchFromPromiseChain(node);
+      if (!fetched) return;
+      let usesSwaggerSpec = false;
+      for (const argument of node.arguments) {
+        walk(argument, {
+          CallExpression(inner) {
+            if (
+              ![
+                'SwaggerUI',
+                'SwaggerUIBundle',
+                'SwaggerUIBundle.default',
+              ].includes(calleeName(inner) ?? '')
+            )
+              return;
+            const options = inner.arguments[0];
+            if (
+              options?.type === 'ObjectExpression' &&
+              objectProperty(options, 'spec')
+            )
+              usesSwaggerSpec = true;
+          },
+        });
+      }
+      if (usesSwaggerSpec) {
+        findings.candidates.push({
+          framework: 'swagger-ui',
+          mode: 'linked',
+          url: new URL(fetched, scriptUrl).toString(),
+          foundIn: scriptUrl,
+          pattern: 'fetch(literal) -> SwaggerUIBundle.spec',
+        });
+        resolvedFetchSpecs += 1;
+      }
+    },
+  });
+  while (resolvedFetchSpecs-- > 0) {
+    const index = findings.dynamic.findIndex(
+      (entry) => entry.pattern === 'SwaggerUIBundle.spec',
+    );
+    if (index >= 0) findings.dynamic.splice(index, 1);
+  }
 }
 
 function admitted(
@@ -357,12 +533,13 @@ function sameCandidate(
     left.mode === right.mode &&
     (left.mode === 'linked'
       ? left.url === right.url
-      : JSON.stringify(left.document) === JSON.stringify(right.document))
+      : JSON.stringify(left.document) === JSON.stringify(right.document) &&
+        left.text === right.text)
   );
 }
 
 /**
- * Finds the OpenAPI documents behind Swagger UI and Redoc pages from static HTML and the
+ * Finds the OpenAPI documents behind supported reference pages from static HTML and the
  * configuration scripts and files it references. Scripts are parsed, never executed; references
  * outside the page origin and the allow list are reported instead of fetched.
  */
@@ -388,6 +565,60 @@ export async function discoverSpecifications(
     findings.frameworks.add('swagger-ui');
   if ($('redoc').length || $('script[src*="redoc"]').length)
     findings.frameworks.add('redoc');
+  const scalarElements = $('#api-reference, script[src*="scalar"]');
+  if (scalarElements.length) findings.frameworks.add('scalar');
+  $('#api-reference[data-url]').each((_, element) => {
+    const value = $(element).attr('data-url');
+    if (value)
+      findings.candidates.push({
+        framework: 'scalar',
+        mode: 'linked',
+        url: new URL(value, page.url).toString(),
+        foundIn: page.url,
+        pattern: '#api-reference[data-url]',
+      });
+  });
+  $('#api-reference[data-configuration]').each((_, element) => {
+    const raw = $(element).attr('data-configuration');
+    if (!raw) return;
+    try {
+      scalarConfiguration(
+        JSON.parse(raw) as JsonValue,
+        page.url,
+        '[data-configuration]',
+        findings,
+      );
+    } catch {
+      findings.dynamic.push({
+        pattern: '#api-reference[data-configuration]',
+        foundIn: page.url,
+      });
+    }
+  });
+
+  const docusaurusOpenApi = $('.api-method, [class*="openapi-"]').length > 0;
+  if (docusaurusOpenApi) findings.frameworks.add('docusaurus-openapi-docs');
+  $('a[href]').each((_, element) => {
+    const href = $(element).attr('href');
+    const label = $(element).text().replace(/\s+/g, ' ').trim();
+    if (
+      !href ||
+      (!/download\s+openapi\s+spec/i.test(label) &&
+        !(
+          docusaurusOpenApi &&
+          /(?:^|\/)openapi\.(?:json|ya?ml)(?:$|[?#])/i.test(href)
+        ))
+    )
+      return;
+    findings.frameworks.add('docusaurus-openapi-docs');
+    findings.candidates.push({
+      framework: 'docusaurus-openapi-docs',
+      mode: 'linked',
+      url: new URL(href, page.url).toString(),
+      foundIn: page.url,
+      pattern: 'docusaurus-plugin-openapi-docs download link',
+    });
+  });
   $('redoc[spec-url]').each((_, element) => {
     const value = $(element).attr('spec-url');
     if (value)
@@ -409,8 +640,9 @@ export async function discoverSpecifications(
     .map((element) => $(element).attr('src') ?? '')
     .filter(
       (src) =>
-        /initializer|swagger-config|swagger-ui-init|redoc-init/i.test(src) &&
-        !/bundle|standalone|\.min\./i.test(src),
+        /initializer|swagger-config|swagger-ui-init|redoc-init|scalar-(?:config|init)|api-reference-init/i.test(
+          src,
+        ) && !/bundle|standalone|\.min\./i.test(src),
     )
     .map((src) => new URL(src, page.url).toString());
   for (const scriptUrl of [...new Set(configScripts)]) {

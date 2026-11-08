@@ -127,6 +127,99 @@ test('each Swagger UI option shape is read or reported as dynamic', async () => 
   );
 });
 
+test('literal fetch promise bootstraps resolve to the fetched Swagger UI specification', async () => {
+  const result = await discoverInline(`
+    fetch('/spec.json')
+      .then((response) => response.json())
+      .then((spec) => SwaggerUIBundle({ spec, dom_id: '#swagger-ui' }));
+  `);
+  assert.deepEqual(result.candidates, [
+    {
+      framework: 'swagger-ui',
+      mode: 'linked',
+      url: 'https://docs.example.test/spec.json',
+      foundIn: pageUrl,
+      pattern: 'fetch(literal) -> SwaggerUIBundle.spec',
+    },
+  ]);
+  assert.deepEqual(result.diagnostics, []);
+
+  const unrelated = await discoverInline(`
+    (() => {
+      fetch('/analytics.json').then((response) => response.json());
+      SwaggerUIBundle({ spec: window.spec });
+    })();
+  `);
+  assert.deepEqual(unrelated.candidates, []);
+  assert.equal(unrelated.diagnostics[0].code, 'OPENAPI_DISCOVERY_UNRESOLVED');
+});
+
+test('Scalar URL, sources, embedded content, and dynamic configuration are handled statically', async () => {
+  const result = await discoverInline(`
+    Scalar.createApiReference('#app', {
+      url: 'primary.json',
+      sources: [
+        { title: 'Second', url: 'second.yaml' },
+        { title: 'Inline', content: { openapi: '3.1.0', paths: {} } },
+      ],
+    });
+    createApiReference('#other', { content: '{"openapi":"3.0.3","paths":{}}' });
+  `);
+  assert.deepEqual(result.frameworks, ['scalar']);
+  assert.deepEqual(
+    result.candidates.map((candidate) => [
+      candidate.mode,
+      candidate.url ?? candidate.text ?? candidate.document,
+      candidate.name,
+    ]),
+    [
+      ['linked', `${pageUrl}primary.json`, undefined],
+      ['linked', `${pageUrl}second.yaml`, 'Second'],
+      ['embedded', { openapi: '3.1.0', paths: {} }, 'Inline'],
+      ['embedded', '{"openapi":"3.0.3","paths":{}}', undefined],
+    ],
+  );
+
+  const dynamic = await discoverInline(
+    `Scalar.createApiReference('#app', window.configuration);`,
+  );
+  assert.deepEqual(dynamic.candidates, []);
+  assert.equal(dynamic.diagnostics[0].code, 'OPENAPI_DISCOVERY_UNRESOLVED');
+});
+
+test('Scalar data attributes and Docusaurus OpenAPI download links are discovered', async () => {
+  const scalar = await discoverSpecifications(
+    {
+      url: pageUrl,
+      contentType: 'text/html',
+      html: `<script id="api-reference" data-url="/openapi/v1.json"
+        data-configuration='{"sources":[{"url":"secondary.yaml"}]}'></script>`,
+    },
+    { fetcher: noFetch },
+  );
+  assert.deepEqual(
+    scalar.candidates.map((candidate) => candidate.url),
+    ['https://docs.example.test/openapi/v1.json', `${pageUrl}secondary.yaml`],
+  );
+
+  const docusaurus = await discoverSpecifications(
+    {
+      url: pageUrl,
+      contentType: 'text/html',
+      html: `<main class="openapi-left-panel__container">
+        <span class="api-method">GET</span>
+        <a href="/assets/openapi.yaml">Download OpenAPI spec</a>
+      </main>`,
+    },
+    { fetcher: noFetch },
+  );
+  assert.deepEqual(docusaurus.frameworks, ['docusaurus-openapi-docs']);
+  assert.equal(
+    docusaurus.candidates[0].url,
+    'https://docs.example.test/assets/openapi.yaml',
+  );
+});
+
 test('Redoc.init and redoc-cli state are read when static', async () => {
   const result = await discoverInline(`
     Redoc.init('specs/a.yaml', {}, element);
