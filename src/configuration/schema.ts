@@ -96,6 +96,7 @@ const sourceSchema = {
             allow: stringList,
             maxDocuments: { type: 'integer', minimum: 1 },
             maxBytes: { type: 'integer', minimum: 1 },
+            maxTotalBytes: { type: 'integer', minimum: 1 },
           },
           additionalProperties: false,
         },

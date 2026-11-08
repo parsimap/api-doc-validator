@@ -68,6 +68,7 @@ export interface OpenApiSourceSettings {
     allow?: string[];
     maxDocuments?: number;
     maxBytes?: number;
+    maxTotalBytes?: number;
   };
 }
 

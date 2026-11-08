@@ -79,6 +79,32 @@ test('local and remote specification reads enforce maxBytes without truncating d
   assert.deepEqual(requests, ['/large.json']);
 });
 
+test('a root document over the cumulative budget is unavailable with normalized limit details', async () => {
+  const result = await extractSpecification(
+    {
+      location: 'https://docs.example.test/openapi.json',
+      locator: 'https://docs.example.test/openapi.json',
+      text: validSpecification,
+      settings: { references: { maxTotalBytes: 10 } },
+    },
+    createDefaultProviderRegistry(),
+    noNetwork,
+    capturedAt,
+  );
+  assert.equal(result.completeness, 'unavailable');
+  assert.deepEqual(result.diagnostics[0].details, {
+    partial: false,
+    limits: { maxDocuments: 0, maxTotalBytes: 1 },
+    skipped: [
+      {
+        reference: 'https://docs.example.test/openapi.json',
+        limit: 'maxTotalBytes',
+        bytes: Buffer.byteLength(validSpecification),
+      },
+    ],
+  });
+});
+
 test('remote specification fetches abort at the configured timeout', async (t) => {
   const requests: string[] = [];
   // Wide margins between timeout, wall-clock bound, and server delay keep this deterministic on
@@ -156,6 +182,38 @@ test('discovery maxSpecifications stops before fetching excess specifications', 
         diagnostic.code === 'OPENAPI_DISCOVERY_LIMIT_REACHED' &&
         /first 2 of 3/.test(diagnostic.message),
     ),
+  );
+});
+
+test('a reference limit marks an otherwise complete root operation import as partial', async () => {
+  const specification = JSON.stringify({
+    openapi: '3.1.0',
+    info: { title: 'Partial', version: '1' },
+    paths: {
+      '/root': {
+        get: { responses: { '200': { description: 'OK' } } },
+      },
+      '/external': { $ref: 'paths.json' },
+    },
+  });
+  const result = await extractSpecification(
+    {
+      location: 'https://docs.example.test/openapi.json',
+      locator: 'https://docs.example.test/openapi.json',
+      text: specification,
+      settings: { references: { maxDocuments: 1 } },
+    },
+    createDefaultProviderRegistry(),
+    noNetwork,
+    capturedAt,
+  );
+  assert.equal(result.operationCandidates.length, 1);
+  assert.equal(result.completeness, 'partial');
+  assert.equal(
+    result.diagnostics.filter(
+      (diagnostic) => diagnostic.code === 'OPENAPI_REFERENCE_LIMIT_REACHED',
+    ).length,
+    1,
   );
 });
 

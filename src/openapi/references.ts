@@ -22,13 +22,16 @@ export interface ReferencePolicy {
   allow: string[];
   maxDocuments: number;
   maxBytes: number;
+  /** Maximum UTF-8 bytes accepted across the root document and all external documents. */
+  maxTotalBytes: number;
 }
 
 export const DEFAULT_REFERENCE_POLICY: ReferencePolicy = {
   external: 'same-location',
   allow: [],
-  maxDocuments: 20,
+  maxDocuments: 500,
   maxBytes: 5_000_000,
+  maxTotalBytes: 50_000_000,
 };
 
 export interface TextFetchResult {
@@ -199,12 +202,19 @@ export async function loadDocumentSet(
   policy: ReferencePolicy,
   fetcher: TextFetcher,
   sourceId?: string,
+  rootBytes = Buffer.byteLength(JSON.stringify(rootValue)),
 ): Promise<DocumentSet> {
   const diagnostics: ExtractionDiagnostic[] = [];
   const failed = new Set<string>();
   /** Requested location → final location, for reference documents that were redirected. */
   const servedFrom = new Map<string, string>();
   let loaded = 1;
+  let totalBytes = rootBytes;
+  const skippedByLimit: Array<{
+    reference: string;
+    limit: 'maxDocuments' | 'maxTotalBytes';
+    bytes?: number;
+  }> = [];
   const diagnostic = (
     code: string,
     message: string,
@@ -238,6 +248,36 @@ export async function loadDocumentSet(
         diagnostic(code, message, locator(target), suggestion);
         throw new Error(message);
       };
+      const limit = (
+        name: 'maxDocuments' | 'maxTotalBytes',
+        message: string,
+        bytes?: number,
+      ): never => {
+        failed.add(target);
+        const reference = locator(target);
+        if (
+          !skippedByLimit.some(
+            (entry) => entry.reference === reference && entry.limit === name,
+          )
+        )
+          skippedByLimit.push({
+            reference,
+            limit: name,
+            ...(bytes === undefined ? {} : { bytes }),
+          });
+        throw new Error(message);
+      };
+      const consume = (text: string): string => {
+        const bytes = Buffer.byteLength(text);
+        if (totalBytes + bytes > policy.maxTotalBytes)
+          limit(
+            'maxTotalBytes',
+            `External reference ${locator(target)} was not loaded: accepting its ${bytes} bytes would exceed the ${policy.maxTotalBytes}-byte total document budget.`,
+            bytes,
+          );
+        totalBytes += bytes;
+        return text;
+      };
       if (denial)
         fail(
           'OPENAPI_EXTERNAL_REFERENCE_BLOCKED',
@@ -245,10 +285,9 @@ export async function loadDocumentSet(
           'Inline the referenced definitions or allow the location in openapi.references.',
         );
       if (loaded >= policy.maxDocuments)
-        fail(
-          'OPENAPI_REFERENCE_LIMIT_REACHED',
+        limit(
+          'maxDocuments',
           `External reference ${locator(target)} was not loaded: the specification already uses ${policy.maxDocuments} documents.`,
-          'Raise openapi.references.maxDocuments if the specification legitimately spans more documents.',
         );
       loaded += 1;
       if (!isUrl(target)) {
@@ -259,7 +298,7 @@ export async function loadDocumentSet(
               'OPENAPI_EXTERNAL_REFERENCE_UNAVAILABLE',
               `External reference ${locator(target)} exceeds ${policy.maxBytes} bytes.`,
             );
-          return await fs.readFile(target, 'utf8');
+          return consume(await fs.readFile(target, 'utf8'));
         } catch (error) {
           if (failed.has(target)) throw error;
           return fail(
@@ -289,7 +328,7 @@ export async function loadDocumentSet(
         );
       if (withoutHash(result.finalUrl) !== target)
         servedFrom.set(target, withoutHash(result.finalUrl));
-      return result.text;
+      return consume(result.text);
     },
   };
   const parser = {
@@ -363,6 +402,35 @@ export async function loadDocumentSet(
         'Inline the referenced definitions or allow the location in openapi.references.',
       );
     }
+  }
+  if (skippedByLimit.length) {
+    const counts = Object.fromEntries(
+      ['maxDocuments', 'maxTotalBytes'].map((limit) => [
+        limit,
+        skippedByLimit.filter((entry) => entry.limit === limit).length,
+      ]),
+    );
+    const active = Object.entries(counts)
+      .filter(([, count]) => count > 0)
+      .map(([limit, count]) => `${limit}: ${count}`)
+      .join(', ');
+    const examples = skippedByLimit
+      .slice(0, 3)
+      .map((entry) => entry.reference)
+      .join(', ');
+    diagnostics.push({
+      code: 'OPENAPI_REFERENCE_LIMIT_REACHED',
+      severity: 'warning',
+      message: `Reference limits skipped ${skippedByLimit.length} document(s) (${active}); first: ${examples}. The import is partial and operations behind skipped path items may be missing.`,
+      sourceId,
+      suggestion:
+        'Raise the applicable openapi.references limit only after reviewing the specification size and trust boundary.',
+      details: {
+        partial: true,
+        limits: counts,
+        skipped: skippedByLimit,
+      },
+    });
   }
   const documents = refParser.$refs
     .paths()
