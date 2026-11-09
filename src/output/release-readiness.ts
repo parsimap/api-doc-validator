@@ -103,6 +103,19 @@ interface GateEvaluation {
   references: string[];
 }
 
+/** Why runtime validation did not pass, naming the cause when the operation was never run. */
+function runtimeValidationSummary(
+  operation: InventoryEntry,
+  notRun: { reason: 'security-unsatisfied'; schemes: string[] } | undefined,
+): string {
+  const validation = operation.validationResult;
+  if (validation === 'not-run' && notRun?.reason === 'security-unsatisfied')
+    return `Runtime validation was not run because configured credentials do not satisfy declared security schemes: ${notRun.schemes.join(', ')}.`;
+  if (validation === 'not-run' && operation.planningBlock)
+    return 'Runtime validation was not run because no source supplied a contract for this operation.';
+  return `Runtime validation outcome is ${validation}.`;
+}
+
 function evaluateGates(
   operation: InventoryEntry,
   resolvedContracts: readonly ResolvedContractProjection[],
@@ -162,11 +175,7 @@ function evaluateGates(
               validation === 'fail' || validation === 'execution-error'
                 ? 'unmet'
                 : 'soft',
-            summary:
-              validation === 'not-run' &&
-              notRun?.reason === 'security-unsatisfied'
-                ? `Runtime validation was not run because configured credentials do not satisfy declared security schemes: ${notRun.schemes.join(', ')}.`
-                : `Runtime validation outcome is ${validation}.`,
+            summary: runtimeValidationSummary(operation, notRun),
             references: report,
           },
     'high-severity-findings':

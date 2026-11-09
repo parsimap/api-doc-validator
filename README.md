@@ -252,6 +252,8 @@ Unresolved Postman path variables are treated as one-segment wildcards during ma
 
 Postman query evidence is collected from both structured Postman URL data and raw URLs. Explicit literal lists in Postman parameter descriptions such as `Values: json, csv, xml` are also retained as supporting evidence. Parameter-set differences and Postman values outside documented enums are reported as source conflicts, not automatically treated as contract truth.
 
+A Postman request that matches no documented operation is not dropped. Like any operation that a source identifies but no source supplies a contract for, it is listed without planned requests; see [Operations without a contract](#operations-without-a-contract).
+
 Each endpoint report's `postman` object tells the three cases apart:
 
 | Case | `postman` |
@@ -261,6 +263,17 @@ Each endpoint report's `postman` object tells the three cases apart:
 | Collection supplied and matched | `{ "available": true, "matched": true, "matchCount": 1, "matchedOperation": "GET /api/widgets", ... }` |
 
 A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDifferences`.
+
+### Operations without a contract
+
+Any source can identify an operation by method and path without supplying its contract. A Postman request may match no documented operation. A documentation page may show request examples for two operations but give its parameter and response sections to only one of them. The same rule applies to every source kind: the operation is listed, not dropped, and no request is planned or sent for it.
+
+- `inventory.json` gives it a `planningBlock` with the code `OPERATION_CONTRACT_UNAVAILABLE`, the reason, and the IDs of the sources that identify it.
+- `run-review.md` lists it under `Operations without a contract`.
+- Its probe plan has no cases, and its `blockedReason` repeats the reason.
+- Release readiness treats it like any operation that was not run: `review-required`.
+
+An identity whose path is a concrete example of a documented template, such as `/items/42` for `/items/{id}`, belongs to that documented operation and is not listed separately. Other concrete paths are listed as written, never turned into templates. To validate a listed operation, document it with its own parameter and response sections (for example, with `html.endpointSelector`), or supply a contract file for it.
 
 ## Requirements
 

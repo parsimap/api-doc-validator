@@ -260,7 +260,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   };
   const result = await writeRunArtifacts(input);
 
-  assert.equal(result.inventory.schemaVersion, '1.0.0');
+  assert.equal(result.inventory.schemaVersion, '1.1.0');
   assert.equal(
     result.inventory.operations[0].operationId,
     'operation:get:/items',

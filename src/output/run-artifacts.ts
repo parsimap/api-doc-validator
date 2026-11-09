@@ -50,6 +50,7 @@ import {
 import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
 import { collectSecrets } from '../redact.js';
+import type { PlanningBlock } from '../contracts/documentation-contract.js';
 import type {
   CrawlResult,
   ReportEntry,
@@ -91,6 +92,7 @@ export interface InventoryEntry {
   findingCount: number;
   highSeverityFindingCount: number;
   pendingDecisionCount: number;
+  planningBlock?: PlanningBlock;
   readiness: InventoryReadiness;
   artifacts: {
     planningContract?: string;
@@ -175,6 +177,15 @@ function sourceIdsForOperation(
   ].sort();
 }
 
+/** The inventory field for an operation listed without a contract; absent for every other operation. */
+function planningBlockField(
+  entry: ReportEntry,
+): Pick<InventoryEntry, 'planningBlock'> {
+  return entry.planningBlock
+    ? { planningBlock: structuredClone(entry.planningBlock) }
+    : {};
+}
+
 export function buildInventory(
   entries: ReportEntry[],
   planningContracts: PlanningContractProjection[] = [],
@@ -220,6 +231,7 @@ export function buildInventory(
         pendingDecisionCount: (entry.report.decisions ?? []).filter(
           (decision) => decision.status === 'pending',
         ).length,
+        ...planningBlockField(entry),
         readiness: 'not-evaluated',
         artifacts: {
           planningContract: planningReferences.find(

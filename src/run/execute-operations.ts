@@ -371,6 +371,8 @@ export async function executeOperations(
       },
     });
     entry.probePlan = probePlanReference;
+    if (contract.planningBlock)
+      entry.planningBlock = structuredClone(contract.planningBlock);
     const responseCatalog = buildResponseCatalog(
       probePlanArtifact.operationId,
       planningContracts[index].contract,
