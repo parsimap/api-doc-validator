@@ -161,3 +161,46 @@ test('conflicting collection values surface as claim-group conflicts with no imp
     assert.ok(projection.unresolvedClaimGroupIds.length > 0);
   }
 });
+
+test('an unmatched request keeps the name of an unresolved path variable in its identity', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'collection-provider-'));
+  const file = path.join(dir, 'routing.postman.json');
+  try {
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        info: { name: 'Routing' },
+        item: [
+          {
+            name: 'ETA',
+            request: {
+              method: 'POST',
+              url: {
+                raw: '{{base-url}}/{{direction}}/eta',
+                host: ['{{base-url}}'],
+                path: ['{{direction}}', 'eta'],
+              },
+            },
+          },
+        ],
+      }),
+    );
+    const result = await createDefaultProviderRegistry().extract(
+      {
+        ...postmanCollectionSource(await loadPostmanCollection(file), [target]),
+        configuredSource: { id: 'routing', label: 'routing' },
+      },
+      capturedAt,
+    );
+    const pathEvidence = result.evidence.find(
+      (item) => item.subject.property === 'path',
+    );
+    assert.equal(
+      pathEvidence?.subject.id,
+      'operation:post:/{direction}/eta#path',
+    );
+    assert.equal(pathEvidence?.value, '/{direction}/eta');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

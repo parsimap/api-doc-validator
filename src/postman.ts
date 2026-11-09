@@ -162,7 +162,13 @@ export function normalizeOperationPath(rawUrlOrPath: string): string {
   raw = raw.replace(/^https?:\/\/[^/]+/i, '');
   raw = raw.replace(/^\/\/[^/]+/, '');
   raw = raw.replace(/^(?:{{\s*[^}]+\s*}})+/, '');
-  raw = raw.replace(/{{[^}]+}}/g, '{}');
+  // An unresolved variable inside the path becomes a named template segment, so
+  // a listed identity reads `/{direction}/eta` rather than `/{}/eta`. Matching is
+  // unchanged: `pathComparable` treats every template segment as a wildcard.
+  raw = raw.replace(
+    /{{\s*([^}]+?)\s*}}/g,
+    (_match, name: string) => `{${name}}`,
+  );
 
   let pathname = raw.split('?')[0].split('#')[0];
   const firstSlash = pathname.indexOf('/');
