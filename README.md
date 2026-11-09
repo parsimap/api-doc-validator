@@ -266,7 +266,7 @@ A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDiff
 
 ### Operations without a contract
 
-Any source can identify an operation by method and path without supplying its contract. A Postman request may match no documented operation. A documentation page may show request examples for two operations but give its parameter and response sections to only one of them. The same rule applies to every source kind: the operation is listed, not dropped, and no request is planned or sent for it.
+Any source can identify an operation by method and path without supplying its contract. A Postman request may match no documented operation. A documentation page may show a request example for a path it does not otherwise document, or an endpoint block may show an example for another operation. The same rule applies to every source kind: the operation is listed, not dropped, and no request is planned or sent for it.
 
 - `inventory.json` gives it a `planningBlock` with the code `OPERATION_CONTRACT_UNAVAILABLE`, the reason, and the IDs of the sources that identify it.
 - `run-review.md` lists it under `Operations without a contract`.
@@ -274,6 +274,16 @@ Any source can identify an operation by method and path without supplying its co
 - Release readiness treats it like any operation that was not run: `review-required`.
 
 An identity whose path is a concrete example of a documented template, such as `/items/42` for `/items/{id}`, belongs to that documented operation and is not listed separately. Other concrete paths are listed as written, never turned into templates. To validate a listed operation, document it with its own parameter and response sections (for example, with `html.endpointSelector`), or supply a contract file for it.
+
+### Pages that document several operations
+
+A page can document several operations while its parameter and response sections belong to none of them alone, such as a page with GET and POST examples for one endpoint above a single parameter table. Every operation the page documents gets those sections, marked as shared:
+
+- Without `html.endpointSelector`, a request example for the selected operation's path with another method makes that method an operation of the page. Each operation keeps only its own request examples. An example for another path stays excluded (`REQUEST_EXAMPLE_OPERATION_MISMATCH`), because the page may only refer to an operation documented elsewhere; it is listed as an operation without a contract.
+- With endpoint blocks, each block also gets the page sections outside every block. A block's own parameter or response field wins over a shared one with the same name or path.
+- Evidence from a shared section carries the metadata `html:section-scope: shared` in the evidence ledger.
+- A parameter location can differ by method: one table may describe a query parameter for GET and a body field for POST. When several operations share a section, a location is taken only from the section itself, the operation's path template, or the operation's own request example. Otherwise it is recorded as unresolved instead of defaulting to `query`. Planning withholds an unresolved location, so no probe sends that parameter in an assumed place. Another source, a contract file, or an override cannot settle it yet: the location is part of the parameter's evidence subject, so a claim that the parameter is in the body is a different subject from the unresolved one. State the location on the page, or give each operation its own endpoint block.
+- The info diagnostic `SHARED_PAGE_SECTIONS` counts the operations, the shared parameters and response fields, and the locations left unresolved.
 
 ## Requirements
 
@@ -441,7 +451,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 |---|---|
 | `contentSelector` | Content root; extraction ignores everything outside it |
 | `ignoreSelectors` | Regions removed before extraction (text, links, code, tables, status literals) |
-| `endpointSelector` | Containers that each describe one operation on multi-operation pages |
+| `endpointSelector` | Containers that each describe one operation on multi-operation pages; sections outside every container are shared by them (see [Pages that document several operations](#pages-that-document-several-operations)) |
 | `attributes.method`, `attributes.path` | Attributes that declare an endpoint container's method and path (default `data-method`, `data-path`); declared identities outrank request examples |
 | `headings.request`, `.requiredParameters`, `.optionalParameters`, `.responseSchema` | Extra heading names for these sections |
 | `tableColumns.<role>` | Extra parameter-table header names (`name`, `type`, `required`, `description`, `example`, `default`, `allowed`, `location`, `min`, `max`) |

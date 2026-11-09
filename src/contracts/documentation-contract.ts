@@ -6,6 +6,8 @@ export interface Evidence {
   class?: string;
   source?: string;
   text?: string;
+  /** `shared`: the fact comes from a page section that several documented operations share. */
+  scope?: 'shared';
   [key: string]: unknown;
 }
 

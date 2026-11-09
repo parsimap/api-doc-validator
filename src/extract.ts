@@ -331,7 +331,8 @@ function inferLocation(
   endpointPath: string,
   examples: RequestExample[],
   explicit?: string,
-): string {
+  fallback: string | null = 'query',
+): string | undefined {
   const e = normalizeWhitespace(explicit).toLowerCase();
   if (/path/.test(e)) return 'path';
   if (/head/.test(e)) return 'header';
@@ -351,7 +352,7 @@ function inferLocation(
       /* keep the default query location for an unparseable example */
     }
   }
-  return 'query';
+  return fallback ?? undefined;
 }
 
 /**
@@ -1467,6 +1468,17 @@ export interface ExtractionHints {
   endpoint?: { method: string; path: string; source: string };
   /** Configured API root used to admit method-less request examples. */
   apiBaseUrl?: string | null;
+  /**
+   * The page's sections do not belong to this operation alone. Section facts are marked `shared`,
+   * and only the request examples `ownsRequest` accepts are this operation's. When several
+   * operations share the sections, a parameter location that only the `query` default would supply
+   * is left unset, because the same table can describe a query parameter for one method and a body
+   * field for another.
+   */
+  sharedSections?: {
+    operationCount: number;
+    ownsRequest: (request: RequestInput) => boolean;
+  };
 }
 
 const TEXT_BLOCKS =
@@ -1515,7 +1527,14 @@ export function extractPreparedDocumentationPage(
   const inlineCode = getInlineCode($);
   const tokens = collectSemanticTokens($);
   const selectedSections = selectedSectionTokens($, settings, selectorSummary);
-  const examples = extractExamples(codeBlocks, page.url, hints.apiBaseUrl);
+  const pageExamples = extractExamples(codeBlocks, page.url, hints.apiBaseUrl);
+  const shared = hints.sharedSections;
+  const examples = shared
+    ? {
+        ...pageExamples,
+        requests: pageExamples.requests.filter(shared.ownsRequest),
+      }
+    : pageExamples;
   const endpointText = blockSeparatedText($);
   const endpoint: DiscoveredEndpoint | null = hints.endpoint
     ? {
@@ -1540,13 +1559,17 @@ export function extractPreparedDocumentationPage(
   for (const p of [...semanticParams, ...tableParams])
     if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
 
+  if (shared)
+    for (const p of parameters) p.evidence = { ...p.evidence, scope: 'shared' };
   if (endpoint) {
+    const fallback = shared && shared.operationCount > 1 ? null : 'query';
     for (const p of parameters)
       p.location = inferLocation(
         p.name,
         endpoint.path,
         examples.requests,
         p.location,
+        fallback,
       );
   }
 
@@ -1618,6 +1641,9 @@ export function extractPreparedDocumentationPage(
     )
       responseFields.push(field);
   }
+  if (shared)
+    for (const field of responseFields)
+      field.evidence = { ...field.evidence, scope: 'shared' };
   const jsonDocumented =
     responseFields.length > 0 || examples.responses.length > 0;
   const documentedResponse = documentedBinaryResponse(
