@@ -23,6 +23,7 @@ import {
   type AppliedManualOverride,
 } from '../evidence/manual-overrides.js';
 import type { OperationCandidate } from '../evidence/model.js';
+import { uncoveredIdentityCandidates } from './uncovered-identities.js';
 import {
   EMPTY_EXTENSION_REGISTRY,
   type ExtensionRegistry,
@@ -166,12 +167,12 @@ export async function planOperations(
       ),
     })),
   );
-  const operationCandidates = merged.candidates;
+  const documentedCandidates = merged.candidates;
 
   // Postman matching depends on the merged operation identities, so it is intentionally
   // collected only after the merge rather than in the pre-planning source pass.
   const postmanCollections: PostmanCollectionEvidence[] = [];
-  const operationTargets = operationCandidates.flatMap((candidate) =>
+  const operationTargets = documentedCandidates.flatMap((candidate) =>
     candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
   );
   const credentialLocations = runCredentialLocations(config, extensions);
@@ -205,6 +206,17 @@ export async function planOperations(
     extractionCapturedAt,
   );
   const ledgerSnapshot = evidenceLedger.snapshot();
+  // Any source can identify an operation without supplying its contract; list it rather than drop it.
+  const uncoveredCandidates = uncoveredIdentityCandidates(
+    ledgerSnapshot.evidence,
+    ledgerSnapshot.sources,
+    documentedCandidates,
+  );
+  for (const candidate of uncoveredCandidates)
+    log(
+      `[planning] ${candidate.id} has no contract from any source; listed without planned requests`,
+    );
+  const operationCandidates = [...documentedCandidates, ...uncoveredCandidates];
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
   const planningPolicy = configuredOverridePolicy(

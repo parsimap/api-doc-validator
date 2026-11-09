@@ -19,6 +19,7 @@ import { credentialSafeExample } from '../../evidence/credentials.js';
 import {
   endpointIdentityCandidates,
   requestMatchesEndpoint,
+  requestOperationPath,
   unparsedRequestCodeBlocks,
 } from '../../documented-requests.js';
 import type {
@@ -454,6 +455,51 @@ function structuredDiagnostics(
   return diagnostics;
 }
 
+/**
+ * Method and path evidence for request examples excluded from the selected operation. The page documents
+ * these operations but not which of its sections belong to them, so no candidate is emitted; planning
+ * lists each one as an operation without a contract instead of dropping it.
+ */
+function excludedRequestIdentityEvidence(
+  source: SourceDescriptor,
+  requests: RequestInput[],
+  endpoint: Endpoint,
+  servers: readonly string[] | undefined,
+  apiBaseUrl: string | null | undefined,
+  existing: readonly EvidenceItem[],
+): EvidenceItem[] {
+  const known = new Set(existing.map((item) => item.id));
+  const items: EvidenceItem[] = [];
+  for (const request of requests) {
+    const method = String(request.method ?? 'GET').toUpperCase();
+    if (!HTTP_METHODS.has(method) || !request.url) continue;
+    const path = requestOperationPath(request, endpoint, servers, apiBaseUrl);
+    const operation = operationId(method, path);
+    const pointer = String(request.evidence?.source ?? 'request');
+    for (const item of [
+      evidenceItem(
+        source,
+        semanticHtmlAdapter,
+        subject('method', 'operation', operation, 'method'),
+        method,
+        pointer,
+      ),
+      evidenceItem(
+        source,
+        semanticHtmlAdapter,
+        subject('path', 'operation', operation, 'path'),
+        path,
+        pointer,
+      ),
+    ]) {
+      if (known.has(item.id)) continue;
+      known.add(item.id);
+      items.push(item);
+    }
+  }
+  return items;
+}
+
 export const semanticHtmlAdapter: DocumentationAdapter = {
   name: 'html-semantic',
   version: '1.0.0',
@@ -543,6 +589,16 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         );
         if (mismatched.length) {
           contract.sampleRequests = matching;
+          evidence.push(
+            ...excludedRequestIdentityEvidence(
+              source,
+              mismatched,
+              contract.endpoint,
+              contract.servers,
+              context.apiBaseUrl,
+              evidence,
+            ),
+          );
           diagnostics.push({
             code: 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
             severity: 'warning',

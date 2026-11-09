@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunReview } from '../src/output/run-review.js';
+import {
+  buildRunReview,
+  type RunReviewInput,
+} from '../src/output/run-review.js';
 
 test('summarizes review blockers and links each operation to its evidence', () => {
   const review = buildRunReview({
     inventory: {
-      schemaVersion: '1.0.0',
+      schemaVersion: '1.1.0',
       operations: [
         {
           operationId: 'operation:get:/items',
@@ -86,7 +89,7 @@ test('summarizes review blockers and links each operation to its evidence', () =
 
 test('renders explicit empty states', () => {
   const review = buildRunReview({
-    inventory: { schemaVersion: '1.0.0', operations: [] },
+    inventory: { schemaVersion: '1.1.0', operations: [] },
     readiness: {
       schemaVersion: '1.2.0',
       outcome: 'candidate-ready',
@@ -110,4 +113,73 @@ test('renders explicit empty states', () => {
   assert.match(review, /No high-severity findings/);
   assert.match(review, /No pending decisions/);
   assert.match(review, /No response extraction gaps/);
+});
+
+test('lists operations identified without a contract, and omits the section when there are none', () => {
+  const input: RunReviewInput = {
+    inventory: {
+      schemaVersion: '1.1.0',
+      operations: [
+        {
+          operationId: 'operation:post:/orders',
+          slug: 'post-orders',
+          method: 'POST',
+          path: '/orders',
+          contributingSourceIds: ['source:collection'],
+          validationResult: 'not-run',
+          responseExtractionCompleteness: 'unavailable',
+          findingCount: 0,
+          highSeverityFindingCount: 0,
+          pendingDecisionCount: 1,
+          planningBlock: {
+            code: 'OPERATION_CONTRACT_UNAVAILABLE',
+            reason: 'No source supplied a contract for POST /orders.',
+            identifiedBy: ['source:collection', 'source:page'],
+          },
+          readiness: 'review-required',
+          artifacts: {
+            evidenceIndex: 'endpoints/post-orders/evidence/index.json',
+            openapiInput: 'endpoints/post-orders/openapi-input.json',
+            report: 'endpoints/post-orders/report.json',
+            review: 'endpoints/post-orders/review.md',
+          },
+        },
+      ],
+    },
+    readiness: {
+      schemaVersion: '1.2.0',
+      outcome: 'review-required',
+      summary: '0 of 1 operations are candidate-ready.',
+      configuration: { gates: [], exceptions: 0 },
+      operations: [],
+      unusedExceptions: [],
+    },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
+    crawl: {
+      pages: [],
+      failures: [],
+      truncated: false,
+      mode: 'selected-pages',
+      stats: {},
+    },
+  };
+
+  const review = buildRunReview(input);
+  assert.match(review, /## Operations without a contract/);
+  assert.match(
+    review,
+    /\| POST \/orders \| source:collection, source:page \| \[open\]\(endpoints\/post-orders\/review\.md\) \|/,
+  );
+
+  const withoutBlock = buildRunReview({
+    ...input,
+    inventory: {
+      ...input.inventory,
+      operations: input.inventory.operations.map(
+        ({ planningBlock: _planningBlock, ...operation }) => operation,
+      ),
+    },
+  });
+  assert.doesNotMatch(withoutBlock, /Operations without a contract/);
 });

@@ -1104,3 +1104,148 @@ test('a completed run exits 0 even when release readiness is blocked', async (t)
     'blocked',
   );
 });
+
+test('operations identified without a contract are listed with a reason and never probed, whichever source identified them', async (t) => {
+  const apiRequests: string[] = [];
+  let origin = '';
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture.invalid');
+    if (url.pathname === '/docs/') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html><body><a href="/docs/items">Items</a></body></html>');
+      return;
+    }
+    if (url.pathname === '/docs/items') {
+      // GET and POST share one contract; no container gives either its own sections.
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<html><body><main><h1>Items</h1>
+        <section><h2>GET</h2><pre>GET ${origin}/api/items?id=a</pre></section>
+        <section><h2>POST</h2><pre>POST ${origin}/api/items?id=a</pre></section>
+        <h2>Parameters</h2>
+        <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table>
+        <h2>Response</h2><ul><li><code>ok</code><code>boolean</code></li></ul></main></body></html>`);
+      return;
+    }
+    apiRequests.push(`${request.method} ${url.pathname}`);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-uncovered-'),
+  );
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  const collection = path.join(workDir, 'collection.json');
+  await fs.writeFile(
+    collection,
+    JSON.stringify({
+      info: {
+        name: 'Fixture',
+        schema:
+          'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+      },
+      item: [
+        {
+          name: 'Create order',
+          request: {
+            method: 'POST',
+            url: { raw: `${origin}/api/orders`, path: ['api', 'orders'] },
+          },
+        },
+      ],
+    }),
+  );
+  const outputDir = path.join(workDir, 'out');
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: `${origin}/docs/`,
+      apiBaseUrl: `${origin}/`,
+      outputDir,
+      postmanCollection: collection,
+      // Write methods are allowed, so only the missing contract keeps these operations from being probed.
+      allowWriteMethods: true,
+      maxPages: 5,
+      request: { retries: 0, minIntervalMsPerHost: 0 },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+    cwd: workDir,
+  });
+
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  const byId = new Map<string, Record<string, any>>(
+    inventory.operations.map((operation: Record<string, any>) => [
+      operation.operationId,
+      operation,
+    ]),
+  );
+  assert.deepEqual([...byId.keys()].sort(), [
+    'operation:get:/api/items',
+    'operation:post:/api/items',
+    'operation:post:/api/orders',
+  ]);
+  assert.equal(byId.get('operation:get:/api/items')?.planningBlock, undefined);
+  const readiness = await readJson(
+    path.join(outputDir, 'release-readiness.json'),
+  );
+  for (const id of [
+    'operation:post:/api/items',
+    'operation:post:/api/orders',
+  ]) {
+    const operation = byId.get(id);
+    assert.equal(
+      operation?.planningBlock?.code,
+      'OPERATION_CONTRACT_UNAVAILABLE',
+    );
+    assert.equal(operation?.validationResult, 'not-run');
+    // Like any operation that was not run, it cannot be candidate-ready and needs review.
+    assert.equal(operation?.readiness, 'review-required');
+    const gate = readiness.operations
+      .find((entry: Record<string, any>) => entry.operationId === id)
+      ?.gates.find(
+        (entry: Record<string, any>) => entry.id === 'runtime-validation',
+      );
+    assert.equal(gate?.outcome, 'review-required');
+    assert.match(gate?.summary, /no source supplied a contract/);
+    const plan = await readJson(
+      path.join(outputDir, operation?.artifacts.probePlan),
+    );
+    assert.deepEqual(plan.cases, []);
+    assert.equal(plan.blockedReason, operation?.planningBlock.reason);
+  }
+  // The documentation page identifies its POST; only the collection identifies the order operation.
+  assert.equal(
+    byId.get('operation:post:/api/items')?.documentationUrl,
+    `${origin}/docs/items`,
+  );
+  assert.equal(
+    byId.get('operation:post:/api/orders')?.documentationUrl,
+    undefined,
+  );
+  assert.match(
+    byId.get('operation:post:/api/orders')?.planningBlock.reason,
+    /identified only by .*\(collection\/postman\)/,
+  );
+  assert.ok(apiRequests.length > 0);
+  assert.equal(
+    apiRequests.some((request) => request.startsWith('POST ')),
+    false,
+  );
+
+  const review = await fs.readFile(
+    path.join(outputDir, 'run-review.md'),
+    'utf8',
+  );
+  assert.match(review, /## Operations without a contract/);
+  assert.match(review, /\| POST \/api\/items \|/);
+  assert.match(review, /\| POST \/api\/orders \|/);
+  assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+});

@@ -96,6 +96,25 @@ export function buildRunReview(input: RunReviewInput): string {
     lines.push('_No operations were discovered._');
   }
 
+  const unplanned = operations.filter((operation) => operation.planningBlock);
+  if (unplanned.length) {
+    lines.push(
+      '',
+      '## Operations without a contract',
+      '',
+      'A source identifies these operations, but no source supplied a contract for them, so no request was sent.',
+      '',
+      ...table(
+        ['Endpoint', 'Identified by', 'Review'],
+        unplanned.map((operation) => [
+          operationLabel(operation),
+          (operation.planningBlock?.identifiedBy ?? []).join(', '),
+          `[open](${operation.artifacts.review})`,
+        ]),
+      ),
+    );
+  }
+
   lines.push('', '## High-severity findings', '');
   if (highFindings.length) {
     for (const finding of highFindings)

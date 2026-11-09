@@ -62,11 +62,20 @@ test('normalizes unresolved Postman variable hosts without treating them as path
 test('treats unresolved Postman path variables as one-segment wildcards', () => {
   assert.equal(
     normalizeOperationPath('{{base-url}}/{{catalog}}/item'),
-    '/{}/item',
+    '/{catalog}/item',
   );
+  assert.equal(
+    normalizeOperationPath('{{base-url}}/{{ catalog }}/item'),
+    '/{catalog}/item',
+  );
+  assert.equal(operationIdentity('GET', '/{catalog}/item'), 'GET /{}/item');
   const postman = {
     requests: [
-      { method: 'GET', path: '/{}/item', operationIdentity: 'GET /{}/item' },
+      {
+        method: 'GET',
+        path: '/{catalog}/item',
+        operationIdentity: 'GET /{}/item',
+      },
     ],
   };
   assert.equal(

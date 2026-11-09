@@ -1,7 +1,7 @@
 type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
-export const INVENTORY_SCHEMA_VERSION = '1.0.0' as const;
+export const INVENTORY_SCHEMA_VERSION = '1.1.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.2.0' as const;
@@ -143,6 +143,21 @@ export const inventorySchema: JsonSchema = {
           findingCount: { type: 'integer', minimum: 0 },
           highSeverityFindingCount: { type: 'integer', minimum: 0 },
           pendingDecisionCount: { type: 'integer', minimum: 0 },
+          planningBlock: {
+            type: 'object',
+            required: ['code', 'reason', 'identifiedBy'],
+            properties: {
+              code: { const: 'OPERATION_CONTRACT_UNAVAILABLE' },
+              reason: nonEmptyString,
+              identifiedBy: {
+                type: 'array',
+                minItems: 1,
+                uniqueItems: true,
+                items: nonEmptyString,
+              },
+            },
+            additionalProperties: false,
+          },
           readiness: {
             enum: [
               'candidate-ready',

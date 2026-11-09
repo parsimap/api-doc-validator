@@ -200,6 +200,64 @@ test('excludes parsed examples that belong to another operation', async () => {
     (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
   );
   assert.equal(diagnostic?.details?.count, 2);
+  // The excluded examples still identify their operations, as evidence without a candidate.
+  assert.deepEqual(
+    result.operationCandidates.map((entry) => entry.id),
+    ['operation:get:/users/{id}'],
+  );
+  const identities = result.evidence
+    .filter(
+      (item) =>
+        item.subject.kind === 'operation' &&
+        item.subject.property === 'path' &&
+        item.subject.operationId !== 'operation:get:/users/{id}',
+    )
+    .map((item) => [item.subject.operationId, item.value, item.source.pointer]);
+  assert.deepEqual(identities, [
+    ['operation:post:/users/{id}', '/users/{id}', 'code:1'],
+    ['operation:get:/teams/123', '/teams/123', 'code:2'],
+  ]);
+});
+
+test('records the operation of a same-path example with another method from a shared-contract page', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://docs.example.test/items',
+      contentType: 'text/html',
+      html: `<main><h1>Items</h1>
+      <section class="op"><h2>GET</h2><pre>GET https://api.example.test/items</pre></section>
+      <section class="op"><h2>POST</h2><pre>POST https://api.example.test/items</pre></section>
+      <h2>Required parameters</h2>
+      <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table>
+      <h2>Response fields</h2>
+      <table><tr><th>Name</th><th>Type</th></tr><tr><td>ok</td><td>boolean</td></tr></table></main>`,
+    }),
+    '2026-10-24T10:00:00.000Z',
+  );
+
+  assert.deepEqual(
+    result.operationCandidates.map((entry) => entry.id),
+    ['operation:get:/items'],
+  );
+  const post = result.evidence.filter(
+    (item) => item.subject.operationId === 'operation:post:/items',
+  );
+  assert.deepEqual(
+    post.map((item) => [item.subject.property, item.value]),
+    [
+      ['method', 'POST'],
+      ['path', '/items'],
+    ],
+  );
+  // The shared sections stay with the selected operation; none are attributed to the excluded one.
+  assert.equal(
+    result.evidence.some(
+      (item) =>
+        item.subject.operationId === 'operation:post:/items' &&
+        item.subject.kind !== 'operation',
+    ),
+    false,
+  );
 });
 
 test('excludes an absolute request whose extra path prefix is not declared', async () => {

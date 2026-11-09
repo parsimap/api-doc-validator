@@ -542,6 +542,13 @@ function planVerificationCases(
   credentialNames?: CredentialNames,
   security?: OperationSecurityResolution,
 ): ProbePlan {
+  // No source supplied a contract, so any request would be a guess; list the operation instead.
+  if (contract.planningBlock)
+    return {
+      baseline: null,
+      cases: [],
+      blockedReason: contract.planningBlock.reason,
+    };
   if (security?.status === 'unsatisfied')
     return {
       baseline: null,

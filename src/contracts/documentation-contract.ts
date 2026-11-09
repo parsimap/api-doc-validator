@@ -107,10 +107,22 @@ export interface DocumentedResponseSample {
   [key: string]: unknown;
 }
 
+/**
+ * Why an operation is listed but not planned. Present only on an operation whose identity some source
+ * supplied but whose contract no source did; probe planning sends no request for it.
+ */
+export interface PlanningBlock {
+  code: 'OPERATION_CONTRACT_UNAVAILABLE';
+  reason: string;
+  /** Sources whose evidence identifies the operation. */
+  identifiedBy: string[];
+}
+
 export interface DocumentationContract {
   service?: string;
   documentationUrl?: string;
   isEndpointPage?: boolean;
+  planningBlock?: PlanningBlock;
   endpoint?: Endpoint | null;
   parameters?: ParameterContract[];
   documentedResponseFields?: ResponseField[];

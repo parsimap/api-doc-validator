@@ -91,6 +91,50 @@ function matchesKnownServerBase(
   });
 }
 
+/**
+ * The operation path a parsed request example names when it was excluded from the selected operation:
+ * the selected path when only the method differs; otherwise the request path below a known server base
+ * (same origin for documented servers, any origin for the configured API base URL); otherwise its whole
+ * path. A concrete path is returned as written, never turned into a template.
+ */
+export function requestOperationPath(
+  request: RequestInput,
+  endpoint: Endpoint,
+  servers: readonly string[] = [],
+  apiBaseUrl?: string | null,
+): string {
+  const requestUrl = request.url ?? '';
+  if (
+    requestMatchesEndpoint(
+      { ...request, method: endpoint.method },
+      endpoint,
+      servers,
+      apiBaseUrl,
+    )
+  )
+    return endpoint.path;
+  const url = absoluteUrl(requestUrl);
+  const bases: Array<[string, boolean]> = [
+    ...servers.map((server): [string, boolean] => [server, true]),
+    ...(apiBaseUrl ? [[apiBaseUrl, false] as [string, boolean]] : []),
+  ];
+  const segments = pathSegments(requestUrl);
+  for (const [serverValue, requireSameOrigin] of url ? bases : []) {
+    const server = absoluteUrl(serverValue);
+    if (!server || (requireSameOrigin && server.origin !== url?.origin))
+      continue;
+    const base = pathSegments(server.pathname);
+    if (
+      base.length &&
+      !base.some(templateSegment) &&
+      segments.length > base.length &&
+      base.every((segment, index) => segments[index] === segment)
+    )
+      return `/${segments.slice(base.length).join('/')}`;
+  }
+  return normalizedPath(requestUrl);
+}
+
 /** Matches concrete documented examples to route templates without conflating unrelated paths. */
 export function operationPathsMatch(left: string, right: string): boolean {
   return segmentsMatch(pathSegments(left), pathSegments(right));

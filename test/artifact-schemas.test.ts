@@ -109,13 +109,17 @@ test('publishes run-level schemas from their independent artifact versions', () 
       .schemaVersion.const,
     '1.1.0',
   );
-  for (const schema of [inventorySchema, evidenceIndexSchema]) {
-    assert.equal(
-      (schema.properties as Record<string, { const?: string }>).schemaVersion
-        .const,
-      '1.0.0',
-    );
-  }
+  // Inventory 1.1.0 adds the optional `planningBlock` of an operation listed without a contract.
+  assert.equal(
+    (inventorySchema.properties as Record<string, { const?: string }>)
+      .schemaVersion.const,
+    '1.1.0',
+  );
+  assert.equal(
+    (evidenceIndexSchema.properties as Record<string, { const?: string }>)
+      .schemaVersion.const,
+    '1.0.0',
+  );
   // Catalogs 2.0.0 make `id` unique across the run and keep the endpoint report's ID as `reportId`.
   for (const schema of [findingsCatalogSchema, decisionsCatalogSchema]) {
     assert.equal(
@@ -203,7 +207,7 @@ test('keeps extensible source kinds and namespaced evidence metadata in the publ
 test('executes published schemas against representative valid and invalid artifacts', () => {
   assert.deepEqual(
     validateArtifact('schemas/inventory.schema.json', {
-      schemaVersion: '1.0.0',
+      schemaVersion: '1.1.0',
       operations: [],
     }),
     [],

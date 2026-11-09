@@ -264,6 +264,28 @@ test('blocks the plan instead of failing when no request URL can be built', () =
   assert.match(plan.blockedReason, /no apiBaseUrl is configured/);
 });
 
+test('plans no request for an operation listed without a contract, even with a usable path', () => {
+  const plan = generateVerificationCases(
+    {
+      endpoint: { method: 'GET', path: '/items' },
+      parameters: [],
+      sampleRequests: [],
+      planningBlock: {
+        code: 'OPERATION_CONTRACT_UNAVAILABLE',
+        reason: 'No source supplied a contract for GET /items.',
+        identifiedBy: ['source:collection'],
+      },
+    },
+    config,
+  );
+  assert.equal(plan.baseline, null);
+  assert.deepEqual(plan.cases, []);
+  assert.equal(
+    plan.blockedReason,
+    'No source supplied a contract for GET /items.',
+  );
+});
+
 test('documented bounds become boundary probes only when they are finite numbers', () => {
   const contract = {
     endpoint: { method: 'GET', path: '/x' },

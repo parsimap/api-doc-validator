@@ -1,6 +1,7 @@
 import type { UnknownRecord } from '../core/json.js';
 import type {
   DocumentationContract,
+  PlanningBlock,
   ResponseField,
 } from '../contracts/documentation-contract.js';
 import type { Execution } from '../execution/model.js';
@@ -89,6 +90,8 @@ export interface ReportEntry {
   openapiInput: OpenApiInputModel;
   probePlan?: string;
   responseCatalog?: string;
+  /** Why the operation is listed without planned requests. */
+  planningBlock?: PlanningBlock;
 }
 
 export interface ReportIndex extends UnknownRecord {
