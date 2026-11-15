@@ -49,7 +49,7 @@
     "test:mutation:reconciliation": "npm run build && stryker run stryker.reconciliation.config.mjs"
   },
   "dependencies": {
-    "@apidevtools/json-schema-ref-parser": "^16.0.5",
+    "@apidevtools/json-schema-ref-parser": "^16.0.8",
     "@seriousme/openapi-schema-validator": "^2.11.0",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
@@ -64,8 +64,8 @@
     "@types/node": "^26.6.6",
     "c8": "^12.0.0",
     "fast-check": "4.10.2",
-    "oxlint": "1.90.0",
-    "prettier": "3.9.10",
+    "oxlint": "1.93.0",
+    "prettier": "3.10.0",
     "typescript": "^7.0.2"
   },
   "overrides": {
