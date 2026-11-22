@@ -5,6 +5,7 @@ import type { InventoryArtifact, InventoryEntry } from './run-artifacts.js';
 import type { DecisionsCatalog, FindingsCatalog } from './run-catalogs.js';
 import type { ReleaseReadinessArtifact } from './release-readiness.js';
 import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
+import type { OperationSetConflict } from '../evidence/operation-sets.js';
 
 export interface RunReviewInput {
   inventory: InventoryArtifact;
@@ -13,6 +14,7 @@ export interface RunReviewInput {
   decisions: DecisionsCatalog;
   crawl: CrawlResult;
   coverage?: ExtractionCoverageArtifact;
+  operationSetConflicts?: OperationSetConflict[];
 }
 
 function count(
@@ -69,6 +71,8 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           'Endpoint',
           'Validation',
           'Response extraction',
+          'Corroboration',
+          'Sources',
           'Findings',
           'Pending decisions',
           'Readiness',
@@ -80,6 +84,8 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           operationLabel(operation),
           operation.validationResult,
           operation.responseExtractionCompleteness,
+          operation.corroboration,
+          operation.contributingSourceIds.join(', ') || '—',
           String(operation.findingCount),
           String(operation.pendingDecisionCount),
           operation.readiness,
@@ -95,6 +101,30 @@ export function buildRunReview(input: RunReviewInput): ReportText {
     );
   } else {
     lines.push(prose`_No operations were discovered._`);
+  }
+
+  if (input.operationSetConflicts?.length) {
+    const byId = new Map(
+      operations.map((operation) => [operation.operationId, operation]),
+    );
+    lines.push(
+      '',
+      prose`## Operation-set conflicts`,
+      '',
+      'These operations are present in only part of the configured source set.',
+      '',
+      ...table(
+        ['Endpoint', 'Present in', 'Missing from'],
+        input.operationSetConflicts.map((conflict) => {
+          const operation = byId.get(conflict.operationId);
+          return [
+            operation ? operationLabel(operation) : conflict.operationId,
+            conflict.supportingSourceIds.join(', '),
+            conflict.missingSourceIds.join(', '),
+          ];
+        }),
+      ),
+    );
   }
 
   const unplanned = operations.filter((operation) => operation.planningBlock);

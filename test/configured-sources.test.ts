@@ -623,6 +623,7 @@ test('dangling source lineage fails core artifact reference integrity', () => {
     },
     claimGroups: [],
     sourceConflicts: [],
+    operationSetConflicts: [],
     planningContracts: [],
   });
   assert.deepEqual(

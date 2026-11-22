@@ -4,12 +4,13 @@ import {
   buildRunReview,
   type RunReviewInput,
 } from '../src/output/run-review.js';
+import { OPERATION_SET_CONFLICT_SCHEMA_VERSION } from '../src/evidence/operation-sets.js';
 
 test('summarizes review blockers and links each operation to its evidence', () => {
   const review = String(
     buildRunReview({
       inventory: {
-        schemaVersion: '1.1.0',
+        schemaVersion: '1.2.0',
         operations: [
           {
             operationId: 'operation:get:/items',
@@ -17,6 +18,7 @@ test('summarizes review blockers and links each operation to its evidence', () =
             method: 'GET',
             path: '/items',
             contributingSourceIds: ['source:docs'],
+            corroboration: 'single-source',
             validationResult: 'fail',
             responseExtractionCompleteness: 'partial',
             findingCount: 1,
@@ -87,12 +89,76 @@ test('summarizes review blockers and links each operation to its evidence', () =
   assert.match(review, /Which response shape is authoritative/);
   assert.match(review, /response extraction is partial/);
   assert.match(review, /\[open\]\(endpoints\/get-items\/review\.md\)/);
+  assert.match(review, /single-source/);
+  assert.match(review, /source:docs/);
+});
+
+test('lists configured-source operation-set conflicts', () => {
+  const review = String(
+    buildRunReview({
+      inventory: {
+        schemaVersion: '1.2.0',
+        operations: [
+          {
+            operationId: 'operation:post:/items',
+            slug: 'post-items',
+            method: 'POST',
+            path: '/items',
+            contributingSourceIds: ['collection'],
+            corroboration: 'single-source',
+            validationResult: 'not-run',
+            responseExtractionCompleteness: 'unavailable',
+            findingCount: 0,
+            highSeverityFindingCount: 0,
+            pendingDecisionCount: 0,
+            readiness: 'review-required',
+            artifacts: {
+              evidenceIndex: 'endpoints/post-items/evidence/index.json',
+              openapiInput: 'endpoints/post-items/openapi-input.json',
+              report: 'endpoints/post-items/report.json',
+              review: 'endpoints/post-items/review.md',
+            },
+          },
+        ],
+      },
+      readiness: {
+        schemaVersion: '1.2.0',
+        outcome: 'review-required',
+        summary: '',
+        configuration: { gates: [], exceptions: 0 },
+        operations: [],
+        unusedExceptions: [],
+      },
+      findings: { schemaVersion: '2.0.0', findings: [] },
+      decisions: { schemaVersion: '2.0.0', decisions: [] },
+      crawl: {
+        pages: [],
+        failures: [],
+        truncated: false,
+        mode: 'selected-pages',
+        stats: {},
+      },
+      operationSetConflicts: [
+        {
+          schemaVersion: OPERATION_SET_CONFLICT_SCHEMA_VERSION,
+          id: 'operation-set-conflict:post-items',
+          operationId: 'operation:post:/items',
+          supportingSourceIds: ['collection'],
+          missingSourceIds: ['docs'],
+          evidenceIds: ['evidence:method', 'evidence:path'],
+        },
+      ],
+    }),
+  );
+
+  assert.match(review, /## Operation-set conflicts/);
+  assert.match(review, /\| POST \/items \| collection \| docs \|/);
 });
 
 test('renders explicit empty states', () => {
   const review = String(
     buildRunReview({
-      inventory: { schemaVersion: '1.1.0', operations: [] },
+      inventory: { schemaVersion: '1.2.0', operations: [] },
       readiness: {
         schemaVersion: '1.2.0',
         outcome: 'candidate-ready',
@@ -122,7 +188,7 @@ test('renders explicit empty states', () => {
 test('lists operations identified without a contract, and omits the section when there are none', () => {
   const input: RunReviewInput = {
     inventory: {
-      schemaVersion: '1.1.0',
+      schemaVersion: '1.2.0',
       operations: [
         {
           operationId: 'operation:post:/orders',
@@ -130,6 +196,7 @@ test('lists operations identified without a contract, and omits the section when
           method: 'POST',
           path: '/orders',
           contributingSourceIds: ['source:collection'],
+          corroboration: 'single-source',
           validationResult: 'not-run',
           responseExtractionCompleteness: 'unavailable',
           findingCount: 0,
@@ -211,7 +278,7 @@ test('lists per-operation extraction needs as a table linked to each review', ()
     },
   } as unknown as Omit<RunReviewInput, 'inventory' | 'coverage'>;
   const inventory = {
-    schemaVersion: '1.1.0',
+    schemaVersion: '1.2.0',
     operations: [
       {
         operationId: 'operation:get:/geocode/forward',
@@ -219,6 +286,7 @@ test('lists per-operation extraction needs as a table linked to each review', ()
         method: 'GET',
         path: '/geocode/forward',
         contributingSourceIds: [],
+        corroboration: 'unattributed',
         validationResult: 'not-run',
         responseExtractionCompleteness: 'complete',
         findingCount: 0,

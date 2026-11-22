@@ -3,6 +3,10 @@ import { operationId } from '../evidence/identity.js';
 import type { SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
+  operationSupport,
+  type OperationSetConflict,
+} from '../evidence/operation-sets.js';
+import {
   PLANNING_CONTRACT_SCHEMA_VERSION,
   type PlanningContractProjection,
 } from '../reconciliation/planning.js';
@@ -87,6 +91,7 @@ export interface InventoryEntry {
   method?: string;
   path?: string;
   contributingSourceIds: string[];
+  corroboration: 'single-source' | 'multiple-sources' | 'unattributed';
   validationResult: InventoryValidationResult;
   responseExtractionCompleteness: string;
   findingCount: number;
@@ -120,6 +125,7 @@ export interface RunArtifactInput {
   crawl: CrawlResult;
   ledger: EvidenceLedgerSnapshot;
   sourceConflicts: SourceConflict[];
+  operationSetConflicts: OperationSetConflict[];
   planningContracts: PlanningContractProjection[];
   resolvedContracts: ResolvedContractProjection[];
   coreArtifacts: CoreArtifactReferences;
@@ -159,22 +165,11 @@ function executionOverall(entry: ReportEntry): InventoryValidationResult {
   return 'pass';
 }
 
-function sourceIdsForOperation(
-  operation: string,
-  ledger: EvidenceLedgerSnapshot,
-): string[] {
-  const evidenceToSource = new Map(
-    ledger.evidence.map((item) => [item.id, item.source.sourceId]),
-  );
-  return [
-    ...new Set(
-      ledger.evidence
-        .filter((item) => item.subject.operationId === operation)
-        .map((item) => item.id)
-        .map((evidenceId) => evidenceToSource.get(evidenceId))
-        .filter((sourceId): sourceId is string => Boolean(sourceId)),
-    ),
-  ].sort();
+function corroboration(
+  sourceIds: readonly string[],
+): InventoryEntry['corroboration'] {
+  if (sourceIds.length > 1) return 'multiple-sources';
+  return sourceIds.length === 1 ? 'single-source' : 'unattributed';
 }
 
 /** The inventory field for an operation listed without a contract; absent for every other operation. */
@@ -184,6 +179,80 @@ function planningBlockField(
   return entry.planningBlock
     ? { planningBlock: structuredClone(entry.planningBlock) }
     : {};
+}
+
+function operationArtifactReferences(
+  entry: ReportEntry,
+  operation: string,
+  coreArtifacts?: CoreArtifactReferences,
+): InventoryEntry['artifacts'] {
+  const planning =
+    coreArtifacts?.planningContracts.filter(
+      (reference) => reference.operationId === operation,
+    ) ?? [];
+  const resolved =
+    coreArtifacts?.resolvedContracts.filter(
+      (reference) => reference.operationId === operation,
+    ) ?? [];
+  return {
+    planningContract: planning.find((reference) => reference.canonical)
+      ?.artifact,
+    planningContractCandidates: planning.some(
+      (reference) => !reference.canonical,
+    )
+      ? planning.map((reference) => reference.artifact)
+      : undefined,
+    resolvedContract: resolved.find((reference) => reference.canonical)
+      ?.artifact,
+    resolvedContractCandidates: resolved.some(
+      (reference) => !reference.canonical,
+    )
+      ? resolved.map((reference) => reference.artifact)
+      : undefined,
+    evidenceIndex: `endpoints/${entry.slug}/evidence/index.json`,
+    openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
+    report: `endpoints/${entry.slug}/report.json`,
+    review: `endpoints/${entry.slug}/review.md`,
+    probePlan: entry.probePlan,
+    responseCatalog: entry.responseCatalog,
+  };
+}
+
+function inventoryEntry(
+  entry: ReportEntry,
+  supportingSources: ReadonlyMap<string, string[]>,
+  coreArtifacts?: CoreArtifactReferences,
+): InventoryEntry {
+  const method = entry.report.operation?.method;
+  const endpointPath = entry.report.operation?.path;
+  const id =
+    method && endpointPath
+      ? operationId(method, endpointPath)
+      : `operation:unknown:${entry.slug}`;
+  const contributingSourceIds = supportingSources.get(id) ?? [];
+  return {
+    operationId: id,
+    slug: entry.slug,
+    service: entry.report.service,
+    documentationUrl: entry.report.documentationUrl,
+    method,
+    path: endpointPath,
+    contributingSourceIds,
+    corroboration: corroboration(contributingSourceIds),
+    validationResult: executionOverall(entry),
+    responseExtractionCompleteness:
+      entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
+    findingCount: entry.report.findings?.length ?? 0,
+    highSeverityFindingCount: (entry.report.findings ?? []).filter(
+      (finding) => finding.severity === 'high',
+    ).length,
+    pendingDecisionCount: (entry.report.decisions ?? []).filter(
+      (decision) => decision.status === 'pending',
+    ).length,
+    ...planningBlockField(entry),
+    readiness: 'not-evaluated',
+    artifacts: operationArtifactReferences(entry, id, coreArtifacts),
+  };
 }
 
 export function buildInventory(
@@ -196,69 +265,17 @@ export function buildInventory(
   },
   coreArtifacts?: CoreArtifactReferences,
 ): InventoryArtifact {
+  const supportingSources = new Map(
+    operationSupport(ledger).map((support) => [
+      support.operationId,
+      support.sourceIds,
+    ]),
+  );
   return {
     schemaVersion: INVENTORY_SCHEMA_VERSION,
-    operations: entries.map((entry) => {
-      const method = entry.report.operation?.method;
-      const endpointPath = entry.report.operation?.path;
-      const id =
-        method && endpointPath
-          ? operationId(method, endpointPath)
-          : `operation:unknown:${entry.slug}`;
-      const planningReferences =
-        coreArtifacts?.planningContracts.filter(
-          (reference) => reference.operationId === id,
-        ) ?? [];
-      const resolvedReferences =
-        coreArtifacts?.resolvedContracts.filter(
-          (reference) => reference.operationId === id,
-        ) ?? [];
-      return {
-        operationId: id,
-        slug: entry.slug,
-        service: entry.report.service,
-        documentationUrl: entry.report.documentationUrl,
-        method,
-        path: endpointPath,
-        contributingSourceIds: sourceIdsForOperation(id, ledger),
-        validationResult: executionOverall(entry),
-        responseExtractionCompleteness:
-          entry.report.sourceCompleteness?.responses?.status ?? 'unknown',
-        findingCount: entry.report.findings?.length ?? 0,
-        highSeverityFindingCount: (entry.report.findings ?? []).filter(
-          (finding) => finding.severity === 'high',
-        ).length,
-        pendingDecisionCount: (entry.report.decisions ?? []).filter(
-          (decision) => decision.status === 'pending',
-        ).length,
-        ...planningBlockField(entry),
-        readiness: 'not-evaluated',
-        artifacts: {
-          planningContract: planningReferences.find(
-            (reference) => reference.canonical,
-          )?.artifact,
-          planningContractCandidates: planningReferences.some(
-            (reference) => !reference.canonical,
-          )
-            ? planningReferences.map((reference) => reference.artifact)
-            : undefined,
-          resolvedContract: resolvedReferences.find(
-            (reference) => reference.canonical,
-          )?.artifact,
-          resolvedContractCandidates: resolvedReferences.some(
-            (reference) => !reference.canonical,
-          )
-            ? resolvedReferences.map((reference) => reference.artifact)
-            : undefined,
-          evidenceIndex: `endpoints/${entry.slug}/evidence/index.json`,
-          openapiInput: `endpoints/${entry.slug}/openapi-input.json`,
-          report: `endpoints/${entry.slug}/report.json`,
-          review: `endpoints/${entry.slug}/review.md`,
-          probePlan: entry.probePlan,
-          responseCatalog: entry.responseCatalog,
-        },
-      };
-    }),
+    operations: entries.map((entry) =>
+      inventoryEntry(entry, supportingSources, coreArtifacts),
+    ),
   };
 }
 
@@ -317,8 +334,12 @@ function manifestWarnings(
           count: input.unreachableOrigins.length,
         }
       : null,
-    input.sourceConflicts.length
-      ? { code: 'SOURCE_CONFLICTS', count: input.sourceConflicts.length }
+    input.sourceConflicts.length + input.operationSetConflicts.length
+      ? {
+          code: 'SOURCE_CONFLICTS',
+          count:
+            input.sourceConflicts.length + input.operationSetConflicts.length,
+        }
       : null,
     input.coreArtifacts.planningContracts.some(
       (reference) => !reference.canonical,
@@ -472,7 +493,8 @@ function manifest(
       sources: input.ledger.sources.length,
       evidenceItems: input.ledger.evidence.length,
       operations: inventory.operations.length,
-      sourceConflicts: input.sourceConflicts.length,
+      sourceConflicts:
+        input.sourceConflicts.length + input.operationSetConflicts.length,
       findings: inventory.operations.reduce(
         (total, operation) => total + operation.findingCount,
         0,
@@ -613,6 +635,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
             ),
           )
         : undefined,
+      operationSetConflicts: input.operationSetConflicts,
     },
   );
   inventory = applyReleaseReadiness(inventory, readiness);
@@ -630,6 +653,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
     decisions: catalogs.decisions,
     crawl: input.crawl,
     coverage: input.extractionCoverage,
+    operationSetConflicts: input.operationSetConflicts,
   });
   const runManifest = manifest(input, inventory, readiness);
   assertValidArtifact(MANIFEST_SCHEMA_PATH, runManifest, 'manifest.json');

@@ -3,6 +3,7 @@ import { collectSecrets } from '../redact.js';
 import { sha256 } from '../evidence/identity.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { OperationSetConflict } from '../evidence/operation-sets.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import type { ValidatorConfig } from '../types.js';
@@ -58,6 +59,7 @@ export interface CoreArtifactInput {
   ledger: EvidenceLedgerSnapshot;
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
+  operationSetConflicts: OperationSetConflict[];
   planningContracts: PlanningContractProjection[];
   resolvedContracts?: ResolvedContractProjection[];
 }
@@ -127,6 +129,27 @@ export function validateCoreArtifactReferences(
           artifact: 'source-conflicts.json',
           reference: evidenceId,
           message: `Conflict ${conflict.id} references missing evidence`,
+        });
+    }
+  }
+  for (const conflict of input.operationSetConflicts) {
+    for (const sourceId of [
+      ...conflict.supportingSourceIds,
+      ...conflict.missingSourceIds,
+    ]) {
+      if (!sourceIds.has(sourceId))
+        issues.push({
+          artifact: 'source-conflicts.json',
+          reference: sourceId,
+          message: `Operation-set conflict ${conflict.id} references a missing source`,
+        });
+    }
+    for (const evidenceId of conflict.evidenceIds) {
+      if (!evidenceIds.has(evidenceId))
+        issues.push({
+          artifact: 'source-conflicts.json',
+          reference: evidenceId,
+          message: `Operation-set conflict ${conflict.id} references missing evidence`,
         });
     }
   }
@@ -288,6 +311,7 @@ export async function writeCoreArtifacts(
   const sourceConflicts = {
     schemaVersion: SOURCE_CONFLICTS_ARTIFACT_VERSION,
     sourceConflicts: input.sourceConflicts,
+    operationSetConflicts: input.operationSetConflicts,
   };
   assertValidArtifact(
     SOURCE_REGISTRY_SCHEMA_PATH,

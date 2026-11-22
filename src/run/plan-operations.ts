@@ -12,6 +12,11 @@ import {
 } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
+  findOperationSetConflicts,
+  operationSupport,
+  type OperationSetConflict,
+} from '../evidence/operation-sets.js';
+import {
   associateManualContracts,
   mergeDuplicateCandidates,
   type ManualContractAssociation,
@@ -99,6 +104,7 @@ export interface PlannedOperations extends CollectedEvidence {
   ledgerSnapshot: EvidenceLedgerSnapshot;
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
+  operationSetConflicts: OperationSetConflict[];
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
   contracts: DocumentationContract[];
@@ -219,6 +225,10 @@ export async function planOperations(
   const operationCandidates = [...documentedCandidates, ...uncoveredCandidates];
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
+  const operationSetConflicts = findOperationSetConflicts(
+    operationSupport(ledgerSnapshot),
+    config.sources.map((source) => source.id),
+  );
   const planningPolicy = configuredOverridePolicy(
     ledgerSnapshot.evidence,
     configuredPolicyResolver(
@@ -241,6 +251,7 @@ export async function planOperations(
     ledger: ledgerSnapshot,
     claimGroups,
     sourceConflicts,
+    operationSetConflicts,
     planningContracts,
   });
   const contracts = operationCandidates.map((candidate, index) =>
@@ -260,6 +271,7 @@ export async function planOperations(
     ledgerSnapshot,
     claimGroups,
     sourceConflicts,
+    operationSetConflicts,
     planningContracts,
     coreArtifacts,
     contracts,

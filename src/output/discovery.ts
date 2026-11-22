@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { DocumentationAcquisition } from '../acquisition.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { OperationSetConflict } from '../evidence/operation-sets.js';
 import type { AppliedManualOverride } from '../evidence/manual-overrides.js';
 import type {
   ManualContractAssociation,
@@ -45,6 +46,7 @@ export interface DiscoveryArtifactInput {
   ledgerSnapshot: EvidenceLedgerSnapshot;
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
+  operationSetConflicts: OperationSetConflict[];
   coreArtifacts: CoreArtifactReferences;
   planningContracts: PlanningContractProjection[];
   contracts: DocumentationContract[];
@@ -69,6 +71,7 @@ export function buildDiscoveryArtifact(input: DiscoveryArtifactInput) {
     ledgerSnapshot,
     claimGroups,
     sourceConflicts,
+    operationSetConflicts,
     coreArtifacts,
     planningContracts,
     contracts,
@@ -183,7 +186,7 @@ export function buildDiscoveryArtifact(input: DiscoveryArtifactInput) {
       sources: ledgerSnapshot.sources.length,
       evidenceItems: ledgerSnapshot.evidence.length,
       claimGroups: claimGroups.length,
-      conflicts: sourceConflicts.length,
+      conflicts: sourceConflicts.length + operationSetConflicts.length,
       artifacts: coreArtifacts,
       planningContracts: planningContracts.map((projection) => ({
         schemaVersion: projection.schemaVersion,

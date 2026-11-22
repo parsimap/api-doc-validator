@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SOURCE_CONFLICT_SCHEMA_VERSION } from '../src/evidence/claim-groups.js';
+import { OPERATION_SET_CONFLICT_SCHEMA_VERSION } from '../src/evidence/operation-sets.js';
 import { ENDPOINT_CONTRACT_SCHEMA_VERSION } from '../src/contracts/model.js';
 import {
   RESOLVED_CONTRACT_SCHEMA_VERSION,
@@ -26,6 +27,7 @@ function operation(overrides: Partial<InventoryEntry> = {}): InventoryEntry {
     method: 'GET',
     path: '/items',
     contributingSourceIds: ['source:docs'],
+    corroboration: 'single-source',
     validationResult: 'pass',
     responseExtractionCompleteness: 'complete',
     findingCount: 0,
@@ -81,7 +83,7 @@ function resolved(publicationCandidate = true): ResolvedContractProjection {
 }
 
 function inventory(entry: InventoryEntry): InventoryArtifact {
-  return { schemaVersion: '1.1.0', operations: [entry] };
+  return { schemaVersion: '1.2.0', operations: [entry] };
 }
 
 test('marks an operation candidate-ready only when every gate passes', () => {
@@ -146,7 +148,7 @@ test('blocks execution failures, high-severity findings, and empty runs', () => 
   );
   assert.equal(readiness.outcome, 'blocked');
   assert.equal(
-    buildReleaseReadiness({ schemaVersion: '1.1.0', operations: [] }, [], [])
+    buildReleaseReadiness({ schemaVersion: '1.2.0', operations: [] }, [], [])
       .outcome,
     'blocked',
   );
@@ -183,6 +185,34 @@ test('keeps reconciled conflicts visible without preventing candidate readiness'
     readiness.operations[0].gates.find((gate) => gate.id === 'source-conflicts')
       .summary,
     /explicit reconciliation/,
+  );
+});
+
+test('requires review when configured sources disagree on operation existence', () => {
+  const readiness = buildReleaseReadiness(
+    inventory(operation()),
+    [resolved()],
+    [],
+    {
+      operationSetConflicts: [
+        {
+          schemaVersion: OPERATION_SET_CONFLICT_SCHEMA_VERSION,
+          id: 'operation-set-conflict:items',
+          operationId: 'operation:get:/items',
+          supportingSourceIds: ['docs'],
+          missingSourceIds: ['collection'],
+          evidenceIds: ['evidence:method', 'evidence:path'],
+        },
+      ],
+    },
+  );
+
+  assert.equal(readiness.outcome, 'review-required');
+  assert.ok(
+    readiness.operations[0].gates.some(
+      (gate) =>
+        gate.id === 'source-conflicts' && gate.outcome === 'review-required',
+    ),
   );
 });
 

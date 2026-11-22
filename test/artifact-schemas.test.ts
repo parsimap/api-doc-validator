@@ -8,6 +8,7 @@ import {
   sourceRegistrySchema,
   claimGroupSchema,
   sourceConflictSchema,
+  sourceConflictsSchema,
   endpointContractSchema,
   planningContractSchema,
   resolvedContractSchema,
@@ -109,11 +110,11 @@ test('publishes run-level schemas from their independent artifact versions', () 
       .schemaVersion.const,
     '1.1.0',
   );
-  // Inventory 1.1.0 adds the optional `planningBlock` of an operation listed without a contract.
+  // Inventory 1.2.0 reports configured-source corroboration for every operation.
   assert.equal(
     (inventorySchema.properties as Record<string, { const?: string }>)
       .schemaVersion.const,
-    '1.1.0',
+    '1.2.0',
   );
   assert.equal(
     (evidenceIndexSchema.properties as Record<string, { const?: string }>)
@@ -164,6 +165,11 @@ test('publishes reconciliation and contract projections with independent version
     '1.0.0',
   );
   assert.equal(
+    (sourceConflictsSchema.properties as Record<string, { const?: string }>)
+      .schemaVersion.const,
+    '1.1.0',
+  );
+  assert.equal(
     (endpointContractSchema.properties as Record<string, { const?: string }>)
       .schemaVersion.const,
     '1.1.0',
@@ -207,7 +213,7 @@ test('keeps extensible source kinds and namespaced evidence metadata in the publ
 test('executes published schemas against representative valid and invalid artifacts', () => {
   assert.deepEqual(
     validateArtifact('schemas/inventory.schema.json', {
-      schemaVersion: '1.1.0',
+      schemaVersion: '1.2.0',
       operations: [],
     }),
     [],
