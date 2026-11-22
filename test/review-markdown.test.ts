@@ -269,11 +269,11 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
     '- **[HIGH] limits:** Too big. Evidence: none',
     '- **[INFO] enum:** Extra. Evidence: `e4`',
     '- **docs-only:** Docs.',
-    '  - Documentation: ["a"]',
-    '  - Postman: []',
+    '  - Documentation: `["a"]`',
+    '  - Postman: `[]`',
     '- **mode:** Postman.',
-    '  - Documentation: []',
-    '  - Postman: ["b"]',
+    '  - Documentation: `[]`',
+    '  - Postman: `["b"]`',
     '- **plain:** Plain.',
     '- **pending — d1:** Which?',
     '- **resolved — d2:** What?',
@@ -324,12 +324,37 @@ test('a source conflict lists the values that differ and links to report.json', 
     '- **postman-parameter-difference:** Documentation and matching Postman requests expose different query-parameter sets.',
     '  - Only in documentation: `request_id`',
     '- **mode:** Postman uses values the documentation does not list.',
-    '  - Documentation: ["a"]',
-    '  - Postman: ["a","b"]',
+    '  - Documentation: `["a"]`',
+    '  - Postman: `["a","b"]`',
     '  - Values only in Postman: `b`, `2`',
     '',
     'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
     '',
     '## Human decisions',
   ]);
+});
+
+test('a source conflict keeps falsy values and cannot break out of its code spans', () => {
+  const lines = reviewMarkdown(
+    {
+      sourceConflicts: [
+        {
+          parameter: 'flag',
+          summary: 'Sources disagree.',
+          documentation: false,
+          postman: 0,
+          postmanOnly: ['', 'a`b', '`x`', 'line1\n## injected'],
+        },
+      ],
+    },
+    {},
+  ).split('\n');
+  const start = lines.indexOf('## Source conflicts');
+  assert.deepEqual(lines.slice(start + 2, start + 6), [
+    '- **flag:** Sources disagree.',
+    '  - Documentation: `false`',
+    '  - Postman: `0`',
+    '  - Values only in Postman: `""`, ``a`b``, `` `x` ``, `line1 ## injected`',
+  ]);
+  assert.ok(!lines.includes('## injected'));
 });

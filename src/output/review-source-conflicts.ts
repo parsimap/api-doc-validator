@@ -12,13 +12,40 @@ export interface ReviewSourceConflict {
   onlyInPostman?: JsonValue;
 }
 
+/** Text on one line: a value with line breaks must not start new Markdown blocks. */
+function singleLine(text: string): string {
+  return text.replace(/\r\n?|\n/g, ' ');
+}
+
+/**
+ * A Markdown code span that holds `text` literally: the fence is longer than any backtick run
+ * inside, and padded when the text starts or ends with a backtick.
+ */
+export function codeSpan(text: string): string {
+  const content = singleLine(text);
+  const longestRun = Math.max(
+    0,
+    ...(content.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = '`'.repeat(longestRun + 1);
+  const padded = /^`|`$/.test(content) ? ` ${content} ` : content;
+  return `${fence}${padded}${fence}`;
+}
+
 /** Inline code for each listed value, or null when there is none to list. */
 function codeValues(value: JsonValue | undefined): string | null {
-  const values = Array.isArray(value) ? value : value == null ? [] : [value];
+  const values = Array.isArray(value)
+    ? value
+    : value === undefined
+      ? []
+      : [value];
   if (!values.length) return null;
   return values
-    .map(
-      (item) => `\`${typeof item === 'string' ? item : JSON.stringify(item)}\``,
+    .map((item) =>
+      // An empty string has no visible code span, so it is shown as `""`.
+      codeSpan(
+        typeof item === 'string' && item !== '' ? item : JSON.stringify(item),
+      ),
     )
     .join(', ');
 }
@@ -26,13 +53,16 @@ function codeValues(value: JsonValue | undefined): string | null {
 /** One source conflict with the values that differ, so the summary is never the only detail. */
 export function sourceConflictLines(conflict: ReviewSourceConflict): string[] {
   const lines = [
-    `- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`,
+    `- **${singleLine(String(conflict.parameter ?? conflict.id))}:** ${singleLine(String(conflict.summary))}`,
   ];
-  if (conflict.documentation || conflict.postman) {
+  // `false`, `0`, and `''` are values a source stated, so only an absent value is skipped.
+  if (conflict.documentation !== undefined || conflict.postman !== undefined) {
     lines.push(
-      `  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`,
+      `  - Documentation: ${codeSpan(JSON.stringify(conflict.documentation ?? []))}`,
     );
-    lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
+    lines.push(
+      `  - Postman: ${codeSpan(JSON.stringify(conflict.postman ?? []))}`,
+    );
   }
   const details: Array<[string, JsonValue | undefined]> = [
     ['Values only in Postman', conflict.postmanOnly],
