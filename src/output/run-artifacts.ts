@@ -264,9 +264,10 @@ export function buildInventory(
     evidence: [],
   },
   coreArtifacts?: CoreArtifactReferences,
+  configuredSourceIds: readonly string[] = [],
 ): InventoryArtifact {
   const supportingSources = new Map(
-    operationSupport(ledger).map((support) => [
+    operationSupport(ledger, configuredSourceIds).map((support) => [
       support.operationId,
       support.sourceIds,
     ]),
@@ -597,6 +598,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
     input.planningContracts,
     input.ledger,
     input.coreArtifacts,
+    (input.config.sources ?? []).map((source) => source.id),
   );
   const maps = sourceMaps(input, inventory);
   const mapByOperation = new Map(

@@ -277,7 +277,7 @@ An identity whose path is a concrete example of a documented template, such as `
 
 ### Operation corroboration
 
-Every operation in `inventory.json` names the configured sources that supply its complete method-and-path identity. `corroboration` is `single-source` or `multiple-sources`; `unattributed` is retained as an explicit fallback for compatibility entries that have no complete identity evidence. `run-review.md` shows the same status and source IDs in the operations table.
+Every operation in `inventory.json` names the configured sources that supply its complete method-and-path identity. `corroboration` is `single-source` or `multiple-sources`, or `unattributed` when no configured source supplies one, such as an operation whose identity comes only from a manual override. Manual overrides are not configured sources: they neither corroborate an operation nor take part in operation-set comparison. `run-review.md` shows the same status and source IDs in the operations table.
 
 When a run acquires at least two configured sources, `source-conflicts.json` records an entry in `operationSetConflicts` for an operation present in only part of that source set. Each entry names the supporting sources, the sources where the operation is absent, and the supporting identity evidence. The comparison uses configured sources, not provider snapshots, so two HTML pages from one documentation crawl do not count as two corroborating sources or disagree merely because each page documents a different endpoint. An operation-set conflict makes that operation's `source-conflicts` readiness gate require review.
 

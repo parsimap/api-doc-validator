@@ -12,6 +12,7 @@ import {
 } from '../src/evidence/model.js';
 import type { EvidenceLedgerSnapshot } from '../src/evidence/ledger.js';
 
+const configured = ['docs', 'collection'];
 const capturedAt = '2026-11-22T10:00:00.000Z';
 
 function source(id: string, kind: string, memberOf?: string): SourceDescriptor {
@@ -73,6 +74,7 @@ test('counts configured sources instead of individual provider snapshots', () =>
       ...identity('docs-page-b', operationId),
       ...identity('collection', operationId),
     ]),
+    configured,
   );
 
   assert.deepEqual(support, [
@@ -99,6 +101,7 @@ test('requires a complete method and path identity from one logical source', () 
         ...identity('docs-page-a', operationId, ['method']),
         ...identity('collection', operationId),
       ]),
+      configured,
     )[0].sourceIds,
     ['collection'],
   );
@@ -113,6 +116,7 @@ test('records an operation-set conflict for each configured source that lacks th
       ...identity('collection', getItems),
       ...identity('collection', postItems),
     ]),
+    configured,
   );
 
   const conflicts = findOperationSetConflicts(support, ['docs', 'collection']);
@@ -124,4 +128,28 @@ test('records an operation-set conflict for each configured source that lacks th
     `evidence:collection:${postItems}:method`,
     `evidence:collection:${postItems}:path`,
   ]);
+});
+
+test('evidence from a source that is not configured supports no operation', () => {
+  const rescued = 'operation:get:/rescue';
+  const both = 'operation:get:/items';
+  const evidence = ledger([
+    ...identity('override', rescued),
+    ...identity('override', both),
+    ...identity('docs-page-a', both),
+    ...identity('collection', both),
+  ]);
+  evidence.sources.push(source('override', 'manual/override'));
+  const support = operationSupport(evidence, configured);
+
+  // An identity only a manual override supplies has no configured support at all.
+  assert.deepEqual(
+    support.map((entry) => entry.operationId),
+    [both],
+  );
+  assert.deepEqual(support[0].sourceIds, ['collection', 'docs']);
+  assert.ok(
+    support[0].evidenceIds.every((id) => !id.startsWith('evidence:override:')),
+  );
+  assert.deepEqual(findOperationSetConflicts(support, configured), []);
 });

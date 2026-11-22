@@ -225,9 +225,10 @@ export async function planOperations(
   const operationCandidates = [...documentedCandidates, ...uncoveredCandidates];
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
+  const configuredSourceIds = config.sources.map((source) => source.id);
   const operationSetConflicts = findOperationSetConflicts(
-    operationSupport(ledgerSnapshot),
-    config.sources.map((source) => source.id),
+    operationSupport(ledgerSnapshot, configuredSourceIds),
+    configuredSourceIds,
   );
   const planningPolicy = configuredOverridePolicy(
     ledgerSnapshot.evidence,

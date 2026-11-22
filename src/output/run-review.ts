@@ -111,7 +111,7 @@ export function buildRunReview(input: RunReviewInput): ReportText {
       '',
       prose`## Operation-set conflicts`,
       '',
-      'These operations are present in only part of the configured source set.',
+      prose`These operations are present in only part of the configured source set.`,
       '',
       ...table(
         ['Endpoint', 'Present in', 'Missing from'],

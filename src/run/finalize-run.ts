@@ -77,9 +77,10 @@ export async function finalizeRun(
   const ledgerSnapshot = evidenceLedger.snapshot();
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
+  const configuredSourceIds = config.sources.map((source) => source.id);
   const operationSetConflicts = findOperationSetConflicts(
-    operationSupport(ledgerSnapshot),
-    config.sources.map((source) => source.id),
+    operationSupport(ledgerSnapshot, configuredSourceIds),
+    configuredSourceIds,
   );
   const resolvedPolicy = configuredPolicyResolver(
     config.reconciliation,

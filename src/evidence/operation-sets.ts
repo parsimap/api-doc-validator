@@ -40,14 +40,17 @@ function identityProperty(item: EvidenceItem): 'method' | 'path' | undefined {
 /**
  * Groups complete operation identities by their configured source. Provider snapshots such as
  * individual HTML pages remain traceable in the ledger, but they count as one documentation source
- * here so page boundaries cannot create false corroboration or operation-set conflicts.
+ * here so page boundaries cannot create false corroboration or operation-set conflicts. Evidence
+ * from anything other than a configured source, such as a manual override, supports no operation.
  */
 export function operationSupport(
   ledger: Pick<EvidenceLedgerSnapshot, 'sources' | 'evidence'>,
+  configuredSourceIds: readonly string[],
 ): OperationSupport[] {
   const sources = new Map(
     ledger.sources.map((source) => [source.id, source] as const),
   );
+  const configured = new Set(configuredSourceIds);
   const claims = new Map<string, Map<string, SourceClaims>>();
   for (const item of ledger.evidence) {
     const property = identityProperty(item);
@@ -56,6 +59,7 @@ export function operationSupport(
     const logicalSource =
       configuredSourceIdFor(item.source.sourceId, sources) ??
       item.source.sourceId;
+    if (!configured.has(logicalSource)) continue;
     const bySource = claims.get(operation) ?? new Map<string, SourceClaims>();
     const source = bySource.get(logicalSource) ?? {
       properties: new Set<'method' | 'path'>(),

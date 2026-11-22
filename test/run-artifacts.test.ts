@@ -262,7 +262,19 @@ test('writes manifest and inventory while projecting the compatibility index fro
   );
   t.after(() => fs.rm(outputDir, { recursive: true, force: true }));
   const input: RunArtifactInput = {
-    config: resolvedConfig(outputDir),
+    config: {
+      ...resolvedConfig(outputDir),
+      // The ledger's documentation source is a configured source of this run.
+      sources: [
+        {
+          id: 'source:docs',
+          kind: 'documentation/html',
+          location: 'https://docs.example.test/',
+          configuredLocation: 'https://docs.example.test/',
+          provider: 'html-documentation',
+        },
+      ],
+    },
     entries: [entry()],
     crawl,
     ledger,
