@@ -9,6 +9,11 @@ import {
   parameterSection,
   type ReviewParameter,
 } from './output/review-parameters.js';
+import { packageLink } from './output/markdown-links.js';
+import {
+  sourceConflictLines,
+  type ReviewSourceConflict,
+} from './output/review-source-conflicts.js';
 import {
   buildEvidenceIndex,
   executionEvidenceArtifact,
@@ -87,13 +92,7 @@ export interface ReviewOpenApiInput {
     summary?: string;
     evidence?: string[];
   }>;
-  sourceConflicts?: Array<{
-    parameter?: string;
-    id?: string;
-    summary?: string;
-    documentation?: JsonValue;
-    postman?: JsonValue;
-  }>;
+  sourceConflicts?: ReviewSourceConflict[];
 }
 interface ReviewExecution {
   id?: string;
@@ -263,7 +262,7 @@ export function reviewMarkdown(
           displayValue(execution.result?.applicationStatus) ?? '',
           execution.result.expectation ?? '',
           execution.result.overall ?? '',
-          execution.evidenceRef,
+          packageLink(execution.evidenceRef),
         ]),
       ),
     );
@@ -316,7 +315,7 @@ export function reviewMarkdown(
           : null,
       ].filter(Boolean);
       lines.push(
-        `- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``,
+        `- **${execution.id}**: ${summaries.join('; ')}. Details: ${packageLink(execution.evidenceRef)}`,
       );
     }
   }
@@ -336,17 +335,12 @@ export function reviewMarkdown(
 
   lines.push('', '## Source conflicts', '');
   if (openapiInput.sourceConflicts?.length) {
-    for (const conflict of openapiInput.sourceConflicts) {
-      lines.push(
-        `- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`,
-      );
-      if (conflict.documentation || conflict.postman) {
-        lines.push(
-          `  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`,
-        );
-        lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
-      }
-    }
+    for (const conflict of openapiInput.sourceConflicts)
+      lines.push(...sourceConflictLines(conflict));
+    lines.push(
+      '',
+      'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    );
   } else {
     lines.push('_No source conflicts detected._');
   }
@@ -370,7 +364,7 @@ export function reviewMarkdown(
     '',
     '## Evidence retrieval',
     '',
-    'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+    `Raw request/response evidence is stored under \`evidence/\`, indexed in ${packageLink('evidence/index.json')}, and should be loaded only when a specific claim or finding needs inspection.`,
   );
   return `${lines.join('\n')}\n`;
 }

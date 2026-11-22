@@ -7,6 +7,8 @@ export interface RecordedCodeBlock {
   heading?: string;
   text?: string;
   requestCandidate?: boolean;
+  /** Request commands in a multi-request block that could not be parsed while others were. */
+  unparsedRequestCommands?: number[];
 }
 
 type ContractEvidenceView = Pick<
@@ -175,8 +177,8 @@ function codeReferences(items: readonly object[] | undefined): Set<string> {
 }
 
 /**
- * Request-like code blocks that did not become executable requests. Blocks a request selector
- * excludes and blocks already parsed as response examples are not request examples.
+ * Request-like code blocks that did not become executable requests, in whole or in part. Blocks a
+ * request selector excludes and blocks already parsed as response examples are not request examples.
  */
 export function unparsedRequestCodeBlocks(
   contract: ContractEvidenceView,
@@ -197,6 +199,7 @@ export function unparsedRequestCodeBlocks(
       ) ||
       /^\s*https?\s+/i.test(block.text ?? '') ||
       /^\s*https?:\/\//i.test(block.text ?? '');
+    if (block.unparsedRequestCommands?.length) return true;
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });
 }

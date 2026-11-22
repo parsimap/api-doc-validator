@@ -54,6 +54,22 @@ function validAbsoluteHttpUrl(
   }
 }
 
+/**
+ * Shell variables in a URL's path or query (`$JOB_ID`, `${JOB_ID}`) become template segments
+ * (`{JOB_ID}`), so the value is reported as unresolved instead of being sent as literal text.
+ */
+function templateShellVariables(url: string): string {
+  const match = url.match(/^(https?:\/\/[^/?#]*|)([/?#].*)?$/is);
+  if (!match) return url;
+  return (
+    match[1] +
+    (match[2] ?? '').replace(
+      /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+      (_, braced?: string, bare?: string) => `{${braced ?? bare}}`,
+    )
+  );
+}
+
 function appendEncodedPair(url: string, pair: string): string {
   const idx = pair.indexOf('=');
   if (idx < 0) return url;
@@ -150,6 +166,7 @@ export function parseCurl(code: string): RequestInput | null {
   }
 
   if (malformed || !validAbsoluteHttpUrl(url)) return null;
+  url = templateShellVariables(url);
   method =
     method ??
     (forceGet ? 'GET' : data.length || dataUrlEncoded.length ? 'POST' : 'GET');
@@ -311,10 +328,154 @@ export function parseRequestCode(
   if (direct)
     return {
       method: direct[1].toUpperCase(),
-      url: direct[2],
+      url: templateShellVariables(direct[2]),
       headers: {},
       source: 'method-url',
     };
 
   return inferredGet(code, options.apiBaseUrl);
+}
+
+/** Stands in for `$(...)` command output inside the command that uses it. */
+const COMMAND_OUTPUT = '$COMMAND_OUTPUT';
+
+/** Index of the `)` closing a `$(` whose contents start at `start`, or -1. */
+function substitutionEnd(source: string, start: number): number {
+  let depth = 1;
+  let quote: string | null = null;
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Whether the unquoted character at `i` ends a simple command. */
+function isCommandSeparator(source: string, i: number): boolean {
+  const ch = source[i];
+  if (ch === '\n' || ch === '\r' || ch === ';' || ch === '|') return true;
+  if (ch !== '&') return false;
+  // A lone `&` inside an unquoted URL query is data, not a background operator.
+  const next = source[i + 1];
+  return next === '&' || source[i - 1] === '&' || !next || /\s/.test(next);
+}
+
+/** Index of the last character of the comment starting at `i`. */
+function commentEnd(source: string, i: number): number {
+  const newline = source.indexOf('\n', i);
+  return newline < 0 ? source.length - 1 : newline - 1;
+}
+
+/**
+ * Splits a shell snippet into its simple commands at newlines, `;`, `&&`, `||`, `|`, and a
+ * trailing `&`, outside quotes. The contents of each `$(...)` are split as well and listed before
+ * the command that uses them, in execution order. Comments are dropped. Returns null when quotes
+ * or substitutions do not balance.
+ */
+export function splitShellCommands(input: string): string[] | null {
+  const source = String(input).replace(/\\\r?\n/g, ' ');
+  const commands: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  const flush = (): void => {
+    const command = current.trim();
+    if (command) commands.push(command);
+    current = '';
+  };
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\' && quote !== "'") {
+      current += ch + (source[i + 1] ?? '');
+      i++;
+    } else if (
+      quote !== "'" &&
+      source.startsWith('$(', i) &&
+      source[i + 2] !== '('
+    ) {
+      const end = substitutionEnd(source, i + 2);
+      const inner =
+        end < 0 ? null : splitShellCommands(source.slice(i + 2, end));
+      if (!inner) return null;
+      commands.push(...inner);
+      current += COMMAND_OUTPUT;
+      i = end;
+    } else if (quote) {
+      current += ch;
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === '#' && /(?:^|\s)$/.test(current)) {
+      i = commentEnd(source, i);
+    } else if (isCommandSeparator(source, i)) flush();
+    else current += ch;
+  }
+  if (quote) return null;
+  flush();
+  return commands;
+}
+
+const REQUEST_COMMAND_RE = new RegExp(
+  `^(?:curl\\b|https?\\s+\\S|(?:${METHODS.join('|')})\\s+(?:https?:\\/\\/|\\/))`,
+  'i',
+);
+
+/** A command without its leading `NAME=value` assignments. */
+function withoutAssignments(command: string): string {
+  return command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '');
+}
+
+export interface RequestBlockParse {
+  /** Every request recognized in the block, in order. */
+  requests: RequestInput[];
+  /**
+   * Zero-based positions, among the block's request commands, of commands that could not be
+   * parsed although others in the same block were.
+   */
+  unparsedCommands: number[];
+}
+
+/**
+ * Parses every request in a code block. A block with one request command parses as before; a
+ * block with several (separate lines, `&&` chains, or a shell workflow that captures one
+ * response for the next request) yields one request per command it can read.
+ */
+export function parseRequestBlock(
+  code: string,
+  options: RequestParseOptions = {},
+): RequestBlockParse {
+  const commands = (splitShellCommands(code) ?? [])
+    .map(withoutAssignments)
+    .filter((command) => REQUEST_COMMAND_RE.test(command));
+  if (commands.length <= 1) {
+    const request =
+      parseRequestCode(code, options) ??
+      (commands.length ? parseRequestCode(commands[0], options) : null);
+    return { requests: request ? [request] : [], unparsedCommands: [] };
+  }
+  const requests: RequestInput[] = [];
+  const unparsedCommands: number[] = [];
+  commands.forEach((command, index) => {
+    const request = parseRequestCode(command, options);
+    if (request) requests.push(request);
+    else unparsedCommands.push(index);
+  });
+  return {
+    requests,
+    unparsedCommands: requests.length ? unparsedCommands : [],
+  };
 }
