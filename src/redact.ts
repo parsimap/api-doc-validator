@@ -1,3 +1,4 @@
+import { reportVocabularySpans } from './report-prose.js';
 import type { OptionalScalar, ValidatorConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
 
@@ -58,8 +59,9 @@ const REPORT_LINK_TARGET =
  * - `content`: captured or API-controlled text; only earlier redaction markers are kept.
  * - `trusted-url`: a URL the validator built or admitted; its scheme and host are kept, never its user
  *   information, path, query, or fragment.
- * - `report`: validator-written Markdown; relative links to package artifacts are kept, and so is an
- *   alphabetic short secret that is only part of a longer word, such as `test` in `untested`.
+ * - `report`: validator-written Markdown; relative links to package artifacts are kept, and so is a
+ *   short secret that lies wholly inside fixed report wording tagged with `prose`, such as `test` in
+ *   `untested`. Values interpolated into reports are not report wording and lose every secret.
  */
 export type RedactionContext = 'content' | 'trusted-url' | 'report';
 
@@ -273,31 +275,17 @@ function replaceSecrets(
   const s = matcher.long ? text.replace(matcher.long, REDACTED) : text;
   if (context === 'metadata' || !matcher.all) return s;
   const spans = protectedSpans(s, context);
+  const wording = context === 'report' ? reportVocabularySpans(s) : [];
   return s.replace(matcher.all, (match: string, offset: number) =>
     spans.some(
       ([start, end]) => offset < end && offset + match.length > start,
     ) ||
-    (context === 'report' && insideLongerWord(s, offset, match))
+    // Report wording protects only a match it wholly contains, never one reaching into a value.
+    wording.some(
+      ([start, end]) => offset >= start && offset + match.length <= end,
+    )
       ? match
       : REDACTED,
-  );
-}
-
-/**
- * Whether an alphabetic match is only part of a longer word. Report prose is built from such words
- * (`untested`, `requests`), and a short secret that collides with one must not corrupt the report.
- * A secret with a digit or symbol, or one standing as a word of its own, is still removed.
- */
-function insideLongerWord(
-  text: string,
-  offset: number,
-  match: string,
-): boolean {
-  const letter = /[A-Za-z]/;
-  return (
-    /^[A-Za-z]+$/.test(match) &&
-    (letter.test(text[offset - 1] ?? '') ||
-      letter.test(text[offset + match.length] ?? ''))
   );
 }
 

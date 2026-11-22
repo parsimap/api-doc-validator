@@ -1,5 +1,6 @@
 import type { CrawlResult } from '../types.js';
 import { escapeMarkdown } from '../util.js';
+import { prose } from '../report-prose.js';
 import type { InventoryArtifact, InventoryEntry } from './run-artifacts.js';
 import type { DecisionsCatalog, FindingsCatalog } from './run-catalogs.js';
 import type { ReleaseReadinessArtifact } from './release-readiness.js';
@@ -47,17 +48,17 @@ export function buildRunReview(input: RunReviewInput): string {
   const lines = [
     '# API validation run review',
     '',
-    `- Release readiness: **${input.readiness.outcome}**`,
-    `- Gates passing only by approved exception: **${input.readiness.operations.reduce((total, operation) => total + operation.gates.filter((gate) => gate.outcome === 'excepted').length, 0)}**`,
-    `- Operations: **${operations.length}**`,
-    `- Validation failures: **${count(operations, (operation) => operation.validationResult === 'fail' || operation.validationResult === 'execution-error')}**`,
-    `- Indeterminate or untested operations: **${count(operations, (operation) => operation.validationResult === 'indeterminate' || operation.validationResult === 'not-run')}**`,
-    `- High-severity findings: **${highFindings.length}**`,
-    `- Pending decisions: **${pendingDecisions.length}**`,
-    `- Response extraction gaps: **${extractionGaps.length}**`,
-    `- Crawl failures: **${input.crawl.failures.length}**${input.crawl.truncated ? ' (crawl truncated)' : ''}`,
+    prose`- Release readiness: **${input.readiness.outcome}**`,
+    prose`- Gates passing only by approved exception: **${input.readiness.operations.reduce((total, operation) => total + operation.gates.filter((gate) => gate.outcome === 'excepted').length, 0)}**`,
+    prose`- Operations: **${operations.length}**`,
+    prose`- Validation failures: **${count(operations, (operation) => operation.validationResult === 'fail' || operation.validationResult === 'execution-error')}**`,
+    prose`- Indeterminate or untested operations: **${count(operations, (operation) => operation.validationResult === 'indeterminate' || operation.validationResult === 'not-run')}**`,
+    prose`- High-severity findings: **${highFindings.length}**`,
+    prose`- Pending decisions: **${pendingDecisions.length}**`,
+    prose`- Response extraction gaps: **${extractionGaps.length}**`,
+    prose`- Crawl failures: **${input.crawl.failures.length}**${input.crawl.truncated ? ' (crawl truncated)' : ''}`,
     '',
-    '## Operations',
+    prose`## Operations`,
     '',
   ];
 
@@ -93,14 +94,14 @@ export function buildRunReview(input: RunReviewInput): string {
       ),
     );
   } else {
-    lines.push('_No operations were discovered._');
+    lines.push(prose`_No operations were discovered._`);
   }
 
   const unplanned = operations.filter((operation) => operation.planningBlock);
   if (unplanned.length) {
     lines.push(
       '',
-      '## Operations without a contract',
+      prose`## Operations without a contract`,
       '',
       'A source identifies these operations, but no source supplied a contract for them, so no request was sent.',
       '',
@@ -115,47 +116,47 @@ export function buildRunReview(input: RunReviewInput): string {
     );
   }
 
-  lines.push('', '## High-severity findings', '');
+  lines.push('', prose`## High-severity findings`, '');
   if (highFindings.length) {
     for (const finding of highFindings)
       lines.push(
         `- **${escapeMarkdown(finding.operationId)} — ${escapeMarkdown(finding.reportId)}:** ${escapeMarkdown(finding.summary ?? finding.category)} ([report](${finding.endpointReport}))`,
       );
   } else {
-    lines.push('_No high-severity findings._');
+    lines.push(prose`_No high-severity findings._`);
   }
 
-  lines.push('', '## Pending decisions', '');
+  lines.push('', prose`## Pending decisions`, '');
   if (pendingDecisions.length) {
     for (const decision of pendingDecisions)
       lines.push(
         `- **${escapeMarkdown(decision.operationId)} — ${escapeMarkdown(decision.reportId)}:** ${escapeMarkdown(decision.question ?? 'Review required.')} ([report](${decision.endpointReport}))`,
       );
   } else {
-    lines.push('_No pending decisions._');
+    lines.push(prose`_No pending decisions._`);
   }
 
-  lines.push('', '## Extraction gaps', '');
+  lines.push('', prose`## Extraction gaps`, '');
   if (extractionGaps.length) {
     for (const operation of extractionGaps)
       lines.push(
         `- **${escapeMarkdown(operationLabel(operation))}:** response extraction is ${escapeMarkdown(operation.responseExtractionCompleteness)} ([review](${operation.artifacts.review}))`,
       );
   } else {
-    lines.push('_No response extraction gaps._');
+    lines.push(prose`_No response extraction gaps._`);
   }
 
   if (input.coverage) {
     const totals = input.coverage.totals;
     lines.push(
       '',
-      '## Extraction coverage',
+      prose`## Extraction coverage`,
       '',
-      `- Inputs with operations: **${totals.inputsWithOperations} of ${totals.inputs}** (${totals.inputsNeedingAttention} need attention)`,
-      `- Parameters: **${totals.parameters.complete}** complete, **${totals.parameters.partial}** partial, **${totals.parameters.unavailable}** unavailable`,
-      `- Responses: **${totals.responses.complete}** complete, **${totals.responses.partial}** partial, **${totals.responses.unavailable}** unavailable`,
-      `- Response field paths: **${totals.responseFields.explicit}** explicit, **${totals.responseFields.structural}** structural, **${totals.responseFields.unresolved}** unresolved`,
-      `- Reproducible baselines: **${totals.reproducibleBaselines} of ${totals.operations}**`,
+      prose`- Inputs with operations: **${totals.inputsWithOperations} of ${totals.inputs}** (${totals.inputsNeedingAttention} need attention)`,
+      prose`- Parameters: **${totals.parameters.complete}** complete, **${totals.parameters.partial}** partial, **${totals.parameters.unavailable}** unavailable`,
+      prose`- Responses: **${totals.responses.complete}** complete, **${totals.responses.partial}** partial, **${totals.responses.unavailable}** unavailable`,
+      prose`- Response field paths: **${totals.responseFields.explicit}** explicit, **${totals.responseFields.structural}** structural, **${totals.responseFields.unresolved}** unresolved`,
+      prose`- Reproducible baselines: **${totals.reproducibleBaselines} of ${totals.operations}**`,
       '',
     );
     const needing = input.coverage.operations.filter(
@@ -167,13 +168,13 @@ export function buildRunReview(input: RunReviewInput): string {
           `- **${escapeMarkdown(operation.operationId)}:** ${operation.needs.map((need) => escapeMarkdown(need.code)).join(', ')}`,
         );
     } else {
-      lines.push('_No operation needs extraction configuration._');
+      lines.push(prose`_No operation needs extraction configuration._`);
     }
   }
 
   lines.push(
     '',
-    '## Machine-readable artifacts',
+    prose`## Machine-readable artifacts`,
     '',
     '- [Manifest](manifest.json)',
     '- [Inventory](inventory.json)',
