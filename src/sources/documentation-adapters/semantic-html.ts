@@ -355,10 +355,15 @@ function structuredDiagnostics(
   }
   const unparsedRequestBlocks = unparsedRequestCodeBlocks(contract);
   if (unparsedRequestBlocks.length) {
+    const partial = unparsedRequestBlocks.filter(
+      (block) => block.unparsedRequestCommands?.length,
+    );
     diagnostics.push({
       code: 'REQUEST_EXAMPLE_UNPARSED',
       severity: 'warning',
-      message: `${unparsedRequestBlocks.length} request-like code block(s) could not be parsed as executable examples.`,
+      message: partial.length
+        ? `${unparsedRequestBlocks.length} request-like code block(s) could not be parsed as executable examples, ${partial.length} of them only in part; the requests that were parsed are kept.`
+        : `${unparsedRequestBlocks.length} request-like code block(s) could not be parsed as executable examples.`,
       sourceId,
       suggestion:
         'Provide a supported cURL, HTTPie, METHOD URL, or origin-bounded URL example, or an adapter for the documented request format.',
@@ -367,6 +372,14 @@ function structuredDiagnostics(
         codeBlockIndexes: unparsedRequestBlocks.map(
           (block) => block.index ?? -1,
         ),
+        ...(partial.length
+          ? {
+              unparsedRequestCommands: partial.map((block) => ({
+                codeBlockIndex: block.index ?? -1,
+                commandIndexes: block.unparsedRequestCommands ?? [],
+              })),
+            }
+          : {}),
       },
     });
   }
