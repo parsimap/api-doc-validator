@@ -310,10 +310,12 @@ export function requestExampleSummary(
   contract: ReturnType<typeof extractPreparedDocumentationPage>,
 ): { detected: number; parsed: number } {
   const parsed = contract.sampleRequests?.length ?? 0;
-  return {
-    detected: parsed + unparsedRequestCodeBlocks(contract).length,
-    parsed,
-  };
+  // A partly parsed block contributes each command that failed; a wholly unparsed block counts once.
+  const unparsed = unparsedRequestCodeBlocks(contract).reduce(
+    (total, block) => total + (block.unparsedRequestCommands?.length || 1),
+    0,
+  );
+  return { detected: parsed + unparsed, parsed };
 }
 
 function structuredDiagnostics(

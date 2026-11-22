@@ -6,6 +6,8 @@ import {
 } from '../src/sources/default-registry.js';
 import { uncoveredIdentityCandidates } from '../src/run/uncovered-identities.js';
 import { hasUnresolvedPlaceholder } from '../src/execution-safety.js';
+import { requestExampleSummary } from '../src/sources/documentation-adapters/semantic-html.js';
+import { extractPreparedDocumentationPage } from '../src/extract.js';
 
 const POST =
   'curl -X POST https://api.example.test/jobs -H \'Content-Type: application/json\' -d \'{"input":"a"}\'';
@@ -147,4 +149,25 @@ test('a request carrying a shell variable is never executable as written', () =>
       true,
       url,
     );
+});
+
+test('counts every unparsed request command toward the detected examples', () => {
+  const summary = (code: string) =>
+    requestExampleSummary(
+      extractPreparedDocumentationPage(
+        { url: 'https://docs.example.test/jobs', html: page(code) },
+        {},
+      ),
+    );
+  assert.deepEqual(
+    summary(
+      `${POST}\ncurl 'https://api.example.test/jobs/1' -H 'broken'\ncurl 'https://api.example.test/jobs/2' -H 'broken'`,
+    ),
+    { detected: 3, parsed: 1 },
+  );
+  // A block with no parsed request still counts once.
+  assert.deepEqual(
+    summary("curl 'https://api.example.test/jobs/1' -H 'broken'"),
+    { detected: 1, parsed: 0 },
+  );
 });
