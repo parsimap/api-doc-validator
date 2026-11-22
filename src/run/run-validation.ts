@@ -29,6 +29,7 @@ export async function runValidation(
     pluginDiagnostics: planned.pluginDiagnostics,
     contracts: planned.contracts,
     planningContracts: planned.planningContracts,
+    ledgerSnapshot: planned.ledgerSnapshot,
     postmanCollections: planned.postmanCollections,
     documentationRootByPage: planned.documentationRootByPage,
     log,

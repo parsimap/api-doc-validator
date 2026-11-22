@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
-import { parseRequestCode } from './request-parser.js';
+import { parseRequestBlock } from './request-parser.js';
 import {
   deriveSemanticAssertions,
   parseParameterTokenSection,
@@ -1018,26 +1018,35 @@ function extractExamples(
   codeBlocks: CodeText[],
   pageUrl: string,
   apiBaseUrl?: string | null,
-): { requests: RequestExample[]; responses: ResponseExample[] } {
+): {
+  requests: RequestExample[];
+  responses: ResponseExample[];
+  unparsedRequestCommands: Map<number, number[]>;
+} {
   const requests: RequestExample[] = [];
   const responses: ResponseExample[] = [];
+  const unparsedRequestCommands = new Map<number, number[]>();
   for (const block of codeBlocks) {
-    const request =
+    const parsedBlock =
       block.requestCandidate === false
-        ? null
-        : parseRequestCode(block.text, { apiBaseUrl });
-    if (request) {
-      if (request.source === 'inferred-get' && isBareOrigin(request.url))
-        continue;
-      if (request.url.startsWith('/'))
-        request.url = new URL(request.url, pageUrl).toString();
-      requests.push({
-        ...request,
-        method: request.method ?? 'GET',
-        url: request.url,
-        heading: block.heading,
-        evidence: { class: 'documented', source: `code:${block.index}` },
-      });
+        ? { requests: [], unparsedCommands: [] }
+        : parseRequestBlock(block.text, { apiBaseUrl });
+    if (parsedBlock.requests.length) {
+      if (parsedBlock.unparsedCommands.length)
+        unparsedRequestCommands.set(block.index, parsedBlock.unparsedCommands);
+      for (const request of parsedBlock.requests) {
+        if (request.source === 'inferred-get' && isBareOrigin(request.url))
+          continue;
+        if (request.url.startsWith('/'))
+          request.url = new URL(request.url, pageUrl).toString();
+        requests.push({
+          ...request,
+          method: request.method ?? 'GET',
+          url: request.url,
+          heading: block.heading,
+          evidence: { class: 'documented', source: `code:${block.index}` },
+        });
+      }
       continue;
     }
     if (block.responseCandidate === false) continue;
@@ -1055,6 +1064,7 @@ function extractExamples(
   return {
     requests: uniqueBy(requests, (r) => `${r.method} ${r.url}`),
     responses,
+    unparsedRequestCommands,
   };
 }
 
@@ -1769,6 +1779,13 @@ export function extractPreparedDocumentationPage(
         heading: b.heading,
         text: b.text.slice(0, 8000),
         requestCandidate: b.requestCandidate,
+        ...(examples.unparsedRequestCommands.has(b.index)
+          ? {
+              unparsedRequestCommands: examples.unparsedRequestCommands.get(
+                b.index,
+              ),
+            }
+          : {}),
       })),
       inlineCode: inlineCode.map((b) => ({
         index: b.index,

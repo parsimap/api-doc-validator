@@ -183,3 +183,99 @@ test('lists operations identified without a contract, and omits the section when
   });
   assert.doesNotMatch(withoutBlock, /Operations without a contract/);
 });
+
+test('lists per-operation extraction needs as a table linked to each review', () => {
+  const base = {
+    readiness: {
+      schemaVersion: '1.2.0',
+      outcome: 'review-required',
+      summary: '',
+      configuration: { gates: [], exceptions: 0 },
+      operations: [],
+      unusedExceptions: [],
+    },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
+    crawl: {
+      pages: [],
+      failures: [],
+      truncated: false,
+      mode: 'selected-pages',
+      stats: {},
+    },
+  } as unknown as Omit<RunReviewInput, 'inventory' | 'coverage'>;
+  const inventory = {
+    schemaVersion: '1.1.0',
+    operations: [
+      {
+        operationId: 'operation:get:/geocode/forward',
+        slug: 'get-geocode-forward',
+        method: 'GET',
+        path: '/geocode/forward',
+        contributingSourceIds: [],
+        validationResult: 'not-run',
+        responseExtractionCompleteness: 'complete',
+        findingCount: 0,
+        highSeverityFindingCount: 0,
+        pendingDecisionCount: 0,
+        readiness: 'review-required',
+        artifacts: {
+          evidenceIndex: '',
+          openapiInput: '',
+          report: '',
+          review: 'endpoints/get-geocode-forward/review.md',
+        },
+      },
+    ],
+  } as unknown as RunReviewInput['inventory'];
+  const totals = {
+    inputs: 2,
+    inputsWithOperations: 2,
+    inputsNeedingAttention: 2,
+    operations: 3,
+    reproducibleBaselines: 1,
+    parameters: { complete: 3, partial: 0, unavailable: 0 },
+    responses: { complete: 3, partial: 0, unavailable: 0 },
+    responseFields: { explicit: 0, structural: 0, unresolved: 0 },
+  };
+  const operation = (operationId: string, codes: string[]) => ({
+    operationId,
+    needs: codes.map((code) => ({ code })),
+  });
+  const lines = buildRunReview({
+    ...base,
+    inventory,
+    coverage: {
+      totals,
+      operations: [
+        operation('operation:get:/geocode/forward', [
+          'NO_REPRODUCIBLE_BASELINE',
+          'EXTRACTION_WARNINGS',
+        ]),
+        operation('operation:get:/tile/snapshot', [
+          'RESPONSE_SCHEMA_UNAVAILABLE',
+        ]),
+        operation('operation:get:/complete', []),
+      ],
+    } as unknown as RunReviewInput['coverage'],
+  }).split('\n');
+  const start = lines.indexOf('- Reproducible baselines: **1 of 3**');
+  assert.deepEqual(lines.slice(start + 2, start + 6), [
+    '| Endpoint | Needs | Review |',
+    '| --- | --- | --- |',
+    '| GET /geocode/forward | `NO_REPRODUCIBLE_BASELINE`, `EXTRACTION_WARNINGS` | [open](endpoints/get-geocode-forward/review.md) |',
+    '| operation:get:/tile/snapshot | `RESPONSE_SCHEMA_UNAVAILABLE` | — |',
+  ]);
+  assert.equal(lines[start + 6], '');
+
+  const none = buildRunReview({
+    ...base,
+    inventory,
+    coverage: {
+      totals,
+      operations: [operation('operation:get:/complete', [])],
+    } as unknown as RunReviewInput['coverage'],
+  });
+  assert.match(none, /_No operation needs extraction configuration\._/);
+  assert.doesNotMatch(none, /\| Endpoint \| Needs \| Review \|/);
+});

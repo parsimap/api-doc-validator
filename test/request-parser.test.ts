@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   parseCurl,
   parseHttpie,
+  parseRequestBlock,
   parseRequestCode,
+  splitShellCommands,
 } from '../src/request-parser.js';
 
 test('parses supported curl forms without inventing request data', () => {
@@ -230,4 +232,105 @@ test('configured auth.query replaces documented YOUR_API_KEY placeholder', () =>
   const url = new URL(request.url);
   assert.equal(url.searchParams.get('key'), 'runtime-secret');
   assert.equal(url.searchParams.get('ids'), 'alpha|beta');
+});
+
+test('splits shell snippets into simple commands outside quotes', () => {
+  assert.deepEqual(
+    splitShellCommands(
+      `# submit\nA=$(curl -X POST 'https://x.test/a;b' | jq -r .id) && echo "$A"; curl https://x.test/q?a=1&b=2 &\ncurl \\\n  https://x.test/c`,
+    ),
+    [
+      "curl -X POST 'https://x.test/a;b'",
+      'jq -r .id',
+      'A=$COMMAND_OUTPUT',
+      'echo "$A"',
+      'curl https://x.test/q?a=1&b=2',
+      'curl    https://x.test/c',
+    ],
+  );
+  assert.deepEqual(splitShellCommands('echo "$(curl https://x.test/a)"'), [
+    'curl https://x.test/a',
+    'echo "$COMMAND_OUTPUT"',
+  ]);
+  assert.deepEqual(splitShellCommands('echo $((1 + 2))'), ['echo $((1 + 2))']);
+  assert.deepEqual(splitShellCommands("echo \\'a"), ["echo \\'a"]);
+  assert.equal(splitShellCommands("curl 'https://x.test"), null);
+  assert.equal(splitShellCommands('A=$(curl https://x.test'), null);
+  assert.equal(splitShellCommands('A=$(curl "https://x.test)'), null);
+});
+
+test('parses each request command of a block', () => {
+  const parsed = parseRequestBlock(
+    `TOKEN=abc curl https://api.example.test/a\nPOST https://api.example.test/b\nhttp PUT https://api.example.test/c\nsome prose`,
+  );
+  assert.deepEqual(
+    parsed.requests.map((request) => `${request.method} ${request.url}`),
+    [
+      'GET https://api.example.test/a',
+      'POST https://api.example.test/b',
+      'PUT https://api.example.test/c',
+    ],
+  );
+  assert.deepEqual(parsed.unparsedCommands, []);
+});
+
+test('a block with one request command parses as a whole', () => {
+  // Without backslashes, the second line continues the same command.
+  const parsed = parseRequestBlock(
+    "curl -X POST https://api.example.test/a\n  -H 'X-Trace: 1'",
+  );
+  assert.deepEqual(parsed.requests, [
+    {
+      method: 'POST',
+      url: 'https://api.example.test/a',
+      headers: { 'X-Trace': '1' },
+      source: 'curl',
+    },
+  ]);
+  assert.deepEqual(
+    parseRequestBlock('A=$(curl -s https://api.example.test/a)').requests.map(
+      (request) => request.url,
+    ),
+    ['https://api.example.test/a'],
+  );
+  assert.deepEqual(parseRequestBlock('{"ok": true}'), {
+    requests: [],
+    unparsedCommands: [],
+  });
+  assert.deepEqual(
+    parseRequestBlock('curl --bogus\ncurl -H nope https://x.test'),
+    { requests: [], unparsedCommands: [] },
+  );
+});
+
+test('reports unparsed commands only beside parsed ones', () => {
+  const parsed = parseRequestBlock(
+    "curl https://api.example.test/a\ncurl -H 'broken' https://api.example.test/b\nGET https://api.example.test/c",
+  );
+  assert.deepEqual(
+    parsed.requests.map((request) => request.url),
+    ['https://api.example.test/a', 'https://api.example.test/c'],
+  );
+  assert.deepEqual(parsed.unparsedCommands, [1]);
+});
+
+test('turns shell variables in a request URL into template segments', () => {
+  assert.equal(
+    parseCurl('curl "https://api.example.test/jobs/$JOB_ID/logs?page=${PAGE}"')
+      ?.url,
+    'https://api.example.test/jobs/{JOB_ID}/logs?page={PAGE}',
+  );
+  assert.equal(
+    parseRequestCode('GET https://api.example.test/jobs/${JOB_ID}')?.url,
+    'https://api.example.test/jobs/{JOB_ID}',
+  );
+  assert.equal(parseRequestCode('GET /jobs/$JOB_ID')?.url, '/jobs/{JOB_ID}');
+  assert.equal(
+    parseCurl('curl --get https://api.example.test/jobs/$ID -d a=1')?.url,
+    'https://api.example.test/jobs/%7BID%7D?a=1',
+  );
+  assert.equal(
+    parseCurl('curl "https://api.example.test?id=$ID"')?.url,
+    'https://api.example.test?id={ID}',
+  );
 });

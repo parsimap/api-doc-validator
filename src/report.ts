@@ -4,6 +4,16 @@ import { writeCompactJson, writeJson, writeText } from './output/write.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import type { ParameterProvenanceMap } from './output/parameter-provenance.js';
+import {
+  parameterSection,
+  type ReviewParameter,
+} from './output/review-parameters.js';
+import { packageLink } from './output/markdown-links.js';
+import {
+  sourceConflictLines,
+  type ReviewSourceConflict,
+} from './output/review-source-conflicts.js';
 import {
   buildEvidenceIndex,
   executionEvidenceArtifact,
@@ -35,15 +45,6 @@ interface ResponseVariant extends UnknownRecord {
   evidence?: string[];
 }
 
-interface ReviewParameter {
-  name?: string;
-  in?: string;
-  required?: boolean;
-  type?: string;
-  default?: JsonValue;
-  enum?: JsonValue[];
-  description?: string;
-}
 interface ReviewResponseField {
   path?: string | null;
   name?: string;
@@ -91,13 +92,7 @@ export interface ReviewOpenApiInput {
     summary?: string;
     evidence?: string[];
   }>;
-  sourceConflicts?: Array<{
-    parameter?: string;
-    id?: string;
-    summary?: string;
-    documentation?: JsonValue;
-    postman?: JsonValue;
-  }>;
+  sourceConflicts?: ReviewSourceConflict[];
 }
 interface ReviewExecution {
   id?: string;
@@ -145,6 +140,7 @@ function mdTable(headers: string[], rows: OptionalScalar[][]): string {
 export function reviewMarkdown(
   openapiInput: ReviewOpenApiInput,
   report: ReviewReport,
+  provenance?: ParameterProvenanceMap,
 ): string {
   const lines = [
     `# ${openapiInput.operation?.service ?? ''}`,
@@ -154,36 +150,11 @@ export function reviewMarkdown(
     `- Pending decisions: **${(openapiInput.decisions ?? []).filter((decision) => decision.status === 'pending').length}**`,
     `- Response extraction completeness: **${report.sourceCompleteness?.responses?.status ?? 'unknown'}**`,
     '',
-    '## Documented contract',
+    '## Contract',
     '',
   ];
 
-  if (openapiInput.parameters?.length) {
-    lines.push(
-      mdTable(
-        [
-          'Parameter',
-          'In',
-          'Required',
-          'Type',
-          'Default',
-          'Allowed',
-          'Description',
-        ],
-        openapiInput.parameters.map((parameter) => [
-          parameter.name,
-          parameter.in ?? '',
-          parameter.required === undefined ? '?' : String(parameter.required),
-          parameter.type ?? '',
-          displayValue(parameter.default) ?? '',
-          parameter.enum?.join(', ') ?? '',
-          parameter.description ?? '',
-        ]),
-      ),
-    );
-  } else {
-    lines.push('_No parameters were parsed._');
-  }
+  lines.push(...parameterSection(openapiInput.parameters, provenance));
 
   lines.push('', '## Documented response fields', '');
   if (openapiInput.responseSchema?.body) {
@@ -291,7 +262,7 @@ export function reviewMarkdown(
           displayValue(execution.result?.applicationStatus) ?? '',
           execution.result.expectation ?? '',
           execution.result.overall ?? '',
-          execution.evidenceRef,
+          packageLink(execution.evidenceRef),
         ]),
       ),
     );
@@ -344,7 +315,7 @@ export function reviewMarkdown(
           : null,
       ].filter(Boolean);
       lines.push(
-        `- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``,
+        `- **${execution.id}**: ${summaries.join('; ')}. Details: ${packageLink(execution.evidenceRef)}`,
       );
     }
   }
@@ -364,17 +335,12 @@ export function reviewMarkdown(
 
   lines.push('', '## Source conflicts', '');
   if (openapiInput.sourceConflicts?.length) {
-    for (const conflict of openapiInput.sourceConflicts) {
-      lines.push(
-        `- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`,
-      );
-      if (conflict.documentation || conflict.postman) {
-        lines.push(
-          `  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`,
-        );
-        lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
-      }
-    }
+    for (const conflict of openapiInput.sourceConflicts)
+      lines.push(...sourceConflictLines(conflict));
+    lines.push(
+      '',
+      'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    );
   } else {
     lines.push('_No source conflicts detected._');
   }
@@ -398,7 +364,7 @@ export function reviewMarkdown(
     '',
     '## Evidence retrieval',
     '',
-    'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+    `Raw request/response evidence is stored under \`evidence/\`, indexed in ${packageLink('evidence/index.json')}, and should be loaded only when a specific claim or finding needs inspection.`,
   );
   return `${lines.join('\n')}\n`;
 }
@@ -435,6 +401,7 @@ export async function writeEndpointReport({
   findings,
   unknowns,
   probeSummary,
+  parameterProvenance,
 }: WriteEndpointReportInput): Promise<ReportEntry> {
   const secrets = collectSecrets(config);
   const slug = endpointArtifactSlug(contract);
@@ -498,6 +465,7 @@ export async function writeEndpointReport({
     reviewMarkdown(
       models.openapiInput as ReviewOpenApiInput,
       report as ReviewReport,
+      parameterProvenance,
     ),
     secrets,
   );
