@@ -39,6 +39,8 @@ import { collectSecrets, redactHeaders, redactUrl } from '../redact.js';
 import { compareResponseJson, responseSnapshot } from '../response-diff.js';
 import { nowIso } from '../util.js';
 import { writeEndpointReport } from '../report.js';
+import { parameterProvenance } from '../output/parameter-provenance.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import type {
   DocumentationContract,
   Execution,
@@ -182,6 +184,8 @@ export interface ExecuteOperationsInput {
   pluginDiagnostics: PluginDiagnostics;
   contracts: DocumentationContract[];
   planningContracts: PlanningContractProjection[];
+  /** Evidence and sources, to attribute parameter values in `review.md`. */
+  ledgerSnapshot?: Pick<EvidenceLedgerSnapshot, 'sources' | 'evidence'>;
   postmanCollections: PostmanCollectionEvidence[];
   documentationRootByPage: Map<string, string>;
   log: RunLog;
@@ -205,6 +209,7 @@ export async function executeOperations(
     pluginDiagnostics,
     contracts,
     planningContracts,
+    ledgerSnapshot,
     postmanCollections,
     documentationRootByPage,
     log,
@@ -359,6 +364,9 @@ export async function executeOperations(
       documentedShape,
       findings: comparison.findings,
       unknowns: comparison.unknowns,
+      parameterProvenance: ledgerSnapshot
+        ? parameterProvenance(planningContracts[index].contract, ledgerSnapshot)
+        : undefined,
       probeSummary: {
         generatedTotal: probePlan.generatedTotal ?? 0,
         generatedSelected: probePlan.generatedSelected ?? 0,

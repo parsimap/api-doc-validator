@@ -19,7 +19,7 @@ test('an empty review states that each section has nothing to show', () => {
       '- Pending decisions: **0**',
       '- Response extraction completeness: **unknown**',
       '',
-      '## Documented contract',
+      '## Contract',
       '',
       '_No parameters were parsed._',
       '',

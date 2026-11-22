@@ -1,3 +1,4 @@
+import type { ParameterProvenanceMap } from './parameter-provenance.js';
 import type { UnknownRecord } from '../core/json.js';
 import type {
   DocumentationContract,
@@ -81,6 +82,8 @@ export interface BuildOutputModelsInput {
 export interface WriteEndpointReportInput extends BuildOutputModelsInput {
   config: ValidatorConfig;
   documentedShape?: ResponseShape;
+  /** Sources behind each parameter row of `review.md`. */
+  parameterProvenance?: ParameterProvenanceMap;
 }
 
 export interface ReportEntry {
