@@ -357,6 +357,21 @@ async function assertProvenanceAndCoverage(outputDir: string): Promise<void> {
     ),
   );
   assert.match(review, /\[Extraction coverage\]\(extraction-coverage\.json\)/);
+  // The endpoint review names the sources behind each parameter it shows (#140).
+  const item = inventory.operations.find(
+    (entry: { operationId: string }) =>
+      entry.operationId === 'operation:get:/api/item',
+  );
+  const itemReview = await fs.readFile(
+    path.join(outputDir, item.artifacts.review),
+    'utf8',
+  );
+  assert.match(itemReview, /\n## Contract\n/);
+  assert.match(itemReview, /\| Description \| Sources \|/);
+  assert.match(
+    itemReview,
+    /\n\| limit \| query \|[^\n]*collection\/postman[^\n]*\|\n/,
+  );
   const manifest = await readJson(path.join(outputDir, 'manifest.json'));
   assert.equal(
     manifest.artifacts.extractionCoverage,

@@ -4,6 +4,11 @@ import { writeCompactJson, writeJson, writeText } from './output/write.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import type { ParameterProvenanceMap } from './output/parameter-provenance.js';
+import {
+  parameterSection,
+  type ReviewParameter,
+} from './output/review-parameters.js';
 import { packageLink } from './output/markdown-links.js';
 import {
   sourceConflictLines,
@@ -40,15 +45,6 @@ interface ResponseVariant extends UnknownRecord {
   evidence?: string[];
 }
 
-interface ReviewParameter {
-  name?: string;
-  in?: string;
-  required?: boolean;
-  type?: string;
-  default?: JsonValue;
-  enum?: JsonValue[];
-  description?: string;
-}
 interface ReviewResponseField {
   path?: string | null;
   name?: string;
@@ -144,6 +140,7 @@ function mdTable(headers: string[], rows: OptionalScalar[][]): string {
 export function reviewMarkdown(
   openapiInput: ReviewOpenApiInput,
   report: ReviewReport,
+  provenance?: ParameterProvenanceMap,
 ): string {
   const lines = [
     `# ${openapiInput.operation?.service ?? ''}`,
@@ -153,36 +150,11 @@ export function reviewMarkdown(
     `- Pending decisions: **${(openapiInput.decisions ?? []).filter((decision) => decision.status === 'pending').length}**`,
     `- Response extraction completeness: **${report.sourceCompleteness?.responses?.status ?? 'unknown'}**`,
     '',
-    '## Documented contract',
+    '## Contract',
     '',
   ];
 
-  if (openapiInput.parameters?.length) {
-    lines.push(
-      mdTable(
-        [
-          'Parameter',
-          'In',
-          'Required',
-          'Type',
-          'Default',
-          'Allowed',
-          'Description',
-        ],
-        openapiInput.parameters.map((parameter) => [
-          parameter.name,
-          parameter.in ?? '',
-          parameter.required === undefined ? '?' : String(parameter.required),
-          parameter.type ?? '',
-          displayValue(parameter.default) ?? '',
-          parameter.enum?.join(', ') ?? '',
-          parameter.description ?? '',
-        ]),
-      ),
-    );
-  } else {
-    lines.push('_No parameters were parsed._');
-  }
+  lines.push(...parameterSection(openapiInput.parameters, provenance));
 
   lines.push('', '## Documented response fields', '');
   if (openapiInput.responseSchema?.body) {
@@ -429,6 +401,7 @@ export async function writeEndpointReport({
   findings,
   unknowns,
   probeSummary,
+  parameterProvenance,
 }: WriteEndpointReportInput): Promise<ReportEntry> {
   const secrets = collectSecrets(config);
   const slug = endpointArtifactSlug(contract);
@@ -492,6 +465,7 @@ export async function writeEndpointReport({
     reviewMarkdown(
       models.openapiInput as ReviewOpenApiInput,
       report as ReviewReport,
+      parameterProvenance,
     ),
     secrets,
   );
