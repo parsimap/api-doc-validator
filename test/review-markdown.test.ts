@@ -61,7 +61,7 @@ test('an empty review states that each section has nothing to show', () => {
       '',
       '## Evidence retrieval',
       '',
-      'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+      'Raw request/response evidence is stored under `evidence/`, indexed in [evidence/index.json](evidence/index.json), and should be loaded only when a specific claim or finding needs inspection.',
       '',
     ].join('\n'),
   );
@@ -131,7 +131,7 @@ test('parameter, field, and execution tables fill missing cells with placeholder
     '| fallback |  |  |  |  |  |  |',
     '| items[].id | integer | none | always | c1 | explicit | ID |',
     '| e1 | r1 | 0 |  |  |  |  |  |',
-    '| e2 | r2 | 200 | accepted | OK | confirmed | pass | evidence/e2.json |',
+    '| e2 | r2 | 200 | accepted | OK | confirmed | pass | [evidence/e2.json](evidence/e2.json) |',
   ])
     assert.ok(lines.has(expected), `missing line: ${expected}`);
 });
@@ -264,16 +264,16 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
     '- **unverified**: when `{"mode":"x"}`, `assertion undefined` (not tested)',
     '- **confirmed**: when `{"mode":"y"}`, `items.length 0` (`e1`)',
     '- **confirmed**: Sorted (`e2`, `e3`)',
-    '- **p1**: structure changed; removed: a; added: b, c; 1 array-cardinality change(s); 2 scalar path change(s). Details: `evidence/p1.json`',
-    '- **p2**: structure unchanged. Details: `evidence/p2.json`',
+    '- **p1**: structure changed; removed: a; added: b, c; 1 array-cardinality change(s); 2 scalar path change(s). Details: [evidence/p1.json](evidence/p1.json)',
+    '- **p2**: structure unchanged. Details: [evidence/p2.json](evidence/p2.json)',
     '- **[HIGH] limits:** Too big. Evidence: none',
     '- **[INFO] enum:** Extra. Evidence: `e4`',
     '- **docs-only:** Docs.',
-    '  - Documentation: ["a"]',
-    '  - Postman: []',
+    '  - Documentation: `["a"]`',
+    '  - Postman: `[]`',
     '- **mode:** Postman.',
-    '  - Documentation: []',
-    '  - Postman: ["b"]',
+    '  - Documentation: `[]`',
+    '  - Postman: `["b"]`',
     '- **plain:** Plain.',
     '- **pending — d1:** Which?',
     '- **resolved — d2:** What?',
@@ -295,4 +295,66 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
     ),
   );
   assert.ok(verifiedOnly.has('- **contradicted**: Paged (`e9`)'));
+});
+
+test('a source conflict lists the values that differ and links to report.json', () => {
+  const lines = reviewMarkdown(
+    {
+      sourceConflicts: [
+        {
+          id: 'postman-parameter-difference',
+          summary:
+            'Documentation and matching Postman requests expose different query-parameter sets.',
+          onlyInDocumentation: ['request_id'],
+          onlyInPostman: [],
+        },
+        {
+          parameter: 'mode',
+          summary: 'Postman uses values the documentation does not list.',
+          documentation: ['a'],
+          postman: ['a', 'b'],
+          postmanOnly: ['b', 2],
+        },
+      ],
+    },
+    {},
+  ).split('\n');
+  const start = lines.indexOf('## Source conflicts');
+  assert.deepEqual(lines.slice(start + 2, start + 12), [
+    '- **postman-parameter-difference:** Documentation and matching Postman requests expose different query-parameter sets.',
+    '  - Only in documentation: `request_id`',
+    '- **mode:** Postman uses values the documentation does not list.',
+    '  - Documentation: `["a"]`',
+    '  - Postman: `["a","b"]`',
+    '  - Values only in Postman: `b`, `2`',
+    '',
+    'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    '',
+    '## Human decisions',
+  ]);
+});
+
+test('a source conflict keeps falsy values and cannot break out of its code spans', () => {
+  const lines = reviewMarkdown(
+    {
+      sourceConflicts: [
+        {
+          parameter: 'flag',
+          summary: 'Sources disagree.',
+          documentation: false,
+          postman: 0,
+          postmanOnly: ['', 'a`b', '`x`', 'line1\n## injected'],
+        },
+      ],
+    },
+    {},
+  ).split('\n');
+  const start = lines.indexOf('## Source conflicts');
+  assert.deepEqual(lines.slice(start + 2, start + 6), [
+    '- **flag:** Sources disagree.',
+    '  - Documentation: `false`',
+    '  - Postman: `0`',
+    '  - Values only in Postman: `""`, ``a`b``, `` `x` ``, `line1 ## injected`',
+  ]);
+  assert.ok(!lines.includes('## injected'));
 });

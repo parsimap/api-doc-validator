@@ -163,10 +163,22 @@ export function buildRunReview(input: RunReviewInput): ReportText {
       (operation) => operation.needs.length,
     );
     if (needing.length) {
-      for (const operation of needing)
-        lines.push(
-          `- **${escapeMarkdown(operation.operationId)}:** ${operation.needs.map((need) => escapeMarkdown(need.code)).join(', ')}`,
-        );
+      const byId = new Map(
+        operations.map((operation) => [operation.operationId, operation]),
+      );
+      lines.push(
+        ...table(
+          ['Endpoint', 'Needs', 'Review'],
+          needing.map((coverage) => {
+            const operation = byId.get(coverage.operationId);
+            return [
+              operation ? operationLabel(operation) : coverage.operationId,
+              coverage.needs.map((need) => `\`${need.code}\``).join(', '),
+              operation ? `[open](${operation.artifacts.review})` : '—',
+            ];
+          }),
+        ),
+      );
     } else {
       lines.push(prose`_No operation needs extraction configuration._`);
     }
