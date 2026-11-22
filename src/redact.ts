@@ -1,3 +1,4 @@
+import type { TextSpan } from './report-prose.js';
 import type { OptionalScalar, ValidatorConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
 
@@ -58,7 +59,10 @@ const REPORT_LINK_TARGET =
  * - `content`: captured or API-controlled text; only earlier redaction markers are kept.
  * - `trusted-url`: a URL the validator built or admitted; its scheme and host are kept, never its user
  *   information, path, query, or fragment.
- * - `report`: validator-written Markdown; relative links to package artifacts are kept.
+ * - `report`: validator-written Markdown; relative links to package artifacts are kept, and so is a
+ *   short secret that lies wholly inside fixed report wording tagged with `prose`, such as `test` in
+ *   `untested`. Trust is positional (see `ReportText`): equal text elsewhere, and values
+ *   interpolated into reports, are not report wording and lose every secret.
  */
 export type RedactionContext = 'content' | 'trusted-url' | 'report';
 
@@ -263,17 +267,61 @@ function protectedSpans(text: string, context: RedactionContext): number[][] {
   return spans;
 }
 
+/**
+ * Replaces every match of `pattern` and moves the trusted spans with the text. A trusted span that a
+ * replacement touches is dropped, so a change never leaves protection over text it did not vet.
+ */
+function replaceTracked(
+  text: string,
+  pattern: RegExp,
+  replacement: string,
+  trusted: readonly TextSpan[],
+): { text: string; trusted: TextSpan[] } {
+  let shift = 0;
+  let spans = [...trusted];
+  const replaced = text.replace(
+    pattern,
+    (match: string, ...rest: unknown[]) => {
+      const offset = rest.find((value) => typeof value === 'number') as number;
+      const start = offset + shift;
+      const end = start + match.length;
+      const delta = replacement.length - match.length;
+      spans = spans.flatMap(([from, to]): TextSpan[] =>
+        to <= start
+          ? [[from, to]]
+          : from >= end
+            ? [[from + delta, to + delta]]
+            : [],
+      );
+      shift += delta;
+      return replacement;
+    },
+  );
+  return { text: replaced, trusted: spans };
+}
+
 /** Replaces long secrets everywhere and, unless the text is validator metadata, short secrets outside the context's protected spans. */
 function replaceSecrets(
   text: string,
   matcher: SecretMatcher,
   context: RedactionContext | 'metadata',
+  trusted: readonly TextSpan[] = [],
 ): string {
-  const s = matcher.long ? text.replace(matcher.long, REDACTED) : text;
+  const long = matcher.long
+    ? replaceTracked(text, matcher.long, REDACTED, trusted)
+    : { text, trusted: [...trusted] };
+  const s = long.text;
   if (context === 'metadata' || !matcher.all) return s;
   const spans = protectedSpans(s, context);
+  // Validator wording protects only a match it wholly contains, never one reaching into a value.
+  const wording = context === 'report' ? long.trusted : [];
   return s.replace(matcher.all, (match: string, offset: number) =>
-    spans.some(([start, end]) => offset < end && offset + match.length > start)
+    spans.some(
+      ([start, end]) => offset < end && offset + match.length > start,
+    ) ||
+    wording.some(
+      ([start, end]) => offset >= start && offset + match.length <= end,
+    )
       ? match
       : REDACTED,
   );
@@ -298,11 +346,23 @@ export function redactString(
   value: OptionalScalar,
   secrets: string[] = [],
   context: RedactionContext = 'content',
+  /** Report spans the validator wrote itself; see {@link ReportText}. Ignored outside `report`. */
+  trusted: readonly TextSpan[] = [],
 ): string {
-  let s = String(value ?? '');
-  s = s.replace(BEARER, 'Bearer [REDACTED]').replace(JWTISH, '[REDACTED_JWT]');
+  const bearer = replaceTracked(
+    String(value ?? ''),
+    BEARER,
+    'Bearer [REDACTED]',
+    trusted,
+  );
+  const jwt = replaceTracked(
+    bearer.text,
+    JWTISH,
+    '[REDACTED_JWT]',
+    bearer.trusted,
+  );
   return redactCredentialAssignments(
-    replaceSecrets(s, secretMatcher(secrets), context),
+    replaceSecrets(jwt.text, secretMatcher(secrets), context, jwt.trusted),
   );
 }
 
