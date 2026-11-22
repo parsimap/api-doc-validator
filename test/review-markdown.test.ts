@@ -296,3 +296,40 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
   );
   assert.ok(verifiedOnly.has('- **contradicted**: Paged (`e9`)'));
 });
+
+test('a source conflict lists the values that differ and links to report.json', () => {
+  const lines = reviewMarkdown(
+    {
+      sourceConflicts: [
+        {
+          id: 'postman-parameter-difference',
+          summary:
+            'Documentation and matching Postman requests expose different query-parameter sets.',
+          onlyInDocumentation: ['request_id'],
+          onlyInPostman: [],
+        },
+        {
+          parameter: 'mode',
+          summary: 'Postman uses values the documentation does not list.',
+          documentation: ['a'],
+          postman: ['a', 'b'],
+          postmanOnly: ['b', 2],
+        },
+      ],
+    },
+    {},
+  ).split('\n');
+  const start = lines.indexOf('## Source conflicts');
+  assert.deepEqual(lines.slice(start + 2, start + 12), [
+    '- **postman-parameter-difference:** Documentation and matching Postman requests expose different query-parameter sets.',
+    '  - Only in documentation: `request_id`',
+    '- **mode:** Postman uses values the documentation does not list.',
+    '  - Documentation: ["a"]',
+    '  - Postman: ["a","b"]',
+    '  - Values only in Postman: `b`, `2`',
+    '',
+    'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    '',
+    '## Human decisions',
+  ]);
+});

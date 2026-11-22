@@ -5,6 +5,10 @@ import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import {
+  sourceConflictLines,
+  type ReviewSourceConflict,
+} from './output/review-source-conflicts.js';
+import {
   buildEvidenceIndex,
   executionEvidenceArtifact,
 } from './output/evidence-index.js';
@@ -91,13 +95,7 @@ export interface ReviewOpenApiInput {
     summary?: string;
     evidence?: string[];
   }>;
-  sourceConflicts?: Array<{
-    parameter?: string;
-    id?: string;
-    summary?: string;
-    documentation?: JsonValue;
-    postman?: JsonValue;
-  }>;
+  sourceConflicts?: ReviewSourceConflict[];
 }
 interface ReviewExecution {
   id?: string;
@@ -364,17 +362,12 @@ export function reviewMarkdown(
 
   lines.push('', '## Source conflicts', '');
   if (openapiInput.sourceConflicts?.length) {
-    for (const conflict of openapiInput.sourceConflicts) {
-      lines.push(
-        `- **${conflict.parameter ?? conflict.id}:** ${conflict.summary}`,
-      );
-      if (conflict.documentation || conflict.postman) {
-        lines.push(
-          `  - Documentation: ${JSON.stringify(conflict.documentation ?? [])}`,
-        );
-        lines.push(`  - Postman: ${JSON.stringify(conflict.postman ?? [])}`);
-      }
-    }
+    for (const conflict of openapiInput.sourceConflicts)
+      lines.push(...sourceConflictLines(conflict));
+    lines.push(
+      '',
+      'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    );
   } else {
     lines.push('_No source conflicts detected._');
   }
