@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redactDeep, redactString } from '../redact.js';
+import { ReportText } from '../report-prose.js';
 import { ensureDir } from '../util.js';
 
 /** Every writer redacts; `secrets` is required so known-secret redaction cannot be skipped. */
@@ -38,7 +39,9 @@ export async function writeText<T>(
   await ensureDir(path.dirname(file));
   await fs.writeFile(
     file,
-    redactString(String(value), secrets, 'report'),
+    value instanceof ReportText
+      ? redactString(value.text, secrets, 'report', value.trusted)
+      : redactString(String(value), secrets, 'report'),
     'utf8',
   );
 }

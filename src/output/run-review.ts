@@ -1,6 +1,6 @@
 import type { CrawlResult } from '../types.js';
 import { escapeMarkdown } from '../util.js';
-import { prose } from '../report-prose.js';
+import { joinReport, prose, type ReportText } from '../report-prose.js';
 import type { InventoryArtifact, InventoryEntry } from './run-artifacts.js';
 import type { DecisionsCatalog, FindingsCatalog } from './run-catalogs.js';
 import type { ReleaseReadinessArtifact } from './release-readiness.js';
@@ -34,7 +34,7 @@ function table(headers: string[], rows: string[][]): string[] {
   ];
 }
 
-export function buildRunReview(input: RunReviewInput): string {
+export function buildRunReview(input: RunReviewInput): ReportText {
   const operations = input.inventory.operations;
   const highFindings = input.findings.findings.filter(
     (finding) => finding.severity === 'high',
@@ -45,7 +45,7 @@ export function buildRunReview(input: RunReviewInput): string {
   const extractionGaps = operations.filter(
     (operation) => operation.responseExtractionCompleteness !== 'complete',
   );
-  const lines = [
+  const lines: Array<string | ReportText> = [
     '# API validation run review',
     '',
     prose`- Release readiness: **${input.readiness.outcome}**`,
@@ -187,5 +187,5 @@ export function buildRunReview(input: RunReviewInput): string {
       : []),
     '',
   );
-  return lines.join('\n');
+  return joinReport(lines, '\n');
 }

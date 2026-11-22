@@ -6,77 +6,79 @@ import {
 } from '../src/output/run-review.js';
 
 test('summarizes review blockers and links each operation to its evidence', () => {
-  const review = buildRunReview({
-    inventory: {
-      schemaVersion: '1.1.0',
-      operations: [
-        {
-          operationId: 'operation:get:/items',
-          slug: 'get-items',
-          method: 'GET',
-          path: '/items',
-          contributingSourceIds: ['source:docs'],
-          validationResult: 'fail',
-          responseExtractionCompleteness: 'partial',
-          findingCount: 1,
-          highSeverityFindingCount: 1,
-          pendingDecisionCount: 1,
-          readiness: 'blocked',
-          artifacts: {
-            evidenceIndex: 'endpoints/get-items/evidence/index.json',
-            openapiInput: 'endpoints/get-items/openapi-input.json',
-            report: 'endpoints/get-items/report.json',
-            review: 'endpoints/get-items/review.md',
+  const review = String(
+    buildRunReview({
+      inventory: {
+        schemaVersion: '1.1.0',
+        operations: [
+          {
+            operationId: 'operation:get:/items',
+            slug: 'get-items',
+            method: 'GET',
+            path: '/items',
+            contributingSourceIds: ['source:docs'],
+            validationResult: 'fail',
+            responseExtractionCompleteness: 'partial',
+            findingCount: 1,
+            highSeverityFindingCount: 1,
+            pendingDecisionCount: 1,
+            readiness: 'blocked',
+            artifacts: {
+              evidenceIndex: 'endpoints/get-items/evidence/index.json',
+              openapiInput: 'endpoints/get-items/openapi-input.json',
+              report: 'endpoints/get-items/report.json',
+              review: 'endpoints/get-items/review.md',
+            },
           },
-        },
-      ],
-    },
-    readiness: {
-      schemaVersion: '1.2.0',
-      outcome: 'blocked',
-      summary: '0 of 1 operations are candidate-ready.',
-      configuration: { gates: [], exceptions: 0 },
-      operations: [],
-      unusedExceptions: [],
-    },
-    findings: {
-      schemaVersion: '2.0.0',
-      findings: [
-        {
-          id: 'get-items/finding:response',
-          reportId: 'finding:response',
-          operationId: 'operation:get:/items',
-          endpointSlug: 'get-items',
-          severity: 'high',
-          category: 'response',
-          summary: 'Response does not match the contract.',
-          evidence: [],
-          endpointReport: 'endpoints/get-items/report.json',
-        },
-      ],
-    },
-    decisions: {
-      schemaVersion: '2.0.0',
-      decisions: [
-        {
-          id: 'get-items/decision:shape',
-          reportId: 'decision:shape',
-          operationId: 'operation:get:/items',
-          endpointSlug: 'get-items',
-          status: 'pending',
-          question: 'Which response shape is authoritative?',
-          endpointReport: 'endpoints/get-items/report.json',
-        },
-      ],
-    },
-    crawl: {
-      pages: [],
-      failures: [{ url: 'https://docs.example.test/missing' }],
-      truncated: true,
-      mode: 'site-crawl',
-      stats: {},
-    },
-  });
+        ],
+      },
+      readiness: {
+        schemaVersion: '1.2.0',
+        outcome: 'blocked',
+        summary: '0 of 1 operations are candidate-ready.',
+        configuration: { gates: [], exceptions: 0 },
+        operations: [],
+        unusedExceptions: [],
+      },
+      findings: {
+        schemaVersion: '2.0.0',
+        findings: [
+          {
+            id: 'get-items/finding:response',
+            reportId: 'finding:response',
+            operationId: 'operation:get:/items',
+            endpointSlug: 'get-items',
+            severity: 'high',
+            category: 'response',
+            summary: 'Response does not match the contract.',
+            evidence: [],
+            endpointReport: 'endpoints/get-items/report.json',
+          },
+        ],
+      },
+      decisions: {
+        schemaVersion: '2.0.0',
+        decisions: [
+          {
+            id: 'get-items/decision:shape',
+            reportId: 'decision:shape',
+            operationId: 'operation:get:/items',
+            endpointSlug: 'get-items',
+            status: 'pending',
+            question: 'Which response shape is authoritative?',
+            endpointReport: 'endpoints/get-items/report.json',
+          },
+        ],
+      },
+      crawl: {
+        pages: [],
+        failures: [{ url: 'https://docs.example.test/missing' }],
+        truncated: true,
+        mode: 'site-crawl',
+        stats: {},
+      },
+    }),
+  );
 
   assert.match(review, /Release readiness: \*\*blocked\*\*/);
   assert.match(review, /Validation failures: \*\*1\*\*/);
@@ -88,26 +90,28 @@ test('summarizes review blockers and links each operation to its evidence', () =
 });
 
 test('renders explicit empty states', () => {
-  const review = buildRunReview({
-    inventory: { schemaVersion: '1.1.0', operations: [] },
-    readiness: {
-      schemaVersion: '1.2.0',
-      outcome: 'candidate-ready',
-      summary: 'Nothing requires review.',
-      configuration: { gates: [], exceptions: 0 },
-      operations: [],
-      unusedExceptions: [],
-    },
-    findings: { schemaVersion: '2.0.0', findings: [] },
-    decisions: { schemaVersion: '2.0.0', decisions: [] },
-    crawl: {
-      pages: [],
-      failures: [],
-      truncated: false,
-      mode: 'selected-pages',
-      stats: {},
-    },
-  });
+  const review = String(
+    buildRunReview({
+      inventory: { schemaVersion: '1.1.0', operations: [] },
+      readiness: {
+        schemaVersion: '1.2.0',
+        outcome: 'candidate-ready',
+        summary: 'Nothing requires review.',
+        configuration: { gates: [], exceptions: 0 },
+        operations: [],
+        unusedExceptions: [],
+      },
+      findings: { schemaVersion: '2.0.0', findings: [] },
+      decisions: { schemaVersion: '2.0.0', decisions: [] },
+      crawl: {
+        pages: [],
+        failures: [],
+        truncated: false,
+        mode: 'selected-pages',
+        stats: {},
+      },
+    }),
+  );
 
   assert.match(review, /No operations were discovered/);
   assert.match(review, /No high-severity findings/);
@@ -165,21 +169,23 @@ test('lists operations identified without a contract, and omits the section when
     },
   };
 
-  const review = buildRunReview(input);
+  const review = String(buildRunReview(input));
   assert.match(review, /## Operations without a contract/);
   assert.match(
     review,
     /\| POST \/orders \| source:collection, source:page \| \[open\]\(endpoints\/post-orders\/review\.md\) \|/,
   );
 
-  const withoutBlock = buildRunReview({
-    ...input,
-    inventory: {
-      ...input.inventory,
-      operations: input.inventory.operations.map(
-        ({ planningBlock: _planningBlock, ...operation }) => operation,
-      ),
-    },
-  });
+  const withoutBlock = String(
+    buildRunReview({
+      ...input,
+      inventory: {
+        ...input.inventory,
+        operations: input.inventory.operations.map(
+          ({ planningBlock: _planningBlock, ...operation }) => operation,
+        ),
+      },
+    }),
+  );
   assert.doesNotMatch(withoutBlock, /Operations without a contract/);
 });

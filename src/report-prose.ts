@@ -1,35 +1,53 @@
-/**
- * Fixed wording that the validator itself writes into Markdown reports. Only the literal parts of a
- * `prose` template are registered; interpolated values are never trusted.
- */
-const vocabulary = new Set<string>();
+/** A `[start, end)` character range of a report. */
+export type TextSpan = readonly [number, number];
 
 /**
- * Tags validator-written report text. Its literal parts become report vocabulary, which report
- * redaction keeps when a short secret happens to fall inside one (`test` in `untested`). Values
- * interpolated into the template stay subject to full redaction.
+ * Report text that remembers which of its characters are fixed wording written by the validator.
+ * Trust is carried by position from the moment the text is built, so source-derived text that
+ * repeats the same wording elsewhere in a report is never mistaken for it.
+ */
+export class ReportText {
+  constructor(
+    readonly text: string,
+    readonly trusted: readonly TextSpan[] = [],
+  ) {}
+
+  toString(): string {
+    return this.text;
+  }
+}
+
+/**
+ * Tags validator-written report wording. The template's literal parts are trusted at their own
+ * positions; interpolated values are not, so report redaction still removes every secret in them.
  */
 export function prose(
   literals: TemplateStringsArray,
   ...values: Array<string | number | boolean>
-): string {
-  for (const literal of literals)
-    if (/[A-Za-z]{2}/.test(literal)) vocabulary.add(literal);
-  return literals.reduce(
-    (text, literal, index) => `${text}${String(values[index - 1])}${literal}`,
-  );
+): ReportText {
+  let text = '';
+  const trusted: TextSpan[] = [];
+  literals.forEach((literal, index) => {
+    if (index > 0) text += String(values[index - 1]);
+    if (literal) trusted.push([text.length, text.length + literal.length]);
+    text += literal;
+  });
+  return new ReportText(text, trusted);
 }
 
-/** Spans of `text` that are exactly a registered piece of report vocabulary. */
-export function reportVocabularySpans(text: string): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
-  for (const literal of vocabulary) {
-    for (
-      let start = text.indexOf(literal);
-      start >= 0;
-      start = text.indexOf(literal, start + 1)
-    )
-      spans.push([start, start + literal.length]);
-  }
-  return spans;
+/** Joins report parts; plain strings are untrusted, and each part keeps its own trusted spans. */
+export function joinReport(
+  parts: ReadonlyArray<string | ReportText>,
+  separator: string,
+): ReportText {
+  let text = '';
+  const trusted: TextSpan[] = [];
+  parts.forEach((part, index) => {
+    if (index > 0) text += separator;
+    if (part instanceof ReportText)
+      for (const [start, end] of part.trusted)
+        trusted.push([text.length + start, text.length + end]);
+    text += String(part);
+  });
+  return new ReportText(text, trusted);
 }
