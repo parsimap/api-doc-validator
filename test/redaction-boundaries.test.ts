@@ -134,6 +134,40 @@ test('report text keeps only relative Markdown link targets', () => {
   );
 });
 
+test('report prose keeps words that merely contain a short alphabetic secret', () => {
+  assert.equal(
+    redactString(
+      'Indeterminate or untested operations: 25',
+      ['test'],
+      'report',
+    ),
+    'Indeterminate or untested operations: 25',
+  );
+  assert.equal(
+    redactString('testing tests protest', ['test'], 'report'),
+    'testing tests protest',
+  );
+});
+
+test('report text still loses a short secret standing on its own or carrying a digit', () => {
+  assert.equal(
+    redactString('id=test, "test", `test` and test.', ['test'], 'report'),
+    'id=[REDACTED], "[REDACTED]", `[REDACTED]` and [REDACTED].',
+  );
+  // Digits and symbols do not appear in report vocabulary, so such secrets go everywhere.
+  assert.equal(
+    redactString('xab1y and t-st inside', ['ab1', 't-st'], 'report'),
+    'x[REDACTED]y and [REDACTED] inside',
+  );
+  // Long secrets are removed even inside a word.
+  assert.equal(
+    redactString('untestedvalue', ['testedvalue'], 'report'),
+    'un[REDACTED]',
+  );
+  // Captured content keeps the strict rule.
+  assert.equal(redactString('untested', ['test']), 'un[REDACTED]ed');
+});
+
 test('secret collection keeps exact rules for header exclusions, scheme tails, and value types', () => {
   const secrets = collectSecrets({
     auth: {
