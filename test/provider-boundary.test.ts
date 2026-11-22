@@ -7,6 +7,13 @@ import {
 } from '../src/sources/default-registry.js';
 import { requestMatchesEndpoint } from '../src/documented-requests.js';
 import { DeterministicHandlerRegistry } from '../src/sources/registry.js';
+import { EvidenceLedger } from '../src/evidence/ledger.js';
+import { buildClaimGroups } from '../src/evidence/claim-groups.js';
+import {
+  exactAgreementPolicy,
+  executionContract,
+  projectPlanningContract,
+} from '../src/reconciliation/planning.js';
 
 interface TestHandler {
   name: string;
@@ -159,7 +166,7 @@ test('reports multiple endpoint identities instead of silently hiding selection'
       html: `<main><h1>Operations</h1><p><code>GET /items</code></p>
       <h2>Request examples</h2>
       <pre><code>GET https://api.example.test/items</code></pre>
-      <pre><code>POST https://api.example.test/items</code></pre>
+      <pre><code>GET https://api.example.test/teams</code></pre>
       <h2>Response Structure</h2><ul><li><code>items</code><code>array</code></li></ul></main>`,
     }),
     '2026-10-24T10:00:00.000Z',
@@ -199,63 +206,242 @@ test('excludes parsed examples that belong to another operation', async () => {
   const diagnostic = result.diagnostics.find(
     (entry) => entry.code === 'REQUEST_EXAMPLE_OPERATION_MISMATCH',
   );
-  assert.equal(diagnostic?.details?.count, 2);
-  // The excluded examples still identify their operations, as evidence without a candidate.
+  assert.equal(diagnostic?.details?.count, 1);
+  // The POST example documents the same endpoint with another method, so it is an operation of this
+  // page. The teams example may only refer to an operation documented elsewhere: it still identifies
+  // that operation, as evidence without a candidate.
   assert.deepEqual(
     result.operationCandidates.map((entry) => entry.id),
-    ['operation:get:/users/{id}'],
+    ['operation:get:/users/{id}', 'operation:post:/users/{id}'],
+  );
+  assert.deepEqual(
+    result.operationCandidates[1].contract.sampleRequests?.map((request) => [
+      request.method,
+      request.url,
+    ]),
+    [['POST', 'https://api.example.test/users/123']],
   );
   const identities = result.evidence
     .filter(
       (item) =>
         item.subject.kind === 'operation' &&
         item.subject.property === 'path' &&
-        item.subject.operationId !== 'operation:get:/users/{id}',
+        !item.subject.operationId?.includes('/users/'),
     )
     .map((item) => [item.subject.operationId, item.value, item.source.pointer]);
   assert.deepEqual(identities, [
-    ['operation:post:/users/{id}', '/users/{id}', 'code:1'],
     ['operation:get:/teams/123', '/teams/123', 'code:2'],
   ]);
 });
 
-test('records the operation of a same-path example with another method from a shared-contract page', async () => {
-  const result = await createDefaultProviderRegistry().extract(
-    htmlDocumentationSource({
-      url: 'https://docs.example.test/items',
-      contentType: 'text/html',
-      html: `<main><h1>Items</h1>
-      <section class="op"><h2>GET</h2><pre>GET https://api.example.test/items</pre></section>
-      <section class="op"><h2>POST</h2><pre>POST https://api.example.test/items</pre></section>
+function sharedContractPage(getExample: string): string {
+  return `<main><h1>Items</h1>
+      <section class="op"><h2>GET</h2><pre>${getExample}</pre></section>
+      <section class="op"><h2>POST</h2><pre>curl -X POST https://api.example.test/items -H 'Content-Type: application/json' -d '{"id":"a"}'</pre></section>
       <h2>Required parameters</h2>
       <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table>
       <h2>Response fields</h2>
-      <table><tr><th>Name</th><th>Type</th></tr><tr><td>ok</td><td>boolean</td></tr></table></main>`,
-    }),
+      <table><tr><th>Name</th><th>Type</th></tr><tr><td>ok</td><td>boolean</td></tr></table></main>`;
+}
+
+async function extractItemsPage(
+  html: string,
+  htmlSettings?: { endpointSelector: string },
+) {
+  return createDefaultProviderRegistry().extract(
+    {
+      ...htmlDocumentationSource({
+        url: 'https://docs.example.test/items',
+        contentType: 'text/html',
+        html,
+      }),
+      ...(htmlSettings ? { htmlSettings } : {}),
+    },
     '2026-10-24T10:00:00.000Z',
+  );
+}
+
+function locationEvidence(
+  result: Awaited<ReturnType<typeof extractItemsPage>>,
+  operation: string,
+) {
+  return result.evidence
+    .filter(
+      (item) =>
+        item.subject.operationId === operation &&
+        item.subject.kind === 'operation-parameter' &&
+        item.subject.property === 'location',
+    )
+    .map((item) => [item.subject.id, item.state, item.value]);
+}
+
+test('a page that documents one endpoint with two methods yields both operations, sharing its sections', async () => {
+  const result = await extractItemsPage(
+    sharedContractPage('GET https://api.example.test/items'),
   );
 
   assert.deepEqual(
-    result.operationCandidates.map((entry) => entry.id),
-    ['operation:get:/items'],
-  );
-  const post = result.evidence.filter(
-    (item) => item.subject.operationId === 'operation:post:/items',
-  );
-  assert.deepEqual(
-    post.map((item) => [item.subject.property, item.value]),
+    result.operationCandidates.map((entry) => [
+      entry.id,
+      entry.contract.sampleRequests?.map((request) => request.method),
+      entry.contract.parameters?.map((parameter) => parameter.name),
+      entry.contract.documentedResponseFields?.map((field) => field.name),
+    ]),
     [
-      ['method', 'POST'],
-      ['path', '/items'],
+      ['operation:get:/items', ['GET'], ['id'], ['ok']],
+      ['operation:post:/items', ['POST'], ['id'], ['ok']],
     ],
   );
-  // The shared sections stay with the selected operation; none are attributed to the excluded one.
-  assert.equal(
-    result.evidence.some(
-      (item) =>
-        item.subject.operationId === 'operation:post:/items' &&
-        item.subject.kind !== 'operation',
+  // Every parameter and response-field fact is marked as coming from a shared section.
+  const sectionFacts = result.evidence.filter((item) =>
+    ['operation-parameter', 'operation-response-field'].includes(
+      item.subject.kind,
     ),
+  );
+  assert.ok(sectionFacts.length > 0);
+  assert.ok(
+    sectionFacts.every(
+      (item) => item.metadata?.['html:section-scope'] === 'shared',
+    ),
+  );
+  // Neither example nor table says where id goes, so neither method gets the query default.
+  for (const operation of ['operation:get:/items', 'operation:post:/items'])
+    assert.deepEqual(locationEvidence(result, operation), [
+      [`${operation}#parameter:unknown:id:location`, 'unresolved', undefined],
+    ]);
+  const codes = result.diagnostics.map((entry) => entry.code);
+  assert.equal(codes.includes('MULTIPLE_ENDPOINT_CANDIDATES'), false);
+  assert.equal(codes.includes('REQUEST_EXAMPLE_OPERATION_MISMATCH'), false);
+  const shared = result.diagnostics.find(
+    (entry) => entry.code === 'SHARED_PAGE_SECTIONS',
+  );
+  assert.deepEqual(shared?.details, {
+    operationCount: 2,
+    operationIds: ['operation:get:/items', 'operation:post:/items'],
+    sharedParameterCount: 2,
+    sharedResponseFieldCount: 2,
+    unresolvedLocationCount: 2,
+  });
+});
+
+test('a shared parameter table settles a location only for the method whose own example shows it', async () => {
+  const result = await extractItemsPage(
+    sharedContractPage('GET https://api.example.test/items?id=1'),
+  );
+
+  assert.deepEqual(locationEvidence(result, 'operation:get:/items'), [
+    ['operation:get:/items#parameter:query:id:location', 'supports', 'query'],
+  ]);
+  // GET's query example says nothing about POST, which shows id in its body.
+  assert.deepEqual(locationEvidence(result, 'operation:post:/items'), [
+    [
+      'operation:post:/items#parameter:unknown:id:location',
+      'unresolved',
+      undefined,
+    ],
+  ]);
+
+  // Planning withholds the unresolved location, so no probe can send id in an assumed place.
+  const ledger = new EvidenceLedger();
+  ledger.addProviderResult(result);
+  const groups = buildClaimGroups(ledger.snapshot().evidence);
+  const post = result.operationCandidates.find(
+    (entry) => entry.id === 'operation:post:/items',
+  );
+  assert.ok(post);
+  const planning = projectPlanningContract(
+    post,
+    groups,
+    [exactAgreementPolicy],
+    ledger.snapshot().evidence,
+  );
+  assert.equal(planning.executable, false);
+  assert.equal(
+    executionContract(post.contract, planning).parameters?.[0]?.location,
+    'unknown',
+  );
+});
+
+test('endpoint blocks inherit the page sections outside every block, and block facts win', async () => {
+  const result = await extractItemsPage(
+    sharedContractPage('GET https://api.example.test/items?id=1'),
+    { endpointSelector: '.op' },
+  );
+
+  const byId = new Map(
+    result.operationCandidates.map((entry) => [entry.id, entry.contract]),
+  );
+  assert.deepEqual(
+    [...byId.keys()],
+    ['operation:get:/items', 'operation:post:/items'],
+  );
+  for (const contract of byId.values())
+    assert.deepEqual(
+      contract.documentedResponseFields?.map((field) => [
+        field.name,
+        field.evidence?.scope,
+      ]),
+      [['ok', 'shared']],
+    );
+  // GET's own block shows id in its query, so the block's parameter wins over the shared one.
+  assert.deepEqual(
+    byId
+      .get('operation:get:/items')
+      ?.parameters?.map((parameter) => [
+        parameter.name,
+        parameter.location,
+        parameter.evidence?.scope,
+      ]),
+    [['id', 'query', undefined]],
+  );
+  assert.deepEqual(
+    byId
+      .get('operation:post:/items')
+      ?.parameters?.map((parameter) => [
+        parameter.name,
+        parameter.location,
+        parameter.evidence?.scope,
+      ]),
+    [['id', undefined, 'shared']],
+  );
+});
+
+test('a single endpoint block inherits the page sections with its usual location default', async () => {
+  const result = await extractItemsPage(
+    `<main><h1>Items</h1>
+      <section class="op"><pre>GET https://api.example.test/items</pre></section>
+      <h2>Required parameters</h2>
+      <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table></main>`,
+    { endpointSelector: '.op' },
+  );
+
+  assert.deepEqual(
+    result.operationCandidates.map((entry) =>
+      entry.contract.parameters?.map((parameter) => [
+        parameter.name,
+        parameter.location,
+        parameter.evidence?.scope,
+      ]),
+    ),
+    [[['id', 'query', 'shared']]],
+  );
+});
+
+test('a page that documents one operation keeps its sections as the operation own', async () => {
+  const result = await extractItemsPage(`<main><h1>Items</h1>
+      <pre>GET https://api.example.test/items</pre>
+      <h2>Required parameters</h2>
+      <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table></main>`);
+
+  assert.deepEqual(locationEvidence(result, 'operation:get:/items'), [
+    ['operation:get:/items#parameter:query:id:location', 'supports', 'query'],
+  ]);
+  assert.equal(
+    result.evidence.some((item) => item.metadata?.['html:section-scope']),
+    false,
+  );
+  assert.equal(
+    result.diagnostics.some((entry) => entry.code === 'SHARED_PAGE_SECTIONS'),
     false,
   );
 });

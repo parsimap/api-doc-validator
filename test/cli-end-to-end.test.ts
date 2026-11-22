@@ -1120,7 +1120,7 @@ test('a completed run exits 0 even when release readiness is blocked', async (t)
   );
 });
 
-test('operations identified without a contract are listed with a reason and never probed, whichever source identified them', async (t) => {
+test('a page operation sharing its sections runs with what the page settles, and identities without a contract are listed but never probed', async (t) => {
   const apiRequests: string[] = [];
   let origin = '';
   const server = http.createServer((request, response) => {
@@ -1131,11 +1131,13 @@ test('operations identified without a contract are listed with a reason and neve
       return;
     }
     if (url.pathname === '/docs/items') {
-      // GET and POST share one contract; no container gives either its own sections.
+      // GET and POST share one contract; no container gives either its own sections. The page also
+      // shows an example for another path, which it does not document.
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(`<html><body><main><h1>Items</h1>
         <section><h2>GET</h2><pre>GET ${origin}/api/items?id=a</pre></section>
-        <section><h2>POST</h2><pre>POST ${origin}/api/items?id=a</pre></section>
+        <section><h2>POST</h2><pre>curl -X POST ${origin}/api/items -H 'Content-Type: application/json' -d '{"id":"a"}'</pre></section>
+        <section><h2>Archive</h2><pre>POST ${origin}/api/archive</pre></section>
         <h2>Parameters</h2>
         <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>id</td><td>string</td><td>yes</td></tr></table>
         <h2>Response</h2><ul><li><code>ok</code><code>boolean</code></li></ul></main></body></html>`);
@@ -1204,15 +1206,35 @@ test('operations identified without a contract are listed with a reason and neve
   );
   assert.deepEqual([...byId.keys()].sort(), [
     'operation:get:/api/items',
+    'operation:post:/api/archive',
     'operation:post:/api/items',
     'operation:post:/api/orders',
   ]);
-  assert.equal(byId.get('operation:get:/api/items')?.planningBlock, undefined);
+  // The same-path POST is documented by the page, so it is planned with the shared sections.
+  for (const id of ['operation:get:/api/items', 'operation:post:/api/items'])
+    assert.equal(byId.get(id)?.planningBlock, undefined, id);
+  // GET's own example puts id in the query; nothing on the page says where POST sends it.
+  const groups = new Map<string, string>(
+    (await readJson(path.join(outputDir, 'claim-groups.json'))).claimGroups.map(
+      (group: { subject: { id: string }; status: string }) => [
+        group.subject.id,
+        group.status,
+      ],
+    ),
+  );
+  assert.equal(
+    groups.get('operation:get:/api/items#parameter:query:id:location'),
+    'agreement',
+  );
+  assert.equal(
+    groups.get('operation:post:/api/items#parameter:unknown:id:location'),
+    'unresolved',
+  );
   const readiness = await readJson(
     path.join(outputDir, 'release-readiness.json'),
   );
   for (const id of [
-    'operation:post:/api/items',
+    'operation:post:/api/archive',
     'operation:post:/api/orders',
   ]) {
     const operation = byId.get(id);
@@ -1236,9 +1258,9 @@ test('operations identified without a contract are listed with a reason and neve
     assert.deepEqual(plan.cases, []);
     assert.equal(plan.blockedReason, operation?.planningBlock.reason);
   }
-  // The documentation page identifies its POST; only the collection identifies the order operation.
+  // The documentation page identifies the archive POST; only the collection identifies the order operation.
   assert.equal(
-    byId.get('operation:post:/api/items')?.documentationUrl,
+    byId.get('operation:post:/api/archive')?.documentationUrl,
     `${origin}/docs/items`,
   );
   assert.equal(
@@ -1249,10 +1271,13 @@ test('operations identified without a contract are listed with a reason and neve
     byId.get('operation:post:/api/orders')?.planningBlock.reason,
     /identified only by .*\(collection\/postman\)/,
   );
-  assert.ok(apiRequests.length > 0);
-  assert.equal(
-    apiRequests.some((request) => request.startsWith('POST ')),
-    false,
+  assert.ok(apiRequests.includes('POST /api/items'));
+  assert.deepEqual(
+    apiRequests.filter(
+      (request) =>
+        request === 'POST /api/archive' || request === 'POST /api/orders',
+    ),
+    [],
   );
 
   const review = await fs.readFile(
@@ -1260,7 +1285,11 @@ test('operations identified without a contract are listed with a reason and neve
     'utf8',
   );
   assert.match(review, /## Operations without a contract/);
-  assert.match(review, /\| POST \/api\/items \|/);
-  assert.match(review, /\| POST \/api\/orders \|/);
+  const uncovered =
+    review.split('## Operations without a contract')[1]?.split('\n## ')[0] ??
+    '';
+  assert.match(uncovered, /\| POST \/api\/archive \|/);
+  assert.match(uncovered, /\| POST \/api\/orders \|/);
+  assert.doesNotMatch(uncovered, /\| POST \/api\/items \|/);
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
 });

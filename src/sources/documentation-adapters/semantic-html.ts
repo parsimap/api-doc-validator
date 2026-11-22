@@ -50,32 +50,44 @@ function partitionRequests(
   return { matching, mismatched };
 }
 
+/** Marks evidence from a page section that no single documented operation owns. */
+const SHARED_SECTION_METADATA = { 'html:section-scope': 'shared' } as const;
+
+interface EvidenceOptions {
+  /** `unresolved`: the page names the subject but does not settle its value. */
+  state?: 'unresolved';
+  metadata?: Record<string, JsonValue>;
+}
+
 function evidenceItem(
   source: SourceDescriptor,
   adapter: DocumentationAdapter,
   subject: EvidenceSubject,
-  value: JsonValue,
+  value: JsonValue | undefined,
   pointer?: string,
+  options: EvidenceOptions = {},
 ): EvidenceItem {
   const id = stableId('evidence', {
     sourceId: source.id,
     subjectId: subject.id,
     modality: 'declared',
-    value,
+    ...(value === undefined ? {} : { value }),
+    ...(options.state ? { state: options.state } : {}),
   });
   return {
     schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
     id,
     subject,
     modality: 'declared',
-    state: 'supports',
-    value,
+    state: options.state ?? 'supports',
+    ...(value === undefined ? {} : { value }),
     source: { sourceId: source.id, locator: source.locator, pointer },
     provenance: {
       provider: source.provider.name,
       adapter: adapter.name,
       capturedAt: source.capturedAt,
     },
+    ...(options.metadata ? { metadata: { ...options.metadata } } : {}),
   };
 }
 
@@ -107,9 +119,13 @@ function parameterEvidence(
   const pointer = parameter.evidence?.source
     ? String(parameter.evidence.source)
     : `parameters/${index}`;
+  const shared = parameter.evidence?.scope === 'shared';
+  const metadata = shared ? SHARED_SECTION_METADATA : undefined;
+  // A shared section that does not state a location leaves it open for this operation.
+  const locationUnresolved = shared && parameter.location === undefined;
   const values: Array<[string, JsonValue | undefined]> = [
     ['name', parameter.name],
-    ['location', location],
+    ['location', locationUnresolved ? undefined : location],
     ['type', parameter.type],
     ['required', parameter.required],
     ['example', credentialSafeExample(parameter.name, parameter.example)],
@@ -118,24 +134,30 @@ function parameterEvidence(
     ['maximum', parameter.max],
     ['enum', parameter.allowedValues],
   ];
+  const item = (property: string, value: JsonValue | undefined) =>
+    evidenceItem(
+      source,
+      adapter,
+      subject(
+        `${base}:${property}`,
+        'operation-parameter',
+        operation,
+        property,
+        [location, parameter.name],
+      ),
+      value,
+      pointer,
+      {
+        metadata,
+        ...(value === undefined ? { state: 'unresolved' as const } : {}),
+      },
+    );
   return values.flatMap(([property, value]) =>
-    value === undefined
-      ? []
-      : [
-          evidenceItem(
-            source,
-            adapter,
-            subject(
-              `${base}:${property}`,
-              'operation-parameter',
-              operation,
-              property,
-              [location, parameter.name],
-            ),
-            value,
-            pointer,
-          ),
-        ],
+    value !== undefined
+      ? [item(property, value)]
+      : property === 'location' && locationUnresolved
+        ? [item(property, undefined)]
+        : [],
   );
 }
 
@@ -173,6 +195,12 @@ function responseFieldEvidence(
             ),
             value,
             pointer,
+            {
+              metadata:
+                field.evidence?.scope === 'shared'
+                  ? SHARED_SECTION_METADATA
+                  : undefined,
+            },
           ),
         ],
   );
@@ -234,6 +262,8 @@ const HTTP_METHODS = new Set([
 
 interface EndpointBlocks {
   pages: Array<{ page: DocumentationPage; hints: ExtractionHints }>;
+  /** The page without its endpoint blocks: sections no single block owns. */
+  remainder?: DocumentationPage;
   configured: boolean;
   matched: number;
 }
@@ -255,6 +285,7 @@ function endpointBlockPages(
     (element) =>
       !matched.some((other) => other !== element && $.contains(other, element)),
   );
+  const used: typeof elements = [];
   const pages = elements.flatMap((element) => {
     const gitBookSummary = $(element).find('.openapi-summary').first();
     const method = String(
@@ -290,6 +321,7 @@ function endpointBlockPages(
           },
         }
       : {};
+    used.push(element);
     return [
       {
         page: { ...input, html: `<main>${$(element).html() ?? ''}</main>` },
@@ -298,10 +330,241 @@ function endpointBlockPages(
     ];
   });
   // Without a configured container, a single attributed block is ordinary page content.
+  const blockPages = configured || pages.length > 1 ? pages : [];
+  if (blockPages.length) $(used).remove();
   return {
-    pages: configured || pages.length > 1 ? pages : [],
+    pages: blockPages,
+    remainder: blockPages.length ? { ...input, html: $.html() } : undefined,
     configured,
     matched: elements.length,
+  };
+}
+
+type PageContract = ReturnType<typeof extractPreparedDocumentationPage>;
+
+function endpointHint(
+  endpoint: Endpoint,
+  fallbackSource: string,
+): NonNullable<ExtractionHints['endpoint']> {
+  return {
+    method: endpoint.method,
+    path: endpoint.path,
+    source: String(endpoint.evidence?.source ?? fallbackSource),
+  };
+}
+
+/**
+ * One endpoint block's contract plus the page sections outside every block. The block's own
+ * parameters and response fields win over a shared fact with the same name or path.
+ */
+function withSharedSections(
+  owned: PageContract,
+  shared: PageContract,
+): PageContract {
+  const parameterNames = new Set(
+    (owned.parameters ?? []).map((parameter) => parameter.name),
+  );
+  const fieldPaths = new Set(
+    (owned.documentedResponseFields ?? []).map(
+      (field) => field.path ?? field.name,
+    ),
+  );
+  const parameters = [
+    ...(owned.parameters ?? []),
+    ...(shared.parameters ?? []).filter(
+      (parameter) => !parameterNames.has(parameter.name),
+    ),
+  ];
+  const documentedResponseFields = [
+    ...(owned.documentedResponseFields ?? []),
+    ...(shared.documentedResponseFields ?? []).filter(
+      (field) => !fieldPaths.has(field.path ?? field.name),
+    ),
+  ];
+  const sampleRequests = [
+    ...(owned.sampleRequests ?? []),
+    ...(shared.sampleRequests ?? []),
+  ];
+  const sampleResponses = owned.sampleResponses?.length
+    ? owned.sampleResponses
+    : (shared.sampleResponses ?? []);
+  return {
+    ...owned,
+    parameters,
+    documentedResponseFields,
+    sampleRequests,
+    sampleResponses,
+    isEndpointPage:
+      owned.isEndpointPage ||
+      Boolean(
+        owned.endpoint &&
+        (parameters.length ||
+          documentedResponseFields.length ||
+          sampleRequests.length ||
+          sampleResponses.length),
+      ),
+  };
+}
+
+interface RequestOperation {
+  id: string;
+  hint: NonNullable<ExtractionHints['endpoint']>;
+  owns: (request: RequestInput) => boolean;
+}
+
+/**
+ * The operations a page's parsed request examples document, the selected operation first. An example
+ * for the selected operation's path with another method documents that method on this page, as when
+ * a page shows GET and POST forms of one endpoint. An example for another path may only refer to an
+ * operation documented elsewhere, so it stays with the selected operation, which excludes it and lists
+ * its identity without a contract. One entry means the page documents a single operation.
+ */
+function requestOperations(
+  contract: PageContract,
+  apiBaseUrl: string | null | undefined,
+): RequestOperation[] {
+  const endpoint = contract.endpoint;
+  if (!endpoint) return [];
+  const servers = contract.servers;
+  const selected = operationId(endpoint.method, endpoint.path);
+  const hints = new Map([[selected, endpointHint(endpoint, 'endpoint')]]);
+  const sameEndpointMethod = (request: RequestInput): string | undefined => {
+    if (requestMatchesEndpoint(request, endpoint, servers, apiBaseUrl))
+      return undefined;
+    const method = String(request.method ?? 'GET').toUpperCase();
+    if (!HTTP_METHODS.has(method) || !request.url) return undefined;
+    const path = requestOperationPath(request, endpoint, servers, apiBaseUrl);
+    return path === endpoint.path ? method : undefined;
+  };
+  for (const request of contract.sampleRequests ?? []) {
+    const method = sameEndpointMethod(request);
+    if (!method) continue;
+    const id = operationId(method, endpoint.path);
+    if (!hints.has(id))
+      hints.set(id, {
+        method,
+        path: endpoint.path,
+        source: String(request.evidence?.source ?? 'request'),
+      });
+  }
+  const owner = (request: RequestInput): string => {
+    const method = sameEndpointMethod(request);
+    return method ? operationId(method, endpoint.path) : selected;
+  };
+  return [...hints].map(([id, hint]) => ({
+    id,
+    hint,
+    owns: (request) => owner(request) === id,
+  }));
+}
+
+/** Contracts for a page, with shared sections attributed to each operation that shares them. */
+function pageContracts(
+  page: DocumentationPage,
+  wholeContract: PageContract,
+  blocks: EndpointBlocks,
+  settings: HtmlExtractionSettings,
+  apiBaseUrl: string | null | undefined,
+): { contracts: PageContract[]; sharedPage: boolean } {
+  if (blocks.pages.length) {
+    const owned = blocks.pages.map(({ page: blockPage, hints }) =>
+      extractPreparedDocumentationPage(blockPage, settings, {
+        ...hints,
+        apiBaseUrl,
+      }),
+    );
+    const remainder = blocks.remainder;
+    const operationCount = owned.filter((contract) => contract.endpoint).length;
+    return {
+      sharedPage: false,
+      contracts: owned.map((contract) => {
+        const endpoint = contract.endpoint;
+        if (!remainder || !endpoint) return contract;
+        return withSharedSections(
+          contract,
+          extractPreparedDocumentationPage(remainder, settings, {
+            endpoint: endpointHint(endpoint, 'endpoint'),
+            apiBaseUrl,
+            sharedSections: {
+              operationCount,
+              ownsRequest: (request) =>
+                requestMatchesEndpoint(
+                  request,
+                  endpoint,
+                  contract.servers,
+                  apiBaseUrl,
+                ),
+            },
+          }),
+        );
+      }),
+    };
+  }
+  const operations = requestOperations(wholeContract, apiBaseUrl);
+  if (operations.length < 2)
+    return { contracts: [wholeContract], sharedPage: false };
+  return {
+    sharedPage: true,
+    contracts: operations.map((operation) =>
+      extractPreparedDocumentationPage(page, settings, {
+        endpoint: operation.hint,
+        apiBaseUrl,
+        sharedSections: {
+          operationCount: operations.length,
+          ownsRequest: operation.owns,
+        },
+      }),
+    ),
+  };
+}
+
+/** Reports page sections attributed to operations as shared evidence, if any were. */
+function sharedSectionDiagnostic(
+  contracts: readonly PageContract[],
+  sourceId: string,
+): ExtractionDiagnostic | undefined {
+  const sharedParameters = contracts.flatMap((contract) =>
+    (contract.parameters ?? []).filter(
+      (parameter) => parameter.evidence?.scope === 'shared',
+    ),
+  );
+  const sharedFields = contracts.flatMap((contract) =>
+    (contract.documentedResponseFields ?? []).filter(
+      (field) => field.evidence?.scope === 'shared',
+    ),
+  );
+  if (!sharedParameters.length && !sharedFields.length) return undefined;
+  const operations = contracts.filter((contract) =>
+    [
+      ...(contract.parameters ?? []),
+      ...(contract.documentedResponseFields ?? []),
+    ].some((fact) => fact.evidence?.scope === 'shared'),
+  );
+  const unresolvedLocations = sharedParameters.filter(
+    (parameter) => parameter.location === undefined,
+  ).length;
+  return {
+    code: 'SHARED_PAGE_SECTIONS',
+    severity: 'info',
+    message: `Page sections that no single operation owns were attributed to ${operations.length} operation(s) as shared evidence${unresolvedLocations ? `; ${unresolvedLocations} parameter location(s) the page does not state for each operation were left unresolved` : ''}.`,
+    sourceId,
+    ...(unresolvedLocations
+      ? {
+          suggestion:
+            'State each parameter location on the page, or give each operation its own endpoint block with its own parameter section.',
+        }
+      : {}),
+    details: {
+      operationCount: operations.length,
+      operationIds: operations.flatMap((contract) =>
+        contract.endpoint
+          ? [operationId(contract.endpoint.method, contract.endpoint.path)]
+          : [],
+      ),
+      sharedParameterCount: sharedParameters.length,
+      sharedResponseFieldCount: sharedFields.length,
+      unresolvedLocationCount: unresolvedLocations,
+    },
   };
 }
 
@@ -471,9 +734,10 @@ function structuredDiagnostics(
 }
 
 /**
- * Method and path evidence for request examples excluded from the selected operation. The page documents
- * these operations but not which of its sections belong to them, so no candidate is emitted; planning
- * lists each one as an operation without a contract instead of dropping it.
+ * Method and path evidence for request examples an endpoint block shows for another operation. The
+ * block is that operation's only documentation on the page, and it belongs to a different one, so no
+ * candidate is emitted; planning lists each one as an operation without a contract instead of
+ * dropping it. Examples outside every block become candidates with shared sections instead.
  */
 function excludedRequestIdentityEvidence(
   source: SourceDescriptor,
@@ -538,14 +802,13 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     );
     const blocks = endpointBlockPages(prepared.page, settings);
     const operationPages = blocks.pages;
-    const contracts = operationPages.length
-      ? operationPages.map(({ page, hints }) =>
-          extractPreparedDocumentationPage(page, settings, {
-            ...hints,
-            apiBaseUrl: context.apiBaseUrl,
-          }),
-        )
-      : [wholeContract];
+    const { contracts, sharedPage } = pageContracts(
+      prepared.page,
+      wholeContract,
+      blocks,
+      settings,
+      context.apiBaseUrl,
+    );
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];
@@ -592,9 +855,21 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         details: { operationCount: operationPages.length },
       });
     }
+    // Every contract on a shared page reads the same sections, so page diagnostics are reported once.
+    // The page no longer selects one of its operations, so the selection warning does not apply.
+    if (sharedPage)
+      diagnostics.push(
+        ...structuredDiagnostics(wholeContract, source.id).filter(
+          (diagnostic) => diagnostic.code !== 'MULTIPLE_ENDPOINT_CANDIDATES',
+        ),
+      );
+    const sharedDiagnostic = sharedSectionDiagnostic(contracts, source.id);
+    if (sharedDiagnostic) diagnostics.push(sharedDiagnostic);
 
     for (const contract of contracts) {
-      const contractDiagnostics = structuredDiagnostics(contract, source.id);
+      const contractDiagnostics = sharedPage
+        ? []
+        : structuredDiagnostics(contract, source.id);
       if (contract.endpoint && contract.sampleRequests?.length) {
         const { matching, mismatched } = partitionRequests(
           contract.sampleRequests,
