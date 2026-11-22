@@ -61,7 +61,7 @@ test('an empty review states that each section has nothing to show', () => {
       '',
       '## Evidence retrieval',
       '',
-      'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+      'Raw request/response evidence is stored under `evidence/`, indexed in [evidence/index.json](evidence/index.json), and should be loaded only when a specific claim or finding needs inspection.',
       '',
     ].join('\n'),
   );
@@ -131,7 +131,7 @@ test('parameter, field, and execution tables fill missing cells with placeholder
     '| fallback |  |  |  |  |  |  |',
     '| items[].id | integer | none | always | c1 | explicit | ID |',
     '| e1 | r1 | 0 |  |  |  |  |  |',
-    '| e2 | r2 | 200 | accepted | OK | confirmed | pass | evidence/e2.json |',
+    '| e2 | r2 | 200 | accepted | OK | confirmed | pass | [evidence/e2.json](evidence/e2.json) |',
   ])
     assert.ok(lines.has(expected), `missing line: ${expected}`);
 });
@@ -264,8 +264,8 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
     '- **unverified**: when `{"mode":"x"}`, `assertion undefined` (not tested)',
     '- **confirmed**: when `{"mode":"y"}`, `items.length 0` (`e1`)',
     '- **confirmed**: Sorted (`e2`, `e3`)',
-    '- **p1**: structure changed; removed: a; added: b, c; 1 array-cardinality change(s); 2 scalar path change(s). Details: `evidence/p1.json`',
-    '- **p2**: structure unchanged. Details: `evidence/p2.json`',
+    '- **p1**: structure changed; removed: a; added: b, c; 1 array-cardinality change(s); 2 scalar path change(s). Details: [evidence/p1.json](evidence/p1.json)',
+    '- **p2**: structure unchanged. Details: [evidence/p2.json](evidence/p2.json)',
     '- **[HIGH] limits:** Too big. Evidence: none',
     '- **[INFO] enum:** Extra. Evidence: `e4`',
     '- **docs-only:** Docs.',

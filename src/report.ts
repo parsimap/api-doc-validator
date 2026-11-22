@@ -4,6 +4,7 @@ import { writeCompactJson, writeJson, writeText } from './output/write.js';
 import { collectSecrets, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
+import { packageLink } from './output/markdown-links.js';
 import {
   buildEvidenceIndex,
   executionEvidenceArtifact,
@@ -291,7 +292,7 @@ export function reviewMarkdown(
           displayValue(execution.result?.applicationStatus) ?? '',
           execution.result.expectation ?? '',
           execution.result.overall ?? '',
-          execution.evidenceRef,
+          packageLink(execution.evidenceRef),
         ]),
       ),
     );
@@ -344,7 +345,7 @@ export function reviewMarkdown(
           : null,
       ].filter(Boolean);
       lines.push(
-        `- **${execution.id}**: ${summaries.join('; ')}. Details: \`${execution.evidenceRef}\``,
+        `- **${execution.id}**: ${summaries.join('; ')}. Details: ${packageLink(execution.evidenceRef)}`,
       );
     }
   }
@@ -398,7 +399,7 @@ export function reviewMarkdown(
     '',
     '## Evidence retrieval',
     '',
-    'Raw request/response evidence is stored under `evidence/` and should be loaded only when a specific claim or finding needs inspection.',
+    `Raw request/response evidence is stored under \`evidence/\`, indexed in ${packageLink('evidence/index.json')}, and should be loaded only when a specific claim or finding needs inspection.`,
   );
   return `${lines.join('\n')}\n`;
 }
