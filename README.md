@@ -597,6 +597,12 @@ visible for every disposition. At most one operation-existence policy may be con
 each operation. Policy runs use inventory schema `1.4.0`; runs without a policy retain schema
 `1.3.0` and remain byte-for-byte unchanged.
 
+For an operation outside the reference union, `do-not-plan` deliberately records
+`OUTSIDE_REFERENCE_SOURCES` as the planning block even when another planning-safety rule would also
+block it. A configured manual-contract source can put an operation inside the union; a standalone
+manual override is not a configured source, so an operation identified only by that override is
+outside every reference union.
+
 - `match` narrows by `subject` (glob over the subject ID), `operation` (glob over the operation ID), `kind`, and `property`.
 - `prefer` names configured source IDs and/or evidence modalities (`declared`, `observed`, `decided`, `derived`).
 - `stages` limits a policy to the `planning` or `resolved` projection.

@@ -349,28 +349,33 @@ function endpointBlockSegmentation(
  */
 function methodUrlCardSegmentation(
   input: DocumentationPage,
+  apiBaseUrl: string | null | undefined,
 ): PageSegmentation | undefined {
   const $ = cheerio.load(input.html);
+  let allowedOrigin: string;
+  try {
+    allowedOrigin = new URL(apiBaseUrl ?? input.url).origin;
+  } catch {
+    return undefined;
+  }
   const codeElements = $('code').toArray();
   const cardIndexes = new Set<number>();
   const operations = codeElements.flatMap((element, index) => {
     const raw = $(element).text().trim();
     if (!/^https?:\/\/\S+$/i.test(raw)) return [];
-    const container = $(element).parent();
-    const label = container.clone().find('code').remove().end().text().trim();
-    const method = label.match(
-      /\b(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b/i,
-    )?.[1];
-    if (!method) return [];
+    const method = $(element).prev().text().trim();
+    if (!HTTP_METHODS.has(method)) return [];
     let path: string;
     try {
-      path = new URL(raw).pathname;
+      const url = new URL(raw);
+      if (url.origin !== allowedOrigin) return [];
+      path = url.pathname;
     } catch {
       return [];
     }
     if (!path.startsWith('/') || /[<>]/.test(path)) return [];
     const endpoint = {
-      method: method.toUpperCase(),
+      method,
       path,
       source: 'html:method-url-card',
     };
@@ -692,9 +697,17 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       { apiBaseUrl: context.apiBaseUrl },
     );
     const blocks = endpointBlockSegmentation(prepared.page, settings);
-    const cards = blocks.segmentation
+    const detectedCards = blocks.segmentation
       ? undefined
-      : methodUrlCardSegmentation(prepared.page);
+      : methodUrlCardSegmentation(prepared.page, context.apiBaseUrl);
+    const cardlessContract = detectedCards?.shared
+      ? extractPreparedDocumentationPage(detectedCards.shared, settings, {
+          apiBaseUrl: context.apiBaseUrl,
+        })
+      : undefined;
+    const cards = cardlessContract?.sampleRequests?.length
+      ? undefined
+      : detectedCards;
     const segmentation =
       blocks.segmentation ??
       cards ??

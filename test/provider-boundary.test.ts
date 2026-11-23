@@ -594,7 +594,7 @@ test('extracts explicit operation containers as independent candidates from one 
 test('keeps method-and-URL card identities when a shared shell script is not parseable', async () => {
   const result = await createDefaultProviderRegistry().extract(
     htmlDocumentationSource({
-      url: 'https://docs.example.test/jobs',
+      url: 'https://api.example.test/docs/jobs',
       contentType: 'text/html',
       html: `<main><h1>Jobs</h1>
       <h2>Code samples</h2>

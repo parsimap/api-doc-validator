@@ -313,6 +313,70 @@ test('method-and-URL cards stay identity-only when their API origin is configure
   );
 });
 
+test('method-and-URL cards ignore prose, lowercase labels, and foreign origins', async () => {
+  const result = await semanticHtmlAdapter.extract(
+    {
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1>
+        <p>See <code>https://github.com/acme/sdk</code> to get the SDK.</p>
+        <p><span>get</span><code>https://api.example.test/wrong-case</code></p>
+        <p><span>GET</span><code>https://github.com/acme/wrong-origin</code></p>
+        <pre>GET https://api.example.test/items?q=a</pre>
+        <h2>Parameters</h2><table><tr><th>Name</th><th>Type</th><th>Required</th></tr>
+          <tr><td>q</td><td>string</td><td>yes</td></tr></table>
+      </main>`,
+    },
+    {
+      ...context(),
+      apiBaseUrl: 'https://api.example.test/',
+    },
+  );
+
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/items'],
+  );
+  assert.equal(
+    result.operationCandidates[0]?.contract.parameters?.find(
+      (parameter) => parameter.name === 'q',
+    )?.location,
+    'query',
+  );
+  assert.equal(
+    result.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'METHOD_URL_CARDS',
+    ),
+    false,
+  );
+});
+
+test('parsed request examples take precedence over method-and-URL cards', async () => {
+  const result = await semanticHtmlAdapter.extract(
+    {
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1>
+        <pre>GET https://api.example.test/items?q=a</pre>
+        <div><span>POST</span><code>https://api.example.test/jobs</code></div>
+      </main>`,
+    },
+    {
+      ...context(),
+      apiBaseUrl: 'https://api.example.test/',
+    },
+  );
+
+  assert.deepEqual(
+    result.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/items'],
+  );
+  assert.equal(
+    result.diagnostics.some(
+      (diagnostic) => diagnostic.code === 'METHOD_URL_CARDS',
+    ),
+    false,
+  );
+});
+
 test('a single configured endpoint container is extracted as its own block', async () => {
   const html = `<main><h1>Single</h1><p>Intro GET /ignored-intro</p>
     <section class="op"><pre>GET https://api.example.test/only?a=1</pre></section></main>`;

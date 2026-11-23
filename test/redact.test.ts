@@ -510,6 +510,14 @@ test('credential assignment redaction consumes URL punctuation but keeps followi
     ),
     String.raw`{\"next\":\"https://api.example.test/x?key=%5BREDACTED%5D\",\"count\":1}`,
   );
+  assert.equal(
+    redactString('https://api.example.test/x?token=ab).cd for', []),
+    'https://api.example.test/x?token=%5BREDACTED%5D for',
+  );
+  assert.equal(
+    redactString('<p>x?key=se<cret</p>', []),
+    '<p>x?key=%5BREDACTED%5D</p>',
+  );
 });
 
 test('validator references, IDs, versions, hashes, and vocabulary keep their form under short credentials', () => {

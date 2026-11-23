@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Features
+
+- An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
+
+### Fixes
+
+- Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
+
+- Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
+
 ### Breaking changes
 
 - An operation that a source identifies without a contract is now projected from its reconciled evidence and planned when that is safe (#143). A Postman request that matches no documented operation, for example, is now executed with the query parameters and examples it carries, so a run can send requests it used to withhold. It is not planned when a parameter's location is unsettled (`PARAMETER_LOCATION_UNKNOWN`), when no evidence gives a value for a path template or a required parameter (`PARAMETER_VALUE_UNKNOWN`), or when it takes request-body fields or uses `POST`, `PUT`, or `PATCH` (`NO_REQUEST_BODY_EVIDENCE`), because request bodies are not synthesized. A path with a segment that looks like a concrete value, such as `/items/42`, is now blocked for every operation, documented ones included (`CONCRETE_PATH`), so a documented operation with such a path is no longer probed. `OPERATION_CONTRACT_UNAVAILABLE` remains for an operation whose evidence describes no parameters. A blocked operation's `planning-contract.json` and its `discovery.json` entry now say `executable: false` for every planning block, `OPERATION_CONTRACT_UNAVAILABLE` included, even when its reconciled claims alone would be executable. The `planningBlock.code` values are new, and the inventory schema version is now `1.3.0`. The `run-review.md` section `Operations without a contract` is renamed `Operations not planned` and has a `Reason` column with the code. Source preference between conflicting sources is not part of this change.

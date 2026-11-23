@@ -91,7 +91,7 @@ function credentialAssignmentEnd(value: string, start: number): number {
   const boundary = value
     .slice(start)
     .search(
-      /[&#;]|\s|<(?=\/|[A-Za-z!])|["'](?=$|[\s,}\]>])|\)(?=$|[\s\],}.])|`(?=$|\s)|\\(?=["'](?:$|[\s,}\]>]))/,
+      /[&#;]|\s|<(?=(?:\/?[A-Za-z]|!)[^<>]*>)|["'](?=$|[\s,}\]>])|\)(?=$|\s|\])|`(?=$|\s)|\\(?=["'](?:$|[\s,}\]>]))/,
     );
   return boundary < 0 ? value.length : start + boundary;
 }
