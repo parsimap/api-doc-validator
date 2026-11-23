@@ -5,6 +5,8 @@ import {
   type RunReviewInput,
 } from '../src/output/run-review.js';
 import { OPERATION_SET_CONFLICT_SCHEMA_VERSION } from '../src/evidence/operation-sets.js';
+import { buildExtractionCoverage } from '../src/output/extraction-coverage.js';
+import type { ExtractionResult } from '../src/evidence/model.js';
 
 test('summarizes review blockers and links each operation to its evidence', () => {
   const review = String(
@@ -352,6 +354,125 @@ test('lists per-operation extraction needs as a table linked to each review', ()
   }).text;
   assert.match(none, /_No operation needs extraction configuration\._/);
   assert.doesNotMatch(none, /\| Endpoint \| Needs \| Review \|/);
+});
+
+test('extraction coverage names its denominators and the report explains its terms', () => {
+  const input = (coverage: boolean): RunReviewInput => ({
+    inventory: { schemaVersion: '1.2.0', operations: [] },
+    readiness: {
+      schemaVersion: '1.2.0',
+      outcome: 'review-required',
+      summary: '',
+      configuration: { gates: [], exceptions: 0 },
+      operations: [],
+      unusedExceptions: [],
+    },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
+    crawl: {
+      pages: [],
+      failures: [],
+      truncated: false,
+      mode: 'site-crawl',
+      stats: {},
+    },
+    ...(coverage
+      ? {
+          coverage: {
+            totals: {
+              inputs: 112,
+              inputsWithOperations: 25,
+              inputsNeedingAttention: 109,
+              operations: 25,
+              reproducibleBaselines: 24,
+              parameters: { complete: 20, partial: 4, unavailable: 1 },
+              responses: { complete: 22, partial: 2, unavailable: 1 },
+              responseFields: { explicit: 9, structural: 3, unresolved: 2 },
+            },
+            operations: [],
+          } as unknown as RunReviewInput['coverage'],
+        }
+      : {}),
+  });
+  const lines = buildRunReview(input(true)).text.split('\n');
+  for (const expected of [
+    '- Source inputs: **112** (25 yielded at least one operation)',
+    '- Inputs with warning or error diagnostics: **109** (includes inputs that document no endpoint, such as overview pages)',
+    '- Parameter sections of the 25 operation(s): **20** complete, **4** partial, **1** unavailable',
+    '- Response sections of the 25 operation(s): **22** complete, **2** partial, **1** unavailable',
+    '- Documented response field paths: **9** explicit, **3** structural, **2** unresolved',
+    '- Reproducible baselines: **24 of 25**',
+  ])
+    assert.ok(lines.includes(expected), `missing line: ${expected}`);
+  const coverage = lines.indexOf('## Extraction coverage');
+  assert.match(lines[coverage + 2], /not whether the API passed/);
+
+  // The guide is the last section and defines every term the summary uses.
+  const guide = lines.indexOf('## How to read this report');
+  assert.ok(guide > lines.indexOf('## Machine-readable artifacts'));
+  const text = lines.slice(guide).join('\n');
+  for (const term of [
+    '**Validation**',
+    '**Pending decisions**',
+    '**Readiness**',
+    '**Source inputs**',
+    '**Warning or error diagnostics**',
+    '**complete**',
+    '**explicit**',
+    '**reproducible baseline**',
+  ])
+    assert.ok(text.includes(term), `undefined term: ${term}`);
+  assert.match(text, /an operation can fail with no pending decisions/);
+
+  const withoutCoverage = buildRunReview(input(false)).text;
+  assert.match(withoutCoverage, /## How to read this report/);
+  assert.doesNotMatch(withoutCoverage, /reproducible baseline\*\*/);
+});
+
+test('an input with only error diagnostics is counted under the diagnostics label', () => {
+  const result = (severity: 'error' | 'info') =>
+    ({
+      source: { locator: `https://docs.example.test/${severity}` },
+      completeness: 'unavailable',
+      operationCandidates: [],
+      evidence: [],
+      diagnostics: [{ code: 'FETCH_FAILED', severity, message: 'x' }],
+    }) as unknown as ExtractionResult;
+  const coverage = buildExtractionCoverage({
+    sources: [{ id: 'docs', kind: 'documentation/html', provider: 'html' }],
+    results: [
+      { configuredSourceId: 'docs', result: result('error') },
+      { configuredSourceId: 'docs', result: result('info') },
+    ],
+    operations: [],
+  });
+  assert.equal(coverage.totals.inputsNeedingAttention, 1);
+  const review = buildRunReview({
+    inventory: { schemaVersion: '1.2.0', operations: [] },
+    readiness: {
+      schemaVersion: '1.2.0',
+      outcome: 'review-required',
+      summary: '',
+      configuration: { gates: [], exceptions: 0 },
+      operations: [],
+      unusedExceptions: [],
+    },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
+    crawl: {
+      pages: [],
+      failures: [],
+      truncated: false,
+      mode: 'site-crawl',
+      stats: {},
+    },
+    coverage,
+  }).text;
+  assert.match(
+    review,
+    /- Inputs with warning or error diagnostics: \*\*1\*\* /,
+  );
+  assert.doesNotMatch(review, /extraction warnings/i);
 });
 
 test('the operations table names the readiness gates that block each operation', () => {

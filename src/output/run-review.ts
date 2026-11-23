@@ -9,6 +9,10 @@ import type {
 } from './release-readiness.js';
 import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 import type { OperationSetConflict } from '../evidence/operation-sets.js';
+import {
+  extractionCoverageSummary,
+  runReviewGuide,
+} from './run-review-guide.js';
 
 export interface RunReviewInput {
   inventory: InventoryArtifact;
@@ -204,11 +208,7 @@ export function buildRunReview(input: RunReviewInput): ReportText {
       '',
       prose`## Extraction coverage`,
       '',
-      prose`- Inputs with operations: **${totals.inputsWithOperations} of ${totals.inputs}** (${totals.inputsNeedingAttention} need attention)`,
-      prose`- Parameters: **${totals.parameters.complete}** complete, **${totals.parameters.partial}** partial, **${totals.parameters.unavailable}** unavailable`,
-      prose`- Responses: **${totals.responses.complete}** complete, **${totals.responses.partial}** partial, **${totals.responses.unavailable}** unavailable`,
-      prose`- Response field paths: **${totals.responseFields.explicit}** explicit, **${totals.responseFields.structural}** structural, **${totals.responseFields.unresolved}** unresolved`,
-      prose`- Reproducible baselines: **${totals.reproducibleBaselines} of ${totals.operations}**`,
+      ...extractionCoverageSummary(totals),
       '',
     );
     const needing = input.coverage.operations.filter(
@@ -249,6 +249,8 @@ export function buildRunReview(input: RunReviewInput): ReportText {
     ...(input.coverage
       ? ['- [Extraction coverage](extraction-coverage.json)']
       : []),
+    '',
+    ...runReviewGuide(Boolean(input.coverage)),
     '',
   );
   return joinReport(lines, '\n');

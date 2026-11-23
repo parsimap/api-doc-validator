@@ -353,7 +353,7 @@ async function assertProvenanceAndCoverage(outputDir: string): Promise<void> {
   assert.match(
     review,
     new RegExp(
-      `Inputs with operations: \\*\\*${coverage.totals.inputsWithOperations} of ${coverage.totals.inputs}\\*\\*`,
+      `Source inputs: \\*\\*${coverage.totals.inputs}\\*\\* \\(${coverage.totals.inputsWithOperations} yielded at least one operation\\)`,
     ),
   );
   assert.match(review, /\[Extraction coverage\]\(extraction-coverage\.json\)/);

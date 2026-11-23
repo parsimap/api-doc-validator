@@ -4,6 +4,8 @@
 
 ### Breaking changes
 
+- `run-review.md` explains its terms (#138). `## Extraction coverage` opens by saying that it measures how well the sources were understood, not whether the API passed. `Inputs with operations: X of Y (Z need attention)` is split into `Source inputs` and `Inputs with warning or error diagnostics`. The parameter and response lines name the operation count they cover, and `Response field paths` is now `Documented response field paths`. A closing `## How to read this report` section defines validation results, findings, pending decisions, source conflicts, readiness and, when coverage is present, the coverage terms. Tools that match the old coverage labels must be updated.
+
 - Endpoint `review.md` now opens with the operation's validation result, the same value as `validationResult` in `inventory.json`, and lists up to five executions that decide it, each with the expected and observed acceptance, the HTTP and application status, and a link to its evidence (#138). It points to `run-review.md` and `release-readiness.json` for release readiness, which is evaluated after endpoint reports are written. The `Pending decisions` line now says that decisions are independent of validation failures and source conflicts, so tools that match that line exactly must be updated.
 
 - The `run-review.md` operations table has a new `Blocking gates` column after `Readiness` (#138). It lists the release-readiness gates whose outcome is `blocked` or `review-required` for each operation, blocked ones first, and a line under the table points to `release-readiness.json` for each gate's summary. Columns after `Readiness` move one place to the right.
