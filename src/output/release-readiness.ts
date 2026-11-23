@@ -1,4 +1,5 @@
 import type { SourceConflict } from '../evidence/claim-groups.js';
+import type { OperationSetConflict } from '../evidence/operation-sets.js';
 import {
   canonicalOperationReference,
   operationId as toOperationId,
@@ -84,6 +85,8 @@ export interface ReadinessInputs {
     string,
     { reason: 'security-unsatisfied'; schemes: string[] }
   >;
+  /** Differences between configured sources' operation sets. */
+  operationSetConflicts?: readonly OperationSetConflict[];
 }
 
 const DEFAULT_UNMET: Record<ReadinessGateId, UnmetOutcome> = {
@@ -120,6 +123,7 @@ function evaluateGates(
   operation: InventoryEntry,
   resolvedContracts: readonly ResolvedContractProjection[],
   sourceConflicts: readonly SourceConflict[],
+  operationSetConflicts: readonly OperationSetConflict[],
   baselines: ReadonlyMap<string, boolean> | undefined,
   notRun: { reason: 'security-unsatisfied'; schemes: string[] } | undefined,
 ): Partial<Record<ReadinessGateId, GateEvaluation>> {
@@ -128,6 +132,9 @@ function evaluateGates(
   );
   const conflicts = sourceConflicts.filter((conflict) =>
     conflict.subjectId.startsWith(`${operation.operationId}#`),
+  );
+  const setConflicts = operationSetConflicts.filter(
+    (conflict) => conflict.operationId === operation.operationId,
   );
   const selectedClaimGroups = new Set(
     resolved.flatMap((candidate) =>
@@ -203,10 +210,10 @@ function evaluateGates(
             references: ['decisions.json'],
           },
     'source-conflicts':
-      unresolvedConflicts.length > 0
+      unresolvedConflicts.length + setConflicts.length > 0
         ? {
             state: 'unmet',
-            summary: `${unresolvedConflicts.length} source conflicts remain unresolved.`,
+            summary: `${unresolvedConflicts.length + setConflicts.length} source conflicts remain unresolved.`,
             references: ['source-conflicts.json'],
           }
         : {
@@ -301,6 +308,7 @@ export function buildReleaseReadiness(
       operation,
       resolvedContracts,
       sourceConflicts,
+      inputs.operationSetConflicts ?? [],
       inputs.baselines,
       inputs.notRun?.get(operation.operationId),
     );

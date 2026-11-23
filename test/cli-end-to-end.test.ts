@@ -836,6 +836,23 @@ test('CLI writes a complete, referentially valid package for dry and live runs',
 
   const dryOutput = await runCli(server.origin, workDir, true);
   await assertCorePackage(dryOutput);
+  // Only configured sources corroborate an operation; a rescuing manual override is not one.
+  const corroboration = Object.fromEntries(
+    (await readJson(path.join(dryOutput, 'inventory.json'))).operations.map(
+      (operation: Record<string, any>) => [
+        operation.operationId,
+        [operation.corroboration, operation.contributingSourceIds],
+      ],
+    ),
+  );
+  assert.deepEqual(corroboration['operation:get:/api/rescue'], [
+    'unattributed',
+    [],
+  ]);
+  assert.deepEqual(corroboration['operation:get:/api/item'], [
+    'multiple-sources',
+    ['documentation', 'postman-collection'],
+  ]);
   assert.equal(
     (await readJson(path.join(dryOutput, 'manifest.json'))).execution.mode,
     'dry-run',

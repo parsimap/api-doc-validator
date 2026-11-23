@@ -1,7 +1,7 @@
 type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
-export const INVENTORY_SCHEMA_VERSION = '1.1.0' as const;
+export const INVENTORY_SCHEMA_VERSION = '1.2.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.2.0' as const;
@@ -110,6 +110,7 @@ export const inventorySchema: JsonSchema = {
           'operationId',
           'slug',
           'contributingSourceIds',
+          'corroboration',
           'validationResult',
           'responseExtractionCompleteness',
           'findingCount',
@@ -129,6 +130,9 @@ export const inventorySchema: JsonSchema = {
             type: 'array',
             uniqueItems: true,
             items: nonEmptyString,
+          },
+          corroboration: {
+            enum: ['single-source', 'multiple-sources', 'unattributed'],
           },
           validationResult: {
             enum: [

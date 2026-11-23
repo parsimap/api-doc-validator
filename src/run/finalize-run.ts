@@ -4,6 +4,10 @@ import {
 } from '../evidence/claim-groups.js';
 import { operationId } from '../evidence/identity.js';
 import {
+  findOperationSetConflicts,
+  operationSupport,
+} from '../evidence/operation-sets.js';
+import {
   normalizeDecisionEvidence,
   normalizeRuntimeEvidence,
 } from '../evidence/run-evidence.js';
@@ -73,6 +77,11 @@ export async function finalizeRun(
   const ledgerSnapshot = evidenceLedger.snapshot();
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
+  const configuredSourceIds = config.sources.map((source) => source.id);
+  const operationSetConflicts = findOperationSetConflicts(
+    operationSupport(ledgerSnapshot, configuredSourceIds),
+    configuredSourceIds,
+  );
   const resolvedPolicy = configuredPolicyResolver(
     config.reconciliation,
     'resolved',
@@ -92,6 +101,7 @@ export async function finalizeRun(
     ledger: ledgerSnapshot,
     claimGroups,
     sourceConflicts,
+    operationSetConflicts,
     planningContracts,
     resolvedContracts,
   });
@@ -119,6 +129,7 @@ export async function finalizeRun(
     crawl,
     ledger: ledgerSnapshot,
     sourceConflicts,
+    operationSetConflicts,
     planningContracts,
     resolvedContracts,
     coreArtifacts,

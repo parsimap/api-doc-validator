@@ -275,6 +275,12 @@ Any source can identify an operation by method and path without supplying its co
 
 An identity whose path is a concrete example of a documented template, such as `/items/42` for `/items/{id}`, belongs to that documented operation and is not listed separately. Other concrete paths are listed as written, never turned into templates. To validate a listed operation, document it with its own parameter and response sections (for example, with `html.endpointSelector`), or supply a contract file for it.
 
+### Operation corroboration
+
+Every operation in `inventory.json` names the configured sources that supply its complete method-and-path identity. `corroboration` is `single-source` or `multiple-sources`, or `unattributed` when no configured source supplies one, such as an operation whose identity comes only from a manual override. Manual overrides are not configured sources: they neither corroborate an operation nor take part in operation-set comparison. `run-review.md` shows the same status and source IDs in the operations table.
+
+When a run acquires at least two configured sources, `source-conflicts.json` records an entry in `operationSetConflicts` for an operation present in only part of that source set. Each entry names the supporting sources, the sources where the operation is absent, and the supporting identity evidence. The comparison uses configured sources, not provider snapshots, so two HTML pages from one documentation crawl do not count as two corroborating sources or disagree merely because each page documents a different endpoint. An operation-set conflict makes that operation's `source-conflicts` readiness gate require review.
+
 ### Pages that document several operations
 
 A page can document several operations while its parameter and response sections belong to none of them alone, such as a page with GET and POST examples for one endpoint above a single parameter table. Every operation the page documents gets those sections, marked as shared:
@@ -715,7 +721,7 @@ validation-output/
 ├── sources.json                  configured sources and their page/collection snapshots
 ├── evidence-ledger.json
 ├── claim-groups.json
-├── source-conflicts.json
+├── source-conflicts.json          claim disagreements and operation-set differences
 ├── inventory.json                operation catalog with links to every endpoint artifact
 ├── discovery.json                per-source acquisition, provider/adapter/profile selection, diagnostics
 ├── extraction-coverage.json      concrete extraction coverage per source, input, and operation

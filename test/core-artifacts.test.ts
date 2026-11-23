@@ -65,6 +65,7 @@ test('writes versioned core artifacts through the shared redaction boundary', as
     ledger: snapshot,
     claimGroups,
     sourceConflicts,
+    operationSetConflicts: [],
     planningContracts,
     resolvedContracts,
   });
@@ -87,18 +88,18 @@ test('writes versioned core artifacts through the shared redaction boundary', as
     references.schemas.sourceRegistry,
     'schemas/source-registry.schema.json',
   );
-  for (const file of [
-    'sources.json',
-    'evidence-ledger.json',
-    'claim-groups.json',
-    'source-conflicts.json',
+  for (const [file, version] of [
+    ['sources.json', '1.0.0'],
+    ['evidence-ledger.json', '1.0.0'],
+    ['claim-groups.json', '1.0.0'],
+    ['source-conflicts.json', '1.1.0'],
   ]) {
     const contents = await fs.readFile(
       path.join(outputDir, ...file.split('/')),
       'utf8',
     );
     assert.ok(!contents.includes('runtime-secret'));
-    assert.equal(JSON.parse(contents).schemaVersion, '1.0.0');
+    assert.equal(JSON.parse(contents).schemaVersion, version);
   }
   const planningText = await fs.readFile(
     path.join(outputDir, 'endpoints/get-items/planning-contract.json'),
@@ -160,6 +161,7 @@ test('preserves competing planning candidates instead of overwriting by source o
     ledger: snapshot,
     claimGroups,
     sourceConflicts: findSourceConflicts(claimGroups),
+    operationSetConflicts: [],
     planningContracts,
   });
 
@@ -191,6 +193,7 @@ test('rejects broken cross-artifact references before writing', async () => {
     ledger: snapshot,
     claimGroups: brokenGroups,
     sourceConflicts: [],
+    operationSetConflicts: [],
     planningContracts: result.operationCandidates.map((candidate) =>
       projectPlanningContract(candidate, claimGroups),
     ),

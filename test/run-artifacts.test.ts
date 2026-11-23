@@ -103,6 +103,25 @@ const ledger: EvidenceLedgerSnapshot = {
         capturedAt: '2026-10-24T10:00:00.000Z',
       },
     },
+    {
+      schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
+      id: 'evidence:path',
+      subject: {
+        id: 'operation:get:/items#path',
+        kind: 'operation',
+        operationId: 'operation:get:/items',
+        property: 'path',
+      },
+      modality: 'declared',
+      state: 'supports',
+      value: '/items',
+      source: { sourceId: 'source:docs' },
+      provenance: {
+        provider: 'html-documentation',
+        adapter: 'html-semantic',
+        capturedAt: '2026-10-24T10:00:00.000Z',
+      },
+    },
   ],
 };
 
@@ -243,11 +262,24 @@ test('writes manifest and inventory while projecting the compatibility index fro
   );
   t.after(() => fs.rm(outputDir, { recursive: true, force: true }));
   const input: RunArtifactInput = {
-    config: resolvedConfig(outputDir),
+    config: {
+      ...resolvedConfig(outputDir),
+      // The ledger's documentation source is a configured source of this run.
+      sources: [
+        {
+          id: 'source:docs',
+          kind: 'documentation/html',
+          location: 'https://docs.example.test/',
+          configuredLocation: 'https://docs.example.test/',
+          provider: 'html-documentation',
+        },
+      ],
+    },
     entries: [entry()],
     crawl,
     ledger,
     sourceConflicts: [],
+    operationSetConflicts: [],
     planningContracts: [planningContract],
     resolvedContracts: [resolvedContract],
     coreArtifacts,
@@ -260,7 +292,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   };
   const result = await writeRunArtifacts(input);
 
-  assert.equal(result.inventory.schemaVersion, '1.1.0');
+  assert.equal(result.inventory.schemaVersion, '1.2.0');
   assert.equal(
     result.inventory.operations[0].operationId,
     'operation:get:/items',
@@ -268,6 +300,7 @@ test('writes manifest and inventory while projecting the compatibility index fro
   assert.deepEqual(result.inventory.operations[0].contributingSourceIds, [
     'source:docs',
   ]);
+  assert.equal(result.inventory.operations[0].corroboration, 'single-source');
   assert.equal(result.inventory.operations[0].validationResult, 'pass');
   assert.equal(result.inventory.operations[0].readiness, 'blocked');
   assert.equal(
@@ -384,6 +417,7 @@ test('writes structurally valid empty-run entry points with explicit warnings', 
       evidence: [],
     },
     sourceConflicts: [],
+    operationSetConflicts: [],
     planningContracts: [],
     resolvedContracts: [],
     coreArtifacts: { ...coreArtifacts, planningContracts: [] },

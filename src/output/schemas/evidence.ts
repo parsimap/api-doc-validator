@@ -7,12 +7,13 @@ import {
   CLAIM_GROUP_SCHEMA_VERSION,
   SOURCE_CONFLICT_SCHEMA_VERSION,
 } from '../../evidence/claim-groups.js';
+import { OPERATION_SET_CONFLICT_SCHEMA_VERSION } from '../../evidence/operation-sets.js';
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
 export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
-export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.0.0' as const;
+export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.1.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -302,12 +303,50 @@ export const sourceConflictsSchema: JsonSchema = {
   $id: SOURCE_CONFLICTS_SCHEMA_PATH,
   title: 'SourceConflictsArtifact',
   type: 'object',
-  required: ['schemaVersion', 'sourceConflicts'],
+  required: ['schemaVersion', 'sourceConflicts', 'operationSetConflicts'],
   properties: {
     schemaVersion: { const: SOURCE_CONFLICTS_ARTIFACT_VERSION },
     sourceConflicts: {
       type: 'array',
       items: { $ref: 'source-conflict.schema.json' },
+    },
+    operationSetConflicts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: [
+          'schemaVersion',
+          'id',
+          'operationId',
+          'supportingSourceIds',
+          'missingSourceIds',
+          'evidenceIds',
+        ],
+        properties: {
+          schemaVersion: { const: OPERATION_SET_CONFLICT_SCHEMA_VERSION },
+          id: nonEmptyString,
+          operationId: nonEmptyString,
+          supportingSourceIds: {
+            type: 'array',
+            minItems: 1,
+            uniqueItems: true,
+            items: nonEmptyString,
+          },
+          missingSourceIds: {
+            type: 'array',
+            minItems: 1,
+            uniqueItems: true,
+            items: nonEmptyString,
+          },
+          evidenceIds: {
+            type: 'array',
+            minItems: 2,
+            uniqueItems: true,
+            items: nonEmptyString,
+          },
+        },
+        additionalProperties: false,
+      },
     },
   },
   additionalProperties: false,

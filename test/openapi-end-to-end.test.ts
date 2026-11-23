@@ -213,7 +213,8 @@ test('discovers a specification from documentation and runs it end to end', asyn
     ],
   );
   for (const operation of inventory.operations) {
-    assert.deepEqual(operation.contributingSourceIds, [spec.id]);
+    assert.deepEqual(operation.contributingSourceIds, ['docs']);
+    assert.equal(operation.corroboration, 'single-source');
     for (const artifact of [
       'report',
       'review',
