@@ -401,3 +401,33 @@ test('the review header shows the validation result and the executions that deci
   assert.equal(many.filter((line) => line.startsWith('  - `')).length, 5);
   assert.ok(many.includes('  - 2 more in the execution summary below.'));
 });
+
+test('runtime text in the review header cannot break code spans or start new blocks', () => {
+  const markdown = reviewMarkdown(
+    {},
+    {
+      executions: [
+        {
+          id: 'probe`x',
+          result: {
+            httpStatus: 200,
+            acceptance: 'accepted',
+            expectedAcceptance: 'rejected',
+            applicationStatus: '`status',
+            overall: 'fail',
+            reason: 'First line.\n## injected\r\n- item',
+          },
+          evidenceRef: 'evidence/executions/probe.json',
+        },
+      ],
+    },
+  );
+  const lines = markdown.split('\n');
+  assert.ok(!lines.includes('## injected'));
+  assert.ok(!lines.some((line) => line.startsWith('- item')));
+  const deciding = lines.find((line) => line.startsWith('  - '));
+  assert.equal(
+    deciding,
+    '  - ``probe`x``: expected `rejected`, observed `accepted` (HTTP 200, application status `` `status ``). First line. ## injected - item Evidence: [evidence/executions/probe.json](evidence/executions/probe.json)',
+  );
+});

@@ -1,4 +1,5 @@
 import { packageLink } from './markdown-links.js';
+import { codeSpan, singleLine } from './review-source-conflicts.js';
 import {
   decidingExecutions,
   operationValidationResult,
@@ -36,18 +37,19 @@ function statusText(value: unknown): string {
 
 function decidingLine(execution: OutcomeExecution): string {
   const result = execution.result ?? {};
-  const id = `\`${execution.id ?? 'execution'}\``;
+  const id = codeSpan(execution.id ?? 'execution');
   const observed = [
     result.httpStatus ? `HTTP ${result.httpStatus}` : undefined,
     result.applicationStatus !== undefined
-      ? `application status \`${statusText(result.applicationStatus)}\``
+      ? `application status ${codeSpan(statusText(result.applicationStatus))}`
       : undefined,
   ].filter(Boolean);
   const expectation =
     result.expectedAcceptance && result.acceptance
-      ? `expected \`${result.expectedAcceptance}\`, observed \`${result.acceptance}\``
-      : `result \`${result.overall ?? 'unknown'}\``;
-  const reason = result.reason ? ` ${result.reason}` : '';
+      ? `expected ${codeSpan(result.expectedAcceptance)}, observed ${codeSpan(result.acceptance)}`
+      : `result ${codeSpan(result.overall ?? 'unknown')}`;
+  // Runtime and plugin text stays on this list item: a line break would start a new block.
+  const reason = result.reason ? ` ${singleLine(result.reason)}` : '';
   const evidence = execution.evidenceRef
     ? ` Evidence: ${packageLink(execution.evidenceRef)}`
     : '';
