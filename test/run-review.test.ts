@@ -353,3 +353,76 @@ test('lists per-operation extraction needs as a table linked to each review', ()
   assert.match(none, /_No operation needs extraction configuration\._/);
   assert.doesNotMatch(none, /\| Endpoint \| Needs \| Review \|/);
 });
+
+test('extraction coverage names its denominators and the report explains its terms', () => {
+  const input = (coverage: boolean): RunReviewInput => ({
+    inventory: { schemaVersion: '1.2.0', operations: [] },
+    readiness: {
+      schemaVersion: '1.2.0',
+      outcome: 'review-required',
+      summary: '',
+      configuration: { gates: [], exceptions: 0 },
+      operations: [],
+      unusedExceptions: [],
+    },
+    findings: { schemaVersion: '2.0.0', findings: [] },
+    decisions: { schemaVersion: '2.0.0', decisions: [] },
+    crawl: {
+      pages: [],
+      failures: [],
+      truncated: false,
+      mode: 'site-crawl',
+      stats: {},
+    },
+    ...(coverage
+      ? {
+          coverage: {
+            totals: {
+              inputs: 112,
+              inputsWithOperations: 25,
+              inputsNeedingAttention: 109,
+              operations: 25,
+              reproducibleBaselines: 24,
+              parameters: { complete: 20, partial: 4, unavailable: 1 },
+              responses: { complete: 22, partial: 2, unavailable: 1 },
+              responseFields: { explicit: 9, structural: 3, unresolved: 2 },
+            },
+            operations: [],
+          } as unknown as RunReviewInput['coverage'],
+        }
+      : {}),
+  });
+  const lines = buildRunReview(input(true)).text.split('\n');
+  for (const expected of [
+    '- Source inputs: **112** (25 yielded at least one operation)',
+    '- Inputs with extraction warnings: **109** (includes inputs that document no endpoint, such as overview pages)',
+    '- Parameter sections of the 25 operation(s): **20** complete, **4** partial, **1** unavailable',
+    '- Response sections of the 25 operation(s): **22** complete, **2** partial, **1** unavailable',
+    '- Documented response field paths: **9** explicit, **3** structural, **2** unresolved',
+    '- Reproducible baselines: **24 of 25**',
+  ])
+    assert.ok(lines.includes(expected), `missing line: ${expected}`);
+  const coverage = lines.indexOf('## Extraction coverage');
+  assert.match(lines[coverage + 2], /not whether the API passed/);
+
+  // The guide is the last section and defines every term the summary uses.
+  const guide = lines.indexOf('## How to read this report');
+  assert.ok(guide > lines.indexOf('## Machine-readable artifacts'));
+  const text = lines.slice(guide).join('\n');
+  for (const term of [
+    '**Validation**',
+    '**Pending decisions**',
+    '**Readiness**',
+    '**Source inputs**',
+    '**Extraction warnings**',
+    '**complete**',
+    '**explicit**',
+    '**reproducible baseline**',
+  ])
+    assert.ok(text.includes(term), `undefined term: ${term}`);
+  assert.match(text, /an operation can fail with no pending decisions/);
+
+  const withoutCoverage = buildRunReview(input(false)).text;
+  assert.match(withoutCoverage, /## How to read this report/);
+  assert.doesNotMatch(withoutCoverage, /reproducible baseline\*\*/);
+});
