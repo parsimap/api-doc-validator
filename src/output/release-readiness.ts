@@ -114,8 +114,13 @@ function runtimeValidationSummary(
   const validation = operation.validationResult;
   if (validation === 'not-run' && notRun?.reason === 'security-unsatisfied')
     return `Runtime validation was not run because configured credentials do not satisfy declared security schemes: ${notRun.schemes.join(', ')}.`;
-  if (validation === 'not-run' && operation.planningBlock)
+  if (
+    validation === 'not-run' &&
+    operation.planningBlock?.code === 'OPERATION_CONTRACT_UNAVAILABLE'
+  )
     return 'Runtime validation was not run because no source supplied a contract for this operation.';
+  if (validation === 'not-run' && operation.planningBlock)
+    return `Runtime validation was not run because no request was planned (${operation.planningBlock.code}): ${operation.planningBlock.reason}`;
   return `Runtime validation outcome is ${validation}.`;
 }
 

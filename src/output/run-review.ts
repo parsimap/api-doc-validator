@@ -157,14 +157,15 @@ export function buildRunReview(input: RunReviewInput): ReportText {
   if (unplanned.length) {
     lines.push(
       '',
-      prose`## Operations without a contract`,
+      prose`## Operations not planned`,
       '',
-      'A source identifies these operations, but no source supplied a contract for them, so no request was sent.',
+      prose`A source identifies these operations, but the evidence is not enough to plan a safe request, so no request was sent. \`Reason\` is the \`planningBlock\` code in [inventory.json](inventory.json), and each operation's probe plan gives the full reason as \`blockedReason\`.`,
       '',
       ...table(
-        ['Endpoint', 'Identified by', 'Review'],
+        ['Endpoint', 'Reason', 'Identified by', 'Review'],
         unplanned.map((operation) => [
           operationLabel(operation),
+          operation.planningBlock?.code ?? '',
           (operation.planningBlock?.identifiedBy ?? []).join(', '),
           `[open](${operation.artifacts.review})`,
         ]),

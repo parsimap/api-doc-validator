@@ -27,8 +27,9 @@ import {
   rescueOperationWithManualOverride,
   type AppliedManualOverride,
 } from '../evidence/manual-overrides.js';
-import type { OperationCandidate } from '../evidence/model.js';
+import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
 import { uncoveredIdentityCandidates } from './uncovered-identities.js';
+import { identifyingSources, planningBlockFor } from './planning-blocks.js';
 import {
   EMPTY_EXTENSION_REGISTRY,
   type ExtensionRegistry,
@@ -108,6 +109,28 @@ export interface PlannedOperations extends CollectedEvidence {
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
   contracts: DocumentationContract[];
+}
+
+/**
+ * The execution contract with the planning block the same rules give every operation: a concrete
+ * path is never probed, and a contract projected from evidence alone must also settle its parameter
+ * locations and need no request body.
+ */
+function withPlanningBlock(
+  contract: DocumentationContract,
+  operationId: string,
+  evidenceOnly: boolean,
+  evidence: readonly EvidenceItem[],
+  log: RunLog,
+): DocumentationContract {
+  const planningBlock = planningBlockFor(contract, {
+    evidenceOnly,
+    identifiedBy: identifyingSources(operationId, evidence),
+  });
+  if (!planningBlock || planningBlock === contract.planningBlock)
+    return contract;
+  log(`[planning] ${operationId} not planned: ${planningBlock.code}`);
+  return { ...contract, planningBlock };
 }
 
 /** Reconciles extracted evidence and creates executable operation contracts. */
@@ -220,7 +243,7 @@ export async function planOperations(
   );
   for (const candidate of uncoveredCandidates)
     log(
-      `[planning] ${candidate.id} has no contract from any source; listed without planned requests`,
+      `[planning] ${candidate.id} has no candidate from any source; its contract is projected from evidence`,
     );
   const operationCandidates = [...documentedCandidates, ...uncoveredCandidates];
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
@@ -247,20 +270,36 @@ export async function planOperations(
       ledgerSnapshot.evidence,
     ),
   );
+  const uncoveredIds = new Set(
+    uncoveredCandidates.map((candidate) => candidate.id),
+  );
+  const contracts = operationCandidates.map((candidate, index) =>
+    withPlanningBlock(
+      applyAcceptancePolicy(
+        executionContract(candidate.contract, planningContracts[index]),
+        config,
+      ),
+      candidate.id,
+      uncoveredIds.has(candidate.id),
+      ledgerSnapshot.evidence,
+      log,
+    ),
+  );
+  // A planning block is a planning decision, so the published projection must not call it executable.
+  const publishedPlanningContracts = planningContracts.map(
+    (projection, index) =>
+      contracts[index].planningBlock && projection.executable
+        ? { ...projection, executable: false }
+        : projection,
+  );
   const coreArtifacts = await writeCoreArtifacts({
     config,
     ledger: ledgerSnapshot,
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
-    planningContracts,
+    planningContracts: publishedPlanningContracts,
   });
-  const contracts = operationCandidates.map((candidate, index) =>
-    applyAcceptancePolicy(
-      executionContract(candidate.contract, planningContracts[index]),
-      config,
-    ),
-  );
   const planned: PlannedOperations = {
     ...collected,
     manualContracts,
@@ -273,7 +312,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
-    planningContracts,
+    planningContracts: publishedPlanningContracts,
     coreArtifacts,
     contracts,
   };

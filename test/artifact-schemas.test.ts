@@ -110,11 +110,11 @@ test('publishes run-level schemas from their independent artifact versions', () 
       .schemaVersion.const,
     '1.1.0',
   );
-  // Inventory 1.2.0 reports configured-source corroboration for every operation.
+  // Inventory 1.3.0 adds planning-block codes for operations whose evidence cannot plan a safe request.
   assert.equal(
     (inventorySchema.properties as Record<string, { const?: string }>)
       .schemaVersion.const,
-    '1.2.0',
+    '1.3.0',
   );
   assert.equal(
     (evidenceIndexSchema.properties as Record<string, { const?: string }>)
@@ -213,7 +213,7 @@ test('keeps extensible source kinds and namespaced evidence metadata in the publ
 test('executes published schemas against representative valid and invalid artifacts', () => {
   assert.deepEqual(
     validateArtifact('schemas/inventory.schema.json', {
-      schemaVersion: '1.2.0',
+      schemaVersion: '1.3.0',
       operations: [],
     }),
     [],

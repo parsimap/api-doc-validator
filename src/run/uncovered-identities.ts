@@ -4,7 +4,12 @@ import type {
   OperationCandidate,
   SourceDescriptor,
 } from '../evidence/model.js';
-import type { DocumentationContract, Endpoint } from '../types.js';
+import type {
+  DocumentationContract,
+  Endpoint,
+  JsonValue,
+  ParameterContract,
+} from '../types.js';
 
 interface IdentityClaims {
   method?: EvidenceItem;
@@ -30,20 +35,81 @@ function covered(
   );
 }
 
+const STATED_LOCATIONS = new Set([
+  'query',
+  'path',
+  'header',
+  'cookie',
+  'body',
+  'formData',
+]);
+
+/** The lowest-ID supporting value of each parameter property, so the result does not depend on ledger order. */
+function firstValues(
+  items: readonly EvidenceItem[],
+): Map<string, EvidenceItem> {
+  const first = new Map<string, EvidenceItem>();
+  for (const item of items) {
+    const current = first.get(item.subject.property);
+    if (!current || item.id < current.id)
+      first.set(item.subject.property, item);
+  }
+  return first;
+}
+
 /**
- * Operations that some source identifies by method and path but that no candidate covers. The rule is the
- * same for every source kind: a complete identity is never dropped, and because no source supplied its
- * contract, each one is listed with a planning block instead of being probed.
+ * Parameter rows seeded from the operation's own parameter evidence, one per name. A row has a
+ * location only when its claims state exactly one; reconciliation then settles or confirms each
+ * value from the claim groups, as it does for a documented row.
  */
-export function uncoveredIdentityCandidates(
+function evidenceParameters(
+  operation: string,
   evidence: readonly EvidenceItem[],
-  sources: readonly SourceDescriptor[],
-  candidates: readonly OperationCandidate[],
-): OperationCandidate[] {
-  const candidateIds = new Set(candidates.map((candidate) => candidate.id));
-  const endpoints = candidates.flatMap((candidate) =>
-    candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
-  );
+): { parameters: ParameterContract[]; evidenceIds: string[] } {
+  const byName = new Map<string, EvidenceItem[]>();
+  for (const item of evidence) {
+    if (
+      item.subject.operationId !== operation ||
+      item.subject.kind !== 'operation-parameter' ||
+      item.state !== 'supports' ||
+      typeof item.subject.path?.[1] !== 'string'
+    )
+      continue;
+    const name = item.subject.path[1];
+    byName.set(name, [...(byName.get(name) ?? []), item]);
+  }
+  const parameters = [...byName.keys()].sort().map((name) => {
+    const items = byName.get(name) ?? [];
+    const locations = new Set(
+      items
+        .map((item) => String(item.subject.path?.[0]))
+        .filter((location) => STATED_LOCATIONS.has(location)),
+    );
+    const values = firstValues(items);
+    const example = values.get('example')?.value;
+    const allowedValues = values.get('enum')?.value;
+    const description = values.get('description')?.value;
+    const parameter: ParameterContract = {
+      name,
+      location:
+        locations.size === 1
+          ? ([...locations][0] as ParameterContract['location'])
+          : undefined,
+    };
+    if (example !== undefined) parameter.example = example as JsonValue;
+    if (Array.isArray(allowedValues)) parameter.allowedValues = allowedValues;
+    if (typeof description === 'string') parameter.description = description;
+    return parameter;
+  });
+  const evidenceIds = [...byName.values()].flat().map((item) => item.id);
+  return { parameters, evidenceIds };
+}
+
+/** Method and path claims for each operation that no candidate covers, keyed by operation ID. */
+function identityClaims(
+  evidence: readonly EvidenceItem[],
+  candidateIds: ReadonlySet<string>,
+): Map<string, IdentityClaims> {
   const identities = new Map<string, IdentityClaims>();
   for (const item of evidence) {
     const operation = item.subject.operationId;
@@ -69,6 +135,25 @@ export function uncoveredIdentityCandidates(
     claims.sourceIds.add(item.source.sourceId);
     identities.set(operation, claims);
   }
+  return identities;
+}
+
+/**
+ * Operations that some source identifies by method and path but that no candidate covers. The rule is the
+ * same for every source kind: a complete identity is never dropped. Its contract is seeded from the
+ * parameter evidence that any source gives for it; with none, it is listed with a planning block
+ * instead of being probed, and planning applies the same safety rules to the rest.
+ */
+export function uncoveredIdentityCandidates(
+  evidence: readonly EvidenceItem[],
+  sources: readonly SourceDescriptor[],
+  candidates: readonly OperationCandidate[],
+): OperationCandidate[] {
+  const candidateIds = new Set(candidates.map((candidate) => candidate.id));
+  const endpoints = candidates.flatMap((candidate) =>
+    candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
+  );
+  const identities = identityClaims(evidence, candidateIds);
   const sourceById = new Map(sources.map((source) => [source.id, source]));
   return [...identities.entries()]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
@@ -81,6 +166,7 @@ export function uncoveredIdentityCandidates(
       const documentationUrl = identifiedBy
         .map((id) => sourceById.get(id))
         .find((source) => source?.kind.startsWith('documentation/'))?.locator;
+      const seeded = evidenceParameters(operation, evidence);
       const contract: DocumentationContract = {
         service: `${method} ${path}`,
         ...(documentationUrl ? { documentationUrl } : {}),
@@ -90,13 +176,15 @@ export function uncoveredIdentityCandidates(
           path,
           evidence: { source: claims.path.source.pointer ?? 'evidence' },
         },
-        // The same empty collections an extracted contract carries, so downstream stages need no special case.
-        parameters: [],
+        // The same collections an extracted contract carries, so downstream stages need no special case.
+        parameters: seeded.parameters,
         sampleRequests: [],
         sampleResponses: [],
         documentedResponseFields: [],
         semanticAssertions: [],
-        planningBlock: {
+      };
+      if (!seeded.parameters.length)
+        contract.planningBlock = {
           code: 'OPERATION_CONTRACT_UNAVAILABLE',
           reason: `No source supplied a contract for ${method} ${path}; it is identified only by ${identifiedBy
             .map((id) => sourceLabel(sourceById.get(id), id))
@@ -104,13 +192,14 @@ export function uncoveredIdentityCandidates(
               ', ',
             )}. No request was planned. Document the operation, or supply a contract for it, to validate it.`,
           identifiedBy,
-        },
-      };
+        };
       return [
         {
           id: operation,
           contract,
-          sourceEvidenceIds: [...claims.evidenceIds].sort(),
+          sourceEvidenceIds: [
+            ...new Set([...claims.evidenceIds, ...seeded.evidenceIds]),
+          ].sort(),
           confidence: 'low' as const,
         },
       ];
