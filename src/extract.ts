@@ -575,6 +575,10 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
   return params;
 }
 
+/** Marks a parameter known only from a documented request example's query string. */
+export const REQUEST_EXAMPLE_PARAMETER_NOTE =
+  'Observed in documented request example';
+
 function getCodeBlocks(
   $: CheerioAPI,
   settings: HtmlExtractionSettings,
@@ -1607,7 +1611,7 @@ export function extractPreparedDocumentationPage(
           evidence: {
             class: 'documented',
             source: ex.evidence.source,
-            note: 'Observed in documented request example',
+            note: REQUEST_EXAMPLE_PARAMETER_NOTE,
           },
         });
       }

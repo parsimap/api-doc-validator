@@ -1,5 +1,8 @@
+import * as cheerio from 'cheerio';
+import type { AnyNode } from 'domhandler';
 import {
   extractPreparedDocumentationPage,
+  REQUEST_EXAMPLE_PARAMETER_NOTE,
   type ExtractionHints,
 } from '../../extract.js';
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
@@ -69,7 +72,10 @@ export function endpointHint(
 /**
  * The precedence between an operation's own section and the shared sections it reads:
  *
- * - parameters: an owned parameter wins over a shared one with the same name;
+ * - parameters: an owned parameter wins over a shared one with the same name, except that a
+ *   parameter the owned section shows only in its request example takes the shared section's
+ *   documented parameter, with the example's location and value filled in, as a table parameter on
+ *   a single page absorbs its request example;
  * - response fields: an owned field wins over a shared one with the same path (or name);
  * - request examples: owned examples first, then the shared examples attributed to the operation;
  * - response examples: owned examples if there are any, otherwise the shared ones.
@@ -80,8 +86,24 @@ export function mergeSharedSections(
   owned: PageContract,
   shared: PageContract,
 ): PageContract {
+  const sharedByName = new Map(
+    (shared.parameters ?? []).map((parameter) => [parameter.name, parameter]),
+  );
+  const ownedParameters = (owned.parameters ?? []).map((parameter) => {
+    const documented = sharedByName.get(parameter.name);
+    if (
+      !documented ||
+      parameter.evidence?.note !== REQUEST_EXAMPLE_PARAMETER_NOTE
+    )
+      return parameter;
+    return {
+      ...documented,
+      location: documented.location ?? parameter.location,
+      example: documented.example ?? parameter.example,
+    };
+  });
   const parameterNames = new Set(
-    (owned.parameters ?? []).map((parameter) => parameter.name),
+    ownedParameters.map((parameter) => parameter.name),
   );
   const fieldPaths = new Set(
     (owned.documentedResponseFields ?? []).map(
@@ -89,7 +111,7 @@ export function mergeSharedSections(
     ),
   );
   const parameters = [
-    ...(owned.parameters ?? []),
+    ...ownedParameters,
     ...(shared.parameters ?? []).filter(
       (parameter) => !parameterNames.has(parameter.name),
     ),
@@ -181,11 +203,17 @@ export function assembleOperationContracts(
  * example for another path may only refer to an operation documented elsewhere, so it stays with the
  * selected operation, which excludes it and lists its identity without a contract. A page that
  * documents a single operation is not segmented.
+ *
+ * When each operation's request examples sit in a container of their own, such as one tab per
+ * method, that container is the operation's owned section, so the response examples inside it stay
+ * with that operation; the rest of the page is shared. Otherwise every operation reads the whole
+ * page.
  */
 export function requestExampleSegmentation(
   page: DocumentationPage,
   contract: PageContract,
   apiBaseUrl: string | null | undefined,
+  settings: HtmlExtractionSettings = {},
 ): PageSegmentation | undefined {
   const endpoint = contract.endpoint;
   if (!endpoint) return undefined;
@@ -216,6 +244,23 @@ export function requestExampleSegmentation(
     const method = sameEndpointMethod(request);
     return method ? operationId(method, endpoint.path) : selected;
   };
+  const containers = requestContainers(
+    page,
+    contract.sampleRequests ?? [],
+    owner,
+    settings,
+  );
+  if (containers && [...hints.keys()].every((id) => containers.owned.has(id)))
+    return {
+      sharedPage: true,
+      shared: containers.shared,
+      operations: [...hints].map(([id, hint]) => ({
+        owned: {
+          page: containers.owned.get(id) as DocumentationPage,
+          hints: { endpoint: hint },
+        },
+      })),
+    };
   return {
     sharedPage: true,
     shared: page,
@@ -224,4 +269,59 @@ export function requestExampleSegmentation(
       ownsRequest: (request: RequestInput) => owner(request) === id,
     })),
   };
+}
+
+/**
+ * For each operation, the outermost element around its request examples that holds no other
+ * operation's request example, and the page without those elements. Undefined when an example
+ * cannot be located, when an operation's examples have no such wrapper of their own (the example
+ * blocks are plain siblings), or when configured example selectors change how code blocks are
+ * numbered.
+ */
+function requestContainers(
+  page: DocumentationPage,
+  requests: readonly RequestInput[],
+  owner: (request: RequestInput) => string,
+  settings: HtmlExtractionSettings,
+):
+  | { owned: Map<string, DocumentationPage>; shared: DocumentationPage }
+  | undefined {
+  if (settings.requestExampleSelector || settings.responseExampleSelector)
+    return undefined;
+  const $ = cheerio.load(page.html);
+  const blocks = $('pre').toArray();
+  const byOperation = new Map<string, AnyNode[]>();
+  for (const request of requests) {
+    const index = /^code:(\d+)$/.exec(String(request.evidence?.source ?? ''));
+    const block = index ? blocks[Number(index[1])] : undefined;
+    if (!block) return undefined;
+    const id = owner(request);
+    byOperation.set(id, [...(byOperation.get(id) ?? []), block]);
+  }
+  const others = (id: string) =>
+    [...byOperation].flatMap(([other, list]) => (other === id ? [] : list));
+  const owned = new Map<string, AnyNode>();
+  for (const [id, list] of byOperation) {
+    const foreign = others(id);
+    let container: AnyNode | undefined;
+    for (let node = list[0].parent; node && node.type === 'tag';) {
+      const element = node;
+      const holdsForeign = foreign.some((block) => $.contains(element, block));
+      if (holdsForeign || ['body', 'html', 'main'].includes(element.name))
+        break;
+      container = element;
+      node = element.parent;
+    }
+    if (!container || !list.every((block) => $.contains(container, block)))
+      return undefined;
+    owned.set(id, container);
+  }
+  const pages = new Map(
+    [...owned].map(([id, element]) => [
+      id,
+      { ...page, html: `<main>${$(element).html() ?? ''}</main>` },
+    ]),
+  );
+  $([...owned.values()]).remove();
+  return { owned: pages, shared: { ...page, html: $.html() } };
 }

@@ -384,16 +384,19 @@ test('endpoint blocks inherit the page sections outside every block, and block f
       ]),
       [['ok', 'shared']],
     );
-  // GET's own block shows id in its query, so the block's parameter wins over the shared one.
+  // GET's own block shows id only in its request example, so the shared table documents it and the
+  // example settles its location, as a table parameter on a single page absorbs its example.
   assert.deepEqual(
     byId
       .get('operation:get:/items')
       ?.parameters?.map((parameter) => [
         parameter.name,
         parameter.location,
+        parameter.required,
+        parameter.example,
         parameter.evidence?.scope,
       ]),
-    [['id', 'query', undefined]],
+    [['id', 'query', true, '1', 'shared']],
   );
   assert.deepEqual(
     byId
@@ -777,4 +780,111 @@ test('documentation and Postman credential placeholders agree without recording 
       key,
     );
   }
+});
+
+// A layout structurally unlike the GET/POST sections above: one tab per method, each with its own
+// request and response example, and the parameter table outside every tab (#149).
+function tabbedPage(getTabTable = ''): string {
+  return `<main><h1>Widgets</h1>
+    <div role="tablist"><button role="tab">GET</button><button role="tab">DELETE</button></div>
+    <div role="tabpanel">
+      <pre>GET https://api.example.test/widgets?color=red</pre>${getTabTable}
+      <h3>Response</h3><pre>{"items":[{"id":1}]}</pre>
+    </div>
+    <div role="tabpanel">
+      <pre>DELETE https://api.example.test/widgets?color=red</pre>
+      <h3>Response</h3><pre>{"deleted":1}</pre>
+    </div>
+    <h2>Parameters</h2>
+    <table><tr><th>Name</th><th>Type</th><th>Required</th><th>Description</th></tr>
+      <tr><td>color</td><td>string</td><td>yes</td><td>Widget color</td></tr></table></main>`;
+}
+
+for (const [layout, htmlSettings] of [
+  ['without a selector', undefined],
+  [
+    'with tab panels as endpoint blocks',
+    { endpointSelector: '[role=tabpanel]' },
+  ],
+] as const)
+  test(`a tabbed page keeps each tab's examples with its operation and shares the table, ${layout}`, async () => {
+    const result = await extractItemsPage(tabbedPage(), htmlSettings);
+    const byId = new Map(
+      result.operationCandidates.map((entry) => [entry.id, entry.contract]),
+    );
+    assert.deepEqual([...byId.keys()].sort(), [
+      'operation:delete:/widgets',
+      'operation:get:/widgets',
+    ]);
+    for (const [id, response] of [
+      ['operation:get:/widgets', { items: [{ id: 1 }] }],
+      ['operation:delete:/widgets', { deleted: 1 }],
+    ] as const) {
+      const contract = byId.get(id);
+      // Only the tab's own response example, never the other tab's.
+      assert.deepEqual(
+        contract?.sampleResponses?.map((sample) => sample.value),
+        [response],
+        id,
+      );
+      // The shared table documents the parameter; the tab's example settles where it goes.
+      assert.deepEqual(
+        contract?.parameters?.map((parameter) => [
+          parameter.name,
+          parameter.location,
+          parameter.type,
+          parameter.required,
+          parameter.example,
+          parameter.evidence?.scope,
+        ]),
+        [['color', 'query', 'string', true, 'red', 'shared']],
+        id,
+      );
+      const required = result.evidence.find(
+        (item) =>
+          item.subject.operationId === id &&
+          item.subject.id.endsWith('parameter:query:color:required'),
+      );
+      assert.equal(required?.value, true, id);
+      assert.equal(required?.metadata?.['html:section-scope'], 'shared', id);
+    }
+    assert.ok(
+      result.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'SHARED_PAGE_SECTIONS',
+      ),
+    );
+  });
+
+test("a tab's own parameter table still wins over the shared table", async () => {
+  const result = await extractItemsPage(
+    tabbedPage(
+      '<h3>Parameters</h3><table><tr><th>Name</th><th>Type</th></tr><tr><td>color</td><td>integer</td></tr></table>',
+    ),
+    { endpointSelector: '[role=tabpanel]' },
+  );
+  const get = result.operationCandidates.find(
+    (entry) => entry.id === 'operation:get:/widgets',
+  );
+  assert.deepEqual(
+    get?.contract.parameters?.map((parameter) => [
+      parameter.name,
+      parameter.type,
+      parameter.evidence?.scope,
+    ]),
+    [['color', 'integer', undefined]],
+  );
+});
+
+test('request examples that are plain siblings keep the whole page shared', async () => {
+  const result = await extractItemsPage(`<main><h1>Widgets</h1>
+    <pre>GET https://api.example.test/widgets?color=red</pre>
+    <pre>DELETE https://api.example.test/widgets?color=red</pre>
+    <h3>Response</h3><pre>{"ok":true}</pre></main>`);
+  for (const entry of result.operationCandidates)
+    assert.deepEqual(
+      entry.contract.sampleResponses?.map((sample) => sample.value),
+      [{ ok: true }],
+      entry.id,
+    );
+  assert.equal(result.operationCandidates.length, 2);
 });

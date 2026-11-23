@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- A page that documents several operations now keeps each operation's own examples and the shared parameter facts (#149). Without `html.endpointSelector`, when each operation's request examples sit in an element of their own, such as one tab per method, that element becomes the operation's own section, so a response example in one tab is no longer attributed to every operation on the page. With an endpoint selector, or with such inferred sections, a parameter that a section shows only in its request example's query string now takes the shared table's type, `required`, and description instead of dropping them, so planning now treats such a parameter as documented in the table, required included. Its evidence carries `html:section-scope: shared`, as for any shared fact.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
