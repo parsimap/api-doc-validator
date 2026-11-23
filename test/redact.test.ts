@@ -472,6 +472,46 @@ test('short credentials embedded in surrounding letters or digits are removed fr
   );
 });
 
+test('credential assignment redaction preserves surrounding markup and prose', () => {
+  const cases = [
+    [
+      '<code>https://api.example.test/jobs?key={token}</code></div><div class="mt-1">',
+      '<code>https://api.example.test/jobs?key=%5BREDACTED%5D</code></div><div class="mt-1">',
+    ],
+    [
+      '<a href="https://api.example.test/jobs?key=abc">x</a>',
+      '<a href="https://api.example.test/jobs?key=%5BREDACTED%5D">x</a>',
+    ],
+    [
+      '{"next":"https://api.example.test/x?key=abc","count":1}',
+      '{"next":"https://api.example.test/x?key=%5BREDACTED%5D","count":1}',
+    ],
+    [
+      'See [docs](https://api.example.test/x?token=abc) for more',
+      'See [docs](https://api.example.test/x?token=%5BREDACTED%5D) for more',
+    ],
+  ] as const;
+  for (const [input, expected] of cases)
+    assert.equal(redactString(input, []), expected, input);
+});
+
+test('credential assignment redaction consumes URL punctuation but keeps following assignments', () => {
+  assert.equal(
+    redactString(
+      "https://api.example.test/x?token=a!$'()*+,-.:=@_~/path&amp;page=2",
+      [],
+    ),
+    'https://api.example.test/x?token=%5BREDACTED%5D&amp;page=2',
+  );
+  assert.equal(
+    redactString(
+      String.raw`{\"next\":\"https://api.example.test/x?key=abc\",\"count\":1}`,
+      [],
+    ),
+    String.raw`{\"next\":\"https://api.example.test/x?key=%5BREDACTED%5D\",\"count\":1}`,
+  );
+});
+
 test('validator references, IDs, versions, hashes, and vocabulary keep their form under short credentials', () => {
   const artifact = {
     artifact: 'evidence/documented-example-1.json',
