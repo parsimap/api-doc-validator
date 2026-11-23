@@ -4,6 +4,7 @@ import { operationId } from '../evidence/identity.js';
 import { impliedContainerType } from '../path-model.js';
 import { definedOnly } from '../util.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
+import { projectParameters } from './project-parameters.js';
 import type {
   BodyContent,
   DocumentationContract,
@@ -15,22 +16,12 @@ import type {
 import {
   ENDPOINT_CONTRACT_SCHEMA_VERSION,
   type CompletenessStatus,
-  type ContractParameter,
   type ContractResponseField,
   type ContractStage,
   type EndpointContractProjection,
-  type ParameterLocation,
   type PathConfidence,
 } from './model.js';
 
-const LOCATIONS = new Set<ParameterLocation>([
-  'path',
-  'query',
-  'header',
-  'cookie',
-  'body',
-  'unknown',
-]);
 const PATH_CONFIDENCE = new Set<PathConfidence>([
   'explicit',
   'structural-root',
@@ -166,44 +157,16 @@ export function projectEndpointContract(
     ]),
   ].sort();
 
-  const parameters: ContractParameter[] = (legacy.parameters ?? []).map(
-    (parameter) => {
-      const legacyLocation = LOCATIONS.has(
-        parameter.location as ParameterLocation,
-      )
-        ? (parameter.location as ParameterLocation)
-        : 'unknown';
-      const base = `${operation}#parameter:${legacyLocation}:${parameter.name}`;
-      materialized.add(`${base}:name`);
-      const selectedLocation = projectedValue(
-        `${base}:location`,
-        legacyLocation,
-      );
-      const location = (selectedLocation ?? 'unknown') as ParameterLocation;
-      return {
-        name: parameter.name,
-        location,
-        type: projectedValue(`${base}:type`, parameter.type),
-        itemsType: parameter.itemsType,
-        required: projectedValue(`${base}:required`, parameter.required),
-        description: projectedValue(
-          `${base}:description`,
-          parameter.description,
-        ),
-        example: projectedValue(`${base}:example`, parameter.example),
-        default: projectedValue(`${base}:default`, parameter.default),
-        minimum: projectedValue(`${base}:minimum`, parameter.min),
-        maximum: projectedValue(`${base}:maximum`, parameter.max),
-        enum: projectedValue(
-          `${base}:enum`,
-          parameter.allowedValues
-            ? structuredClone(parameter.allowedValues)
-            : undefined,
-        ),
-        format: projectedValue(`${base}:format`, parameter.format),
-        nullable: projectedValue(`${base}:nullable`, parameter.nullable),
-        evidenceIds: parameterEvidence(location, parameter.name),
-      };
+  const { parameters, locationBasis } = projectParameters(
+    legacy.parameters ?? [],
+    {
+      operation,
+      groups: groupById,
+      resolutions,
+      resolutionBySubject,
+      materialized,
+      projectedValue,
+      parameterEvidence,
     },
   );
   const metadataSource = legacy.operationMetadata ?? {};
@@ -333,6 +296,8 @@ export function projectEndpointContract(
   // unresolved so the projection never claims a fact it does not contain.
   const basis = resolutions.map((resolution): ReconciliationResolution => {
     const subjectId = groupById.get(resolution.claimGroupId)?.subject.id;
+    const located = subjectId && locationBasis(subjectId, resolution);
+    if (located) return located;
     if (
       resolution.status !== 'selected' ||
       (subjectId && materialized.has(subjectId))
