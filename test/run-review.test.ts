@@ -358,7 +358,7 @@ test('lists per-operation extraction needs as a table linked to each review', ()
 
 test('extraction coverage names its denominators and the report explains its terms', () => {
   const input = (coverage: boolean): RunReviewInput => ({
-    inventory: { schemaVersion: '1.2.0', operations: [] },
+    inventory: { schemaVersion: '1.3.0', operations: [] },
     readiness: {
       schemaVersion: '1.2.0',
       outcome: 'review-required',
@@ -448,7 +448,7 @@ test('an input with only error diagnostics is counted under the diagnostics labe
   });
   assert.equal(coverage.totals.inputsNeedingAttention, 1);
   const review = buildRunReview({
-    inventory: { schemaVersion: '1.2.0', operations: [] },
+    inventory: { schemaVersion: '1.3.0', operations: [] },
     readiness: {
       schemaVersion: '1.2.0',
       outcome: 'review-required',
