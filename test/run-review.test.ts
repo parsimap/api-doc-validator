@@ -473,4 +473,98 @@ test('an input with only error diagnostics is counted under the diagnostics labe
     /- Inputs with warning or error diagnostics: \*\*1\*\* /,
   );
   assert.doesNotMatch(review, /extraction warnings/i);
+
+test('the operations table names the readiness gates that block each operation', () => {
+  const entry = (method: string, path: string) => ({
+    operationId: `operation:${method.toLowerCase()}:${path}`,
+    slug: `${method.toLowerCase()}${path.replace(/\//g, '-')}`,
+    method,
+    path,
+    contributingSourceIds: ['source:docs'],
+    corroboration: 'single-source' as const,
+    validationResult: 'fail' as const,
+    responseExtractionCompleteness: 'complete' as const,
+    findingCount: 0,
+    highSeverityFindingCount: 0,
+    pendingDecisionCount: 0,
+    readiness: 'blocked' as const,
+    artifacts: {
+      evidenceIndex: 'e.json',
+      openapiInput: 'o.json',
+      report: 'r.json',
+      review: 'review.md',
+    },
+  });
+  const gate = (
+    id: string,
+    outcome: 'pass' | 'excepted' | 'review-required' | 'blocked',
+  ) => ({ id, outcome, summary: id, references: [] as string[] });
+  const readiness: RunReviewInput['readiness'] = {
+    schemaVersion: '1.2.0',
+    outcome: 'blocked',
+    summary: '0 of 2 operations are candidate-ready.',
+    configuration: { gates: [], exceptions: 0 },
+    operations: [
+      {
+        operationId: 'operation:get:/items',
+        slug: 'get-items',
+        outcome: 'blocked',
+        gates: [
+          gate('source-conflicts', 'review-required'),
+          gate('runtime-validation', 'blocked'),
+          gate('pending-decisions', 'pass'),
+          gate('high-severity-findings', 'excepted'),
+        ],
+      },
+      {
+        operationId: 'operation:get:/ready',
+        slug: 'get-ready',
+        outcome: 'candidate-ready',
+        gates: [gate('runtime-validation', 'pass')],
+      },
+    ],
+    unusedExceptions: [],
+  };
+  const review = String(
+    buildRunReview({
+      inventory: {
+        schemaVersion: '1.2.0',
+        operations: [entry('GET', '/items'), entry('GET', '/ready')],
+      },
+      readiness,
+      findings: { schemaVersion: '2.0.0', findings: [] },
+      decisions: { schemaVersion: '2.0.0', decisions: [] },
+      crawl: {
+        pages: [],
+        failures: [],
+        truncated: false,
+        mode: 'site-crawl',
+        stats: {},
+      },
+    }),
+  );
+  const lines = review.split('\n');
+  const header = lines.find((line) => line.startsWith('| Endpoint |')) ?? '';
+  const column = header.split(' | ').indexOf('Blocking gates');
+  assert.ok(column > 0);
+  const cell = (label: string) =>
+    lines.find((line) => line.startsWith(`| ${label} |`))?.split(' | ')[column];
+  assert.equal(
+    cell('GET /items'),
+    'runtime-validation (blocked), source-conflicts (review-required)',
+  );
+  assert.equal(cell('GET /ready'), '—');
+  // Every gate named in the column exists in the readiness artifact with that outcome.
+  for (const named of cell('GET /items')?.split(', ') ?? []) {
+    const [id, outcome] = named.replace(')', '').split(' (');
+    assert.ok(
+      readiness.operations[0].gates.some(
+        (item) => item.id === id && item.outcome === outcome,
+      ),
+    );
+  }
+  assert.match(
+    review,
+    /\[release-readiness\.json\]\(release-readiness\.json\)/,
+  );
 });

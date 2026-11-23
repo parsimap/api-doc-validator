@@ -3,7 +3,10 @@ import { escapeMarkdown } from '../util.js';
 import { joinReport, prose, type ReportText } from '../report-prose.js';
 import type { InventoryArtifact, InventoryEntry } from './run-artifacts.js';
 import type { DecisionsCatalog, FindingsCatalog } from './run-catalogs.js';
-import type { ReleaseReadinessArtifact } from './release-readiness.js';
+import type {
+  ReadinessGate,
+  ReleaseReadinessArtifact,
+} from './release-readiness.js';
 import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 import type { OperationSetConflict } from '../evidence/operation-sets.js';
 import {
@@ -30,6 +33,15 @@ function count(
 
 function operationLabel(operation: InventoryEntry): string {
   return `${operation.method ?? '?'} ${operation.path ?? '?'}`;
+}
+
+/** Gates that keep an operation from candidate readiness, blocked ones first; `—` when none do. */
+function blockingGates(gates: readonly ReadinessGate[] | undefined): string {
+  const unmet = [
+    ...(gates ?? []).filter((gate) => gate.outcome === 'blocked'),
+    ...(gates ?? []).filter((gate) => gate.outcome === 'review-required'),
+  ];
+  return unmet.map((gate) => `${gate.id} (${gate.outcome})`).join(', ') || '—';
 }
 
 function table(headers: string[], rows: string[][]): string[] {
@@ -69,6 +81,12 @@ export function buildRunReview(input: RunReviewInput): ReportText {
   ];
 
   if (operations.length) {
+    const gatesByOperation = new Map(
+      input.readiness.operations.map((operation) => [
+        operation.operationId,
+        operation.gates,
+      ]),
+    );
     lines.push(
       ...table(
         [
@@ -80,6 +98,7 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           'Findings',
           'Pending decisions',
           'Readiness',
+          'Blocking gates',
           'Review',
           'Probe plan',
           'Source map',
@@ -93,6 +112,7 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           String(operation.findingCount),
           String(operation.pendingDecisionCount),
           operation.readiness,
+          blockingGates(gatesByOperation.get(operation.operationId)),
           `[open](${operation.artifacts.review})`,
           operation.artifacts.probePlan
             ? `[plan](${operation.artifacts.probePlan})`
@@ -102,6 +122,8 @@ export function buildRunReview(input: RunReviewInput): ReportText {
             : '—',
         ]),
       ),
+      '',
+      prose`\`Blocking gates\` lists the release-readiness gates that are blocked or need review for each operation. Each gate's summary and references are in [release-readiness.json](release-readiness.json).`,
     );
   } else {
     lines.push(prose`_No operations were discovered._`);
