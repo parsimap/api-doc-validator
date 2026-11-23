@@ -1323,7 +1323,7 @@ test('a page operation sharing its sections runs with what the page settles, and
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
 });
 
-test('evidence-only operations are planned when safe, and the concrete-path and body rules block the rest', async (t) => {
+test('evidence-only operations are planned when safe, and the path, value, and body rules block the rest', async (t) => {
   const apiRequests: string[] = [];
   let origin = '';
   const server = http.createServer((request, response) => {
@@ -1390,6 +1390,15 @@ test('evidence-only operations are planned when safe, and the concrete-path and 
           name: 'Create order',
           request: request('POST', ['api', 'orders'], 'dry=1'),
         },
+        {
+          // The unresolved variable becomes a template that no evidence gives a value for.
+          name: 'One widget',
+          request: request(
+            'GET',
+            ['api', 'widgets', '{{widgetId}}'],
+            'verbose=1',
+          ),
+        },
       ],
     }),
   );
@@ -1426,6 +1435,10 @@ test('evidence-only operations are planned when safe, and the concrete-path and 
   assert.equal(code('operation:get:/api/items/42'), 'CONCRETE_PATH');
   assert.equal(code('operation:get:/api/orders/9001'), 'CONCRETE_PATH');
   assert.equal(code('operation:post:/api/orders'), 'NO_REQUEST_BODY_EVIDENCE');
+  assert.equal(
+    code('operation:get:/api/widgets/{widgetId}'),
+    'PARAMETER_VALUE_UNKNOWN',
+  );
   // The collection alone describes the search query, which is enough for a safe request.
   const search = byId.get('operation:get:/api/search');
   assert.equal(search?.planningBlock, undefined);
@@ -1438,10 +1451,17 @@ test('evidence-only operations are planned when safe, and the concrete-path and 
   assert.match(plan.baseline.url, /\/api\/search\?q=tehran/);
   assert.deepEqual([...new Set(apiRequests)].sort(), ['GET /api/search']);
 
+  const discovery = await readJson(path.join(outputDir, 'discovery.json'));
+  const discoveryExecutable = new Map(
+    discovery.reconciliation.planningContracts.map(
+      (entry: Record<string, any>) => [entry.operationId, entry.executable],
+    ),
+  );
   for (const id of [
     'operation:get:/api/items/42',
     'operation:get:/api/orders/9001',
     'operation:post:/api/orders',
+    'operation:get:/api/widgets/{widgetId}',
   ]) {
     const blocked = byId.get(id);
     assert.equal(blocked?.validationResult, 'not-run', id);
@@ -1450,6 +1470,12 @@ test('evidence-only operations are planned when safe, and the concrete-path and 
     );
     assert.deepEqual(blockedPlan.cases, [], id);
     assert.equal(blockedPlan.blockedReason, blocked?.planningBlock.reason, id);
+    // Every planning artifact states the same decision as the inventory.
+    const projection = await readJson(
+      path.join(outputDir, blocked?.artifacts.planningContract),
+    );
+    assert.equal(projection.executable, false, id);
+    assert.equal(discoveryExecutable.get(id), false, id);
   }
   const readiness = await readJson(
     path.join(outputDir, 'release-readiness.json'),

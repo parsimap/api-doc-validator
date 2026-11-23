@@ -101,6 +101,53 @@ test('an evidence-only contract needs settled locations and no request body', ()
   );
 });
 
+test('an evidence-only contract needs a value for every path template and required parameter', () => {
+  const options = { evidenceOnly: true, identifiedBy: ['source:collection'] };
+  const template = planningBlockFor(
+    contract('GET', '/items/{id}', [
+      { name: 'verbose', location: 'query', example: '1' },
+    ]),
+    options,
+  );
+  assert.equal(template?.code, 'PARAMETER_VALUE_UNKNOWN');
+  assert.match(template?.reason ?? '', /no value for "id"/);
+  // A path template needs a valued parameter located in the path, not a query parameter of that name.
+  assert.equal(
+    planningBlockFor(
+      contract('GET', '/items/{id}', [
+        { name: 'id', location: 'query', example: '7' },
+      ]),
+      options,
+    )?.code,
+    'PARAMETER_VALUE_UNKNOWN',
+  );
+  const required = planningBlockFor(
+    contract('GET', '/search', [
+      { name: 'q', location: 'query', required: true },
+    ]),
+    options,
+  );
+  assert.equal(required?.code, 'PARAMETER_VALUE_UNKNOWN');
+  assert.match(required?.reason ?? '', /no value for "q"/);
+  for (const parameters of [
+    [{ name: 'id', location: 'path', example: '7' }],
+    [{ name: 'id', location: 'path', default: '7' }],
+    [{ name: 'id', location: 'path', allowedValues: ['7'] }],
+  ])
+    assert.equal(
+      planningBlockFor(contract('GET', '/items/{id}', parameters), options),
+      undefined,
+    );
+  // A documented contract keeps today's rules.
+  assert.equal(
+    planningBlockFor(contract('GET', '/items/{id}'), {
+      evidenceOnly: false,
+      identifiedBy: [],
+    }),
+    undefined,
+  );
+});
+
 test('an existing planning block is kept as it is', () => {
   const planningBlock = {
     code: 'OPERATION_CONTRACT_UNAVAILABLE' as const,

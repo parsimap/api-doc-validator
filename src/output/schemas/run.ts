@@ -157,6 +157,7 @@ export const inventorySchema: JsonSchema = {
                   'CONCRETE_PATH',
                   'PARAMETER_LOCATION_UNKNOWN',
                   'NO_REQUEST_BODY_EVIDENCE',
+                  'PARAMETER_VALUE_UNKNOWN',
                 ],
               },
               reason: nonEmptyString,

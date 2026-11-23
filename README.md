@@ -275,6 +275,7 @@ A request is planned for such an operation only when that projection is safe to 
 | `CONCRETE_PATH` | A path segment looks like a concrete value rather than a template, such as `42`, a UUID, a hex ID, `:id` or `<id>`. This rule applies to every operation, documented ones included. |
 | `PARAMETER_LOCATION_UNKNOWN` | The sources do not settle where a parameter goes, for example because two sources state different locations. |
 | `NO_REQUEST_BODY_EVIDENCE` | The operation takes request-body fields or uses `POST`, `PUT`, or `PATCH`. No source supplies request-body evidence for an operation without a contract, and request bodies are not synthesized. |
+| `PARAMETER_VALUE_UNKNOWN` | No evidence gives a value (an example, a default, or an allowed value) for a path template, such as `{id}`, or for a required parameter, so no reproducible request can be built. |
 | `OPERATION_CONTRACT_UNAVAILABLE` | The evidence describes no parameters at all. |
 
 For a blocked operation:
@@ -282,6 +283,7 @@ For a blocked operation:
 - `inventory.json` gives the code, the reason, and the IDs of the sources that identify it.
 - `run-review.md` lists it under `Operations not planned`, with the code.
 - Its probe plan has no cases, and its `blockedReason` gives the full reason.
+- Its `planning-contract.json` and its entry in `discovery.json` say `executable: false`.
 - Release readiness treats it like any operation that was not run: `review-required`.
 
 A planned operation without a contract is executed like a documented one. `allowWriteMethods` still applies on its own, and its `corroboration` shows how many configured sources identify it.

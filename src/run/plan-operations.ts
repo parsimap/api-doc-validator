@@ -270,14 +270,6 @@ export async function planOperations(
       ledgerSnapshot.evidence,
     ),
   );
-  const coreArtifacts = await writeCoreArtifacts({
-    config,
-    ledger: ledgerSnapshot,
-    claimGroups,
-    sourceConflicts,
-    operationSetConflicts,
-    planningContracts,
-  });
   const uncoveredIds = new Set(
     uncoveredCandidates.map((candidate) => candidate.id),
   );
@@ -293,6 +285,21 @@ export async function planOperations(
       log,
     ),
   );
+  // A planning block is a planning decision, so the published projection must not call it executable.
+  const publishedPlanningContracts = planningContracts.map(
+    (projection, index) =>
+      contracts[index].planningBlock && projection.executable
+        ? { ...projection, executable: false }
+        : projection,
+  );
+  const coreArtifacts = await writeCoreArtifacts({
+    config,
+    ledger: ledgerSnapshot,
+    claimGroups,
+    sourceConflicts,
+    operationSetConflicts,
+    planningContracts: publishedPlanningContracts,
+  });
   const planned: PlannedOperations = {
     ...collected,
     manualContracts,
@@ -305,7 +312,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
-    planningContracts,
+    planningContracts: publishedPlanningContracts,
     coreArtifacts,
     contracts,
   };

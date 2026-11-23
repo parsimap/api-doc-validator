@@ -35,6 +35,7 @@ export function concretePathSegment(path: string): string | undefined {
 }
 
 const BODY_LOCATIONS = new Set(['body', 'formData']);
+const TEMPLATE = /\{([^{}/]+)\}/g;
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
 /** The configured or logical sources whose evidence identifies the operation, sorted. */
@@ -69,8 +70,9 @@ function block(
 /**
  * Why no request may be planned for an operation, or undefined when planning may proceed. The
  * concrete-path rule applies to every operation, whichever sources describe it. An operation whose
- * contract was projected from evidence alone also needs every parameter location settled, and is
- * not planned when it would need a request body that no evidence describes.
+ * contract was projected from evidence alone also needs every parameter location settled and a value
+ * for every path template and required parameter, and is not planned when it would need a request
+ * body that no evidence describes.
  */
 export function planningBlockFor(
   contract: DocumentationContract,
@@ -107,5 +109,41 @@ export function planningBlockFor(
       `${label} ${body.length ? `takes request-body fields (${body.map((parameter) => `"${parameter.name}"`).join(', ')})` : 'uses a method that usually carries a request body'}, but no source supplied request-body evidence, and request bodies are not synthesized, so no request was planned. Supply a contract with a request example to validate it.`,
       options.identifiedBy,
     );
+  const missing = missingValues(endpoint.path, parameters);
+  if (missing.length)
+    return block(
+      'PARAMETER_VALUE_UNKNOWN',
+      `The sources that describe ${label} give no value for ${missing.map((name) => `"${name}"`).join(', ')}, so no reproducible request can be built and none was planned. Supply an example for each path template and required parameter, or a contract for the operation.`,
+      options.identifiedBy,
+    );
   return undefined;
+}
+
+/**
+ * The path templates and required parameters that no evidence gives a value for, in the order the
+ * path and the parameters name them. A value is an example, a default, or the first allowed value,
+ * as the built-in baseline chooses it; a path template also needs a parameter located in the path.
+ */
+function missingValues(
+  path: string,
+  parameters: NonNullable<DocumentationContract['parameters']>,
+): string[] {
+  const valued = (parameter: (typeof parameters)[number]) =>
+    (parameter.example ?? parameter.default ?? parameter.allowedValues?.[0]) !=
+    null;
+  const templates = [...path.split('?')[0].matchAll(TEMPLATE)]
+    .map((match) => match[1])
+    .filter(
+      (name) =>
+        !parameters.some(
+          (parameter) =>
+            parameter.name === name &&
+            parameter.location === 'path' &&
+            valued(parameter),
+        ),
+    );
+  const required = parameters
+    .filter((parameter) => parameter.required && !valued(parameter))
+    .map((parameter) => parameter.name);
+  return [...new Set([...templates, ...required])];
 }

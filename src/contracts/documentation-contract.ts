@@ -118,7 +118,8 @@ export type PlanningBlockCode =
   | 'OPERATION_CONTRACT_UNAVAILABLE'
   | 'CONCRETE_PATH'
   | 'PARAMETER_LOCATION_UNKNOWN'
-  | 'NO_REQUEST_BODY_EVIDENCE';
+  | 'NO_REQUEST_BODY_EVIDENCE'
+  | 'PARAMETER_VALUE_UNKNOWN';
 
 export interface PlanningBlock {
   code: PlanningBlockCode;
