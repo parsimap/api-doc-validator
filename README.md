@@ -572,6 +572,31 @@ Policies resolve claim groups for matching subjects without writing code:
 }
 ```
 
+Operation existence can be governed separately from fact selection. Reference sources use union
+semantics: an operation is inside the reference set when any named source identifies it.
+
+```json
+{
+  "reconciliation": {
+    "operationExistence": [
+      {
+        "id": "documented-operations",
+        "referenceSources": ["docs"],
+        "outsideReferenceSources": "do-not-plan"
+      }
+    ]
+  }
+}
+```
+
+`list` keeps today's planning behavior, `do-not-plan` lists the operation with an
+`OUTSIDE_REFERENCE_SOURCES` planning block, and `finding` adds an
+`operation-outside-reference-sources` finding. The underlying operation-set conflict remains
+visible for every disposition. At most one operation-existence policy may be configured.
+`inventory.json` records its `config:<id>`, reference source IDs, disposition, and membership for
+each operation. Policy runs use inventory schema `1.4.0`; runs without a policy retain schema
+`1.3.0` and remain byte-for-byte unchanged.
+
 - `match` narrows by `subject` (glob over the subject ID), `operation` (glob over the operation ID), `kind`, and `property`.
 - `prefer` names configured source IDs and/or evidence modalities (`declared`, `observed`, `decided`, `derived`).
 - `stages` limits a policy to the `planning` or `resolved` projection.

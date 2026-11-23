@@ -41,6 +41,10 @@ import { nowIso } from '../util.js';
 import { writeEndpointReport } from '../report.js';
 import { parameterProvenance } from '../output/parameter-provenance.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import {
+  operationExistenceFinding,
+  type AppliedOperationExistencePolicy,
+} from '../reconciliation/operation-existence.js';
 import type {
   DocumentationContract,
   Execution,
@@ -184,6 +188,7 @@ export interface ExecuteOperationsInput {
   pluginDiagnostics: PluginDiagnostics;
   contracts: DocumentationContract[];
   planningContracts: PlanningContractProjection[];
+  operationExistencePolicies?: AppliedOperationExistencePolicy[];
   /** Evidence and sources, to attribute parameter values in `review.md`. */
   ledgerSnapshot?: Pick<EvidenceLedgerSnapshot, 'sources' | 'evidence'>;
   postmanCollections: PostmanCollectionEvidence[];
@@ -209,6 +214,7 @@ export async function executeOperations(
     pluginDiagnostics,
     contracts,
     planningContracts,
+    operationExistencePolicies = [],
     ledgerSnapshot,
     postmanCollections,
     documentationRootByPage,
@@ -253,6 +259,12 @@ export async function executeOperations(
   const operationRunEvidence: OperationRunEvidence[] = [];
   const coverageOperations: CoverageOperation[] = [];
   const responseCatalogs = new Map<string, ResponseCatalogArtifact>();
+  const existenceByOperation = new Map(
+    operationExistencePolicies.map((decision) => [
+      decision.operationId,
+      decision,
+    ]),
+  );
 
   for (let index = 0; index < contracts.length; index++) {
     const contract = contracts[index];
@@ -345,6 +357,11 @@ export async function executeOperations(
       observedShape,
       documentedShape,
     });
+    const existence = existenceByOperation.get(
+      operationId(contract.endpoint.method, contract.endpoint.path),
+    );
+    const existenceFinding = operationExistenceFinding(existence);
+    if (existenceFinding) comparison.findings.push(existenceFinding);
     if (probePlan.blockedReason)
       comparison.unknowns.unshift(probePlan.blockedReason);
     comparison.unknowns.push(

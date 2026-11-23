@@ -11,6 +11,7 @@ import type {
 import { configuredSourceIdFor } from '../sources/configured.js';
 import type { ConfigurationIssue } from '../configuration/model.js';
 import type { ReconciliationResolution } from './planning.js';
+import type { ConfiguredOperationExistencePolicy } from './operation-existence.js';
 
 export type ReconciliationStage = 'planning' | 'resolved';
 
@@ -33,6 +34,7 @@ export interface ConfiguredReconciliationPolicy {
 
 export interface ReconciliationConfiguration {
   policies?: ConfiguredReconciliationPolicy[];
+  operationExistence?: ConfiguredOperationExistencePolicy[];
 }
 
 export const CONFIGURED_RULE_PREFIX = 'config:' as const;
@@ -111,6 +113,30 @@ export function validateReconciliationConfiguration(
         path: `${at}.prefer.sources`,
         message: 'Preferred sources must not repeat',
       });
+    }
+  }
+  const existencePolicies = configuration?.operationExistence ?? [];
+  if (existencePolicies.length > 1)
+    issues.push({
+      path: 'reconciliation.operationExistence',
+      message: 'At most one operation-existence policy may be configured',
+    });
+  for (const [index, policy] of existencePolicies.entries()) {
+    const at = `reconciliation.operationExistence.${index}`;
+    const references = new Set<string>();
+    for (const [sourceIndex, sourceId] of policy.referenceSources.entries()) {
+      if (!known.has(sourceId))
+        issues.push({
+          path: `${at}.referenceSources.${sourceIndex}`,
+          message: `Operation-existence policy references unknown source "${sourceId}"`,
+          suggestion: `Configured sources: ${[...known].join(', ') || 'none'}`,
+        });
+      if (references.has(sourceId))
+        issues.push({
+          path: `${at}.referenceSources.${sourceIndex}`,
+          message: `Reference source "${sourceId}" must not repeat`,
+        });
+      references.add(sourceId);
     }
   }
   return issues;

@@ -54,6 +54,9 @@ function table(headers: string[], rows: string[][]): string[] {
 
 export function buildRunReview(input: RunReviewInput): ReportText {
   const operations = input.inventory.operations;
+  const operationExistencePolicy = operations.find(
+    (operation) => operation.operationExistencePolicy,
+  )?.operationExistencePolicy;
   const highFindings = input.findings.findings.filter(
     (finding) => finding.severity === 'high',
   );
@@ -75,6 +78,11 @@ export function buildRunReview(input: RunReviewInput): ReportText {
     prose`- Pending decisions: **${pendingDecisions.length}**`,
     prose`- Response extraction gaps: **${extractionGaps.length}**`,
     prose`- Crawl failures: **${input.crawl.failures.length}**${input.crawl.truncated ? ' (crawl truncated)' : ''}`,
+    ...(operationExistencePolicy
+      ? [
+          prose`- Operation-existence policy: **${operationExistencePolicy.ruleId}**; reference sources: **${operationExistencePolicy.referenceSourceIds.join(', ')}**; outside disposition: **${operationExistencePolicy.disposition}**`,
+        ]
+      : []),
     '',
     prose`## Operations`,
     '',
@@ -95,6 +103,7 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           'Response extraction',
           'Corroboration',
           'Sources',
+          ...(operationExistencePolicy ? ['Reference policy'] : []),
           'Findings',
           'Pending decisions',
           'Readiness',
@@ -109,6 +118,13 @@ export function buildRunReview(input: RunReviewInput): ReportText {
           operation.responseExtractionCompleteness,
           operation.corroboration,
           operation.contributingSourceIds.join(', ') || '—',
+          ...(operationExistencePolicy
+            ? [
+                operation.operationExistencePolicy
+                  ? `${operation.operationExistencePolicy.membership} (${operation.operationExistencePolicy.disposition})`
+                  : '—',
+              ]
+            : []),
           String(operation.findingCount),
           String(operation.pendingDecisionCount),
           operation.readiness,

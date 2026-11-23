@@ -42,6 +42,11 @@ import {
   type PlanningContractProjection,
 } from '../reconciliation/planning.js';
 import { configuredPolicyResolver } from '../reconciliation/configured.js';
+import {
+  applyOperationExistencePlanningPolicy,
+  operationExistenceDecisions,
+  type AppliedOperationExistencePolicy,
+} from '../reconciliation/operation-existence.js';
 import { postmanCollectionSource } from '../sources/default-registry.js';
 import { configuredSourceReference } from '../sources/configured.js';
 import type {
@@ -106,6 +111,7 @@ export interface PlannedOperations extends CollectedEvidence {
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
   operationSetConflicts: OperationSetConflict[];
+  operationExistencePolicies: AppliedOperationExistencePolicy[];
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
   contracts: DocumentationContract[];
@@ -249,9 +255,21 @@ export async function planOperations(
   const claimGroups = buildClaimGroups(ledgerSnapshot.evidence);
   const sourceConflicts = findSourceConflicts(claimGroups);
   const configuredSourceIds = config.sources.map((source) => source.id);
+  const support = operationSupport(ledgerSnapshot, configuredSourceIds);
   const operationSetConflicts = findOperationSetConflicts(
-    operationSupport(ledgerSnapshot, configuredSourceIds),
+    support,
     configuredSourceIds,
+  );
+  const operationExistencePolicies = operationExistenceDecisions(
+    config.reconciliation?.operationExistence,
+    operationCandidates.map((candidate) => candidate.id),
+    support,
+  );
+  const existenceByOperation = new Map(
+    operationExistencePolicies.map((decision) => [
+      decision.operationId,
+      decision,
+    ]),
   );
   const planningPolicy = configuredOverridePolicy(
     ledgerSnapshot.evidence,
@@ -273,18 +291,21 @@ export async function planOperations(
   const uncoveredIds = new Set(
     uncoveredCandidates.map((candidate) => candidate.id),
   );
-  const contracts = operationCandidates.map((candidate, index) =>
-    withPlanningBlock(
-      applyAcceptancePolicy(
-        executionContract(candidate.contract, planningContracts[index]),
-        config,
-      ),
+  const contracts = operationCandidates.map((candidate, index) => {
+    let contract = applyAcceptancePolicy(
+      executionContract(candidate.contract, planningContracts[index]),
+      config,
+    );
+    const existence = existenceByOperation.get(candidate.id);
+    contract = applyOperationExistencePlanningPolicy(contract, existence);
+    return withPlanningBlock(
+      contract,
       candidate.id,
       uncoveredIds.has(candidate.id),
       ledgerSnapshot.evidence,
       log,
-    ),
-  );
+    );
+  });
   // A planning block is a planning decision, so the published projection must not call it executable.
   const publishedPlanningContracts = planningContracts.map(
     (projection, index) =>
@@ -312,6 +333,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
+    operationExistencePolicies,
     planningContracts: publishedPlanningContracts,
     coreArtifacts,
     contracts,

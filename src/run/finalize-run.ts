@@ -130,6 +130,7 @@ export async function finalizeRun(
     ledger: ledgerSnapshot,
     sourceConflicts,
     operationSetConflicts,
+    operationExistencePolicies: planned.operationExistencePolicies,
     planningContracts,
     resolvedContracts,
     coreArtifacts,
