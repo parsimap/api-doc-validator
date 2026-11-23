@@ -119,7 +119,8 @@ export type PlanningBlockCode =
   | 'CONCRETE_PATH'
   | 'PARAMETER_LOCATION_UNKNOWN'
   | 'NO_REQUEST_BODY_EVIDENCE'
-  | 'PARAMETER_VALUE_UNKNOWN';
+  | 'PARAMETER_VALUE_UNKNOWN'
+  | 'OUTSIDE_REFERENCE_SOURCES';
 
 export interface PlanningBlock {
   code: PlanningBlockCode;

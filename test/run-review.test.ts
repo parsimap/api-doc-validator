@@ -12,7 +12,7 @@ test('summarizes review blockers and links each operation to its evidence', () =
   const review = String(
     buildRunReview({
       inventory: {
-        schemaVersion: '1.3.0',
+        schemaVersion: '1.4.0',
         operations: [
           {
             operationId: 'operation:get:/items',
@@ -26,6 +26,12 @@ test('summarizes review blockers and links each operation to its evidence', () =
             findingCount: 1,
             highSeverityFindingCount: 1,
             pendingDecisionCount: 1,
+            operationExistencePolicy: {
+              ruleId: 'config:documented-operations',
+              referenceSourceIds: ['docs'],
+              disposition: 'finding',
+              membership: 'outside-reference-set',
+            },
             readiness: 'blocked',
             artifacts: {
               evidenceIndex: 'endpoints/get-items/evidence/index.json',
@@ -93,6 +99,8 @@ test('summarizes review blockers and links each operation to its evidence', () =
   assert.match(review, /\[open\]\(endpoints\/get-items\/review\.md\)/);
   assert.match(review, /single-source/);
   assert.match(review, /source:docs/);
+  assert.match(review, /Operation-existence policy/);
+  assert.match(review, /outside-reference-set \(finding\)/);
 });
 
 test('lists configured-source operation-set conflicts', () => {

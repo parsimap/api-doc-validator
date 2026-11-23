@@ -8,6 +8,8 @@ import {
   type ConfigurationIssue,
 } from './model.js';
 import { readinessConfigurationSchema } from './readiness.js';
+import { reconciliationSchema } from './reconciliation-schema.js';
+export { reconciliationSchema } from './reconciliation-schema.js';
 
 const stringList = {
   type: 'array',
@@ -142,18 +144,6 @@ const sourceSchema = {
   additionalProperties: false,
 } as const;
 
-const subjectMatchSchema = {
-  type: 'object',
-  minProperties: 1,
-  properties: {
-    subject: nonEmptyString,
-    operation: nonEmptyString,
-    kind: nonEmptyString,
-    property: { anyOf: [nonEmptyString, stringList] },
-  },
-  additionalProperties: false,
-} as const;
-
 const pluginSchema = {
   type: 'object',
   required: ['module'],
@@ -164,44 +154,6 @@ const pluginSchema = {
     secrets: { type: 'object', additionalProperties: { type: 'string' } },
     // setTimeout overflows above 2^31 - 1 ms and fires after 1 ms instead.
     timeoutMs: { type: 'integer', minimum: 1, maximum: 2_147_483_647 },
-  },
-  additionalProperties: false,
-} as const;
-
-export const reconciliationSchema = {
-  type: 'object',
-  properties: {
-    policies: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['id', 'match', 'prefer'],
-        properties: {
-          id: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' },
-          description: { type: 'string' },
-          match: subjectMatchSchema,
-          prefer: {
-            type: 'object',
-            minProperties: 1,
-            properties: {
-              sources: { type: 'array', minItems: 1, items: nonEmptyString },
-              modalities: {
-                type: 'array',
-                minItems: 1,
-                items: { enum: ['declared', 'observed', 'decided', 'derived'] },
-              },
-            },
-            additionalProperties: false,
-          },
-          stages: {
-            type: 'array',
-            minItems: 1,
-            items: { enum: ['planning', 'resolved'] },
-          },
-        },
-        additionalProperties: false,
-      },
-    },
   },
   additionalProperties: false,
 } as const;

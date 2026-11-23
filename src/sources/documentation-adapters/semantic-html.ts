@@ -342,6 +342,67 @@ function endpointBlockSegmentation(
   };
 }
 
+/**
+ * Segments the common reference-card shape that declares a method beside an absolute URL. These
+ * cards are identity declarations, not request examples: shell variables in another section are
+ * deliberately not expanded to manufacture a contract for them.
+ */
+function methodUrlCardSegmentation(
+  input: DocumentationPage,
+  apiBaseUrl: string | null | undefined,
+): PageSegmentation | undefined {
+  const $ = cheerio.load(input.html);
+  let allowedOrigin: string;
+  try {
+    allowedOrigin = new URL(apiBaseUrl ?? input.url).origin;
+  } catch {
+    return undefined;
+  }
+  const codeElements = $('code').toArray();
+  const cardIndexes = new Set<number>();
+  const operations = codeElements.flatMap((element, index) => {
+    const raw = $(element).text().trim();
+    if (!/^https?:\/\/\S+$/i.test(raw)) return [];
+    const method = $(element).prev().text().trim();
+    if (!HTTP_METHODS.has(method)) return [];
+    let path: string;
+    try {
+      const url = new URL(raw);
+      if (url.origin !== allowedOrigin) return [];
+      path = url.pathname;
+    } catch {
+      return [];
+    }
+    if (!path.startsWith('/') || /[<>]/.test(path)) return [];
+    const endpoint = {
+      method,
+      path,
+      source: 'html:method-url-card',
+    };
+    cardIndexes.add(index);
+    return [
+      {
+        endpoint,
+        ownsRequest: (request: RequestInput) =>
+          requestMatchesEndpoint(request, endpoint, undefined),
+      },
+    ];
+  });
+  const unique = new Map(
+    operations.map((operation) => [
+      operationId(operation.endpoint.method, operation.endpoint.path),
+      operation,
+    ]),
+  );
+  if (!unique.size) return undefined;
+  for (const index of cardIndexes) $(codeElements[index]).remove();
+  return {
+    operations: [...unique.values()],
+    shared: { ...input, html: $.html() },
+    sharedPage: true,
+  };
+}
+
 /** Reports page sections attributed to operations as shared evidence, if any were. */
 function sharedSectionDiagnostic(
   contracts: readonly PageContract[],
@@ -447,6 +508,16 @@ function structuredDiagnostics(
     const partial = unparsedRequestBlocks.filter(
       (block) => block.unparsedRequestCommands?.length,
     );
+    const commandHints = unparsedRequestBlocks.flatMap((block) =>
+      [
+        ...String(block.text ?? '').matchAll(
+          /^\s*([A-Za-z_][\w-]*)\s*\(\)\s*\{/gm,
+        ),
+      ].map((match) => ({
+        codeBlockIndex: block.index ?? -1,
+        command: match[1],
+      })),
+    );
     diagnostics.push({
       code: 'REQUEST_EXAMPLE_UNPARSED',
       severity: 'warning',
@@ -461,6 +532,7 @@ function structuredDiagnostics(
         codeBlockIndexes: unparsedRequestBlocks.map(
           (block) => block.index ?? -1,
         ),
+        ...(commandHints.length ? { commandHints } : {}),
         ...(partial.length
           ? {
               unparsedRequestCommands: partial.map((block) => ({
@@ -625,8 +697,20 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       { apiBaseUrl: context.apiBaseUrl },
     );
     const blocks = endpointBlockSegmentation(prepared.page, settings);
+    const detectedCards = blocks.segmentation
+      ? undefined
+      : methodUrlCardSegmentation(prepared.page, context.apiBaseUrl);
+    const cardlessContract = detectedCards?.shared
+      ? extractPreparedDocumentationPage(detectedCards.shared, settings, {
+          apiBaseUrl: context.apiBaseUrl,
+        })
+      : undefined;
+    const cards = cardlessContract?.sampleRequests?.length
+      ? undefined
+      : detectedCards;
     const segmentation =
       blocks.segmentation ??
+      cards ??
       requestExampleSegmentation(
         prepared.page,
         wholeContract,
@@ -637,6 +721,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
       : [wholeContract];
     const sharedPage = segmentation?.sharedPage ?? false;
     const blockCount = blocks.segmentation?.operations.length ?? 0;
+    const cardCount = cards?.operations.length ?? 0;
     const diagnostics: ExtractionDiagnostic[] = [];
     const evidence: EvidenceItem[] = [];
     const candidates: ExtractionResult['operationCandidates'] = [];
@@ -681,6 +766,15 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         message: `${blockCount} explicit endpoint blocks were extracted independently.`,
         sourceId: source.id,
         details: { operationCount: blockCount },
+      });
+    }
+    if (cardCount) {
+      diagnostics.push({
+        code: 'METHOD_URL_CARDS',
+        severity: 'info',
+        message: `${cardCount} method-and-URL card(s) were extracted as operation identities.`,
+        sourceId: source.id,
+        details: { operationCount: cardCount },
       });
     }
     // Every contract on a shared page reads the same sections, so page diagnostics are reported once.
@@ -742,24 +836,15 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
           suggestion:
             'Provide explicit endpoint evidence or use a documentation adapter for this format.',
         });
-      } else if (!contract.isEndpointPage) {
-        diagnostics.push({
-          code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',
-          severity: 'warning',
-          message:
-            'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
-          sourceId: source.id,
-          operationId: operationId(
-            contract.endpoint.method,
-            contract.endpoint.path,
-          ),
-        });
       } else {
         const operation = operationId(
           contract.endpoint.method,
           contract.endpoint.path,
         );
-        if (candidates.some((candidate) => candidate.id === operation)) {
+        const duplicate = candidates.some(
+          (candidate) => candidate.id === operation,
+        );
+        if (duplicate) {
           diagnostics.push({
             code: 'DUPLICATE_OPERATION_BLOCK',
             severity: 'warning',
@@ -788,6 +873,21 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
             String(contract.endpoint.evidence?.source ?? 'endpoint'),
           ),
         );
+        if (!contract.isEndpointPage) {
+          diagnostics.push({
+            code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',
+            severity: 'warning',
+            message:
+              'An endpoint identity was found, but no supporting request, parameter, or response evidence was extracted.',
+            sourceId: source.id,
+            operationId: operationId(
+              contract.endpoint.method,
+              contract.endpoint.path,
+            ),
+          });
+          diagnostics.push(...contractDiagnostics);
+          continue;
+        }
         if (contract.service)
           evidence.push(
             evidenceItem(

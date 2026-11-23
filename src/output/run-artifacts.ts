@@ -53,12 +53,14 @@ import {
   DECISIONS_CATALOG_SCHEMA_PATH,
   RELEASE_READINESS_SCHEMA_PATH,
   INVENTORY_SCHEMA_VERSION,
+  INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
 import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
 import { collectSecrets } from '../redact.js';
 import type { PlanningBlock } from '../contracts/documentation-contract.js';
+import type { AppliedOperationExistencePolicy } from '../reconciliation/operation-existence.js';
 import type {
   CrawlResult,
   ReportEntry,
@@ -101,6 +103,10 @@ export interface InventoryEntry {
   highSeverityFindingCount: number;
   pendingDecisionCount: number;
   planningBlock?: PlanningBlock;
+  operationExistencePolicy?: Omit<
+    AppliedOperationExistencePolicy,
+    'operationId' | 'evidenceIds' | 'supportingSourceIds'
+  >;
   readiness: InventoryReadiness;
   artifacts: {
     planningContract?: string;
@@ -118,7 +124,9 @@ export interface InventoryEntry {
 }
 
 export interface InventoryArtifact {
-  schemaVersion: typeof INVENTORY_SCHEMA_VERSION;
+  schemaVersion:
+    | typeof INVENTORY_SCHEMA_VERSION
+    | typeof INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION;
   operations: InventoryEntry[];
 }
 
@@ -129,6 +137,7 @@ export interface RunArtifactInput {
   ledger: EvidenceLedgerSnapshot;
   sourceConflicts: SourceConflict[];
   operationSetConflicts: OperationSetConflict[];
+  operationExistencePolicies?: AppliedOperationExistencePolicy[];
   planningContracts: PlanningContractProjection[];
   resolvedContracts: ResolvedContractProjection[];
   coreArtifacts: CoreArtifactReferences;
@@ -209,6 +218,7 @@ function inventoryEntry(
   entry: ReportEntry,
   supportingSources: ReadonlyMap<string, string[]>,
   coreArtifacts?: CoreArtifactReferences,
+  operationExistence?: ReadonlyMap<string, AppliedOperationExistencePolicy>,
 ): InventoryEntry {
   const method = entry.report.operation?.method;
   const endpointPath = entry.report.operation?.path;
@@ -217,6 +227,7 @@ function inventoryEntry(
       ? operationId(method, endpointPath)
       : `operation:unknown:${entry.slug}`;
   const contributingSourceIds = supportingSources.get(id) ?? [];
+  const policy = operationExistence?.get(id);
   return {
     operationId: id,
     slug: entry.slug,
@@ -237,8 +248,29 @@ function inventoryEntry(
       (decision) => decision.status === 'pending',
     ).length,
     ...planningBlockField(entry),
+    ...(policy
+      ? {
+          operationExistencePolicy: {
+            ruleId: policy.ruleId,
+            referenceSourceIds: policy.referenceSourceIds,
+            disposition: policy.disposition,
+            membership: policy.membership,
+          },
+        }
+      : {}),
     readiness: 'not-evaluated',
     artifacts: operationArtifactReferences(entry, id, coreArtifacts),
+  };
+}
+
+function manifestReconciliation(
+  config: ResolvedValidatorConfig,
+): NonNullable<ResolvedValidatorConfig['reconciliation']> {
+  return {
+    policies: config.reconciliation?.policies ?? [],
+    ...(config.reconciliation?.operationExistence
+      ? { operationExistence: config.reconciliation.operationExistence }
+      : {}),
   };
 }
 
@@ -252,6 +284,7 @@ export function buildInventory(
   },
   coreArtifacts?: CoreArtifactReferences,
   configuredSourceIds: readonly string[] = [],
+  operationExistencePolicies: readonly AppliedOperationExistencePolicy[] = [],
 ): InventoryArtifact {
   const supportingSources = new Map(
     operationSupport(ledger, configuredSourceIds).map((support) => [
@@ -259,10 +292,23 @@ export function buildInventory(
       support.sourceIds,
     ]),
   );
+  const operationExistence = new Map(
+    operationExistencePolicies.map((decision) => [
+      decision.operationId,
+      decision,
+    ]),
+  );
   return {
-    schemaVersion: INVENTORY_SCHEMA_VERSION,
+    schemaVersion: operationExistencePolicies.length
+      ? INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION
+      : INVENTORY_SCHEMA_VERSION,
     operations: entries.map((entry) =>
-      inventoryEntry(entry, supportingSources, coreArtifacts),
+      inventoryEntry(
+        entry,
+        supportingSources,
+        coreArtifacts,
+        operationExistence,
+      ),
     ),
   };
 }
@@ -429,7 +475,7 @@ function manifest(
           acquired: false,
         }),
       ),
-      reconciliation: { policies: input.config.reconciliation?.policies ?? [] },
+      reconciliation: manifestReconciliation(input.config),
       readiness: input.config.readiness ?? {},
       selectedPages: input.config.pages,
       maxPages: input.config.maxPages,
@@ -454,7 +500,7 @@ function manifest(
     })),
     schemaVersions: {
       manifest: MANIFEST_SCHEMA_VERSION,
-      inventory: INVENTORY_SCHEMA_VERSION,
+      inventory: inventory.schemaVersion,
       sources: SOURCE_REGISTRY_ARTIFACT_VERSION,
       evidenceLedger: EVIDENCE_LEDGER_ARTIFACT_VERSION,
       claimGroups: CLAIM_GROUPS_ARTIFACT_VERSION,
@@ -586,6 +632,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
     input.ledger,
     input.coreArtifacts,
     (input.config.sources ?? []).map((source) => source.id),
+    input.operationExistencePolicies,
   );
   const maps = sourceMaps(input, inventory);
   const mapByOperation = new Map(

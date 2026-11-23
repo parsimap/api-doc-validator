@@ -82,12 +82,40 @@ function sensitiveName(value: OptionalScalar): boolean {
   return SENSITIVE_KEY.test(name) || SENSITIVE_PARAMETER_NAME.test(name);
 }
 
+/**
+ * The end of a credential value embedded in prose or markup. URL punctuation remains part of the
+ * value unless it is unambiguously closing the surrounding syntax; encoded punctuation is never a
+ * boundary. This keeps the replacement narrow without leaving the tail of a valid URL value behind.
+ */
+function credentialAssignmentEnd(value: string, start: number): number {
+  const boundary = value
+    .slice(start)
+    .search(
+      /[&#;]|\s|<(?=(?:\/?[A-Za-z]|!)[^<>]*>)|["'](?=$|[\s,}\]>])|\)(?=$|\s|\])|`(?=$|\s)|\\(?=["'](?:$|[\s,}\]>]))/,
+    );
+  return boundary < 0 ? value.length : start + boundary;
+}
+
 function redactCredentialAssignments(value: string): string {
-  return String(value).replace(
-    /(^|[?&;])([^=?&;#\s]+)=([^&#;\s]*)/gm,
-    (match, prefix, name) =>
-      sensitiveName(name) ? `${prefix}${name}=%5BREDACTED%5D` : match,
-  );
+  const text = String(value);
+  const assignment = /(^|[?&;])([^=?&;#\s]+)=/gm;
+  let output = '';
+  let cursor = 0;
+  for (
+    let match = assignment.exec(text);
+    match;
+    match = assignment.exec(text)
+  ) {
+    const start = match.index + match[0].length;
+    const end = credentialAssignmentEnd(text, start);
+    output += text.slice(cursor, match.index);
+    output += sensitiveName(match[2])
+      ? `${match[1]}${match[2]}=%5BREDACTED%5D`
+      : text.slice(match.index, end);
+    cursor = end;
+    assignment.lastIndex = end;
+  }
+  return output + text.slice(cursor);
 }
 
 /**

@@ -2,6 +2,7 @@ type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
 export const INVENTORY_SCHEMA_VERSION = '1.3.0' as const;
+export const INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION = '1.4.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.2.0' as const;
@@ -101,7 +102,12 @@ export const inventorySchema: JsonSchema = {
   type: 'object',
   required: ['schemaVersion', 'operations'],
   properties: {
-    schemaVersion: { const: INVENTORY_SCHEMA_VERSION },
+    schemaVersion: {
+      enum: [
+        INVENTORY_SCHEMA_VERSION,
+        INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION,
+      ],
+    },
     operations: {
       type: 'array',
       items: {
@@ -158,6 +164,7 @@ export const inventorySchema: JsonSchema = {
                   'PARAMETER_LOCATION_UNKNOWN',
                   'NO_REQUEST_BODY_EVIDENCE',
                   'PARAMETER_VALUE_UNKNOWN',
+                  'OUTSIDE_REFERENCE_SOURCES',
                 ],
               },
               reason: nonEmptyString,
@@ -166,6 +173,29 @@ export const inventorySchema: JsonSchema = {
                 minItems: 1,
                 uniqueItems: true,
                 items: nonEmptyString,
+              },
+            },
+            additionalProperties: false,
+          },
+          operationExistencePolicy: {
+            type: 'object',
+            required: [
+              'ruleId',
+              'referenceSourceIds',
+              'disposition',
+              'membership',
+            ],
+            properties: {
+              ruleId: { type: 'string', pattern: '^config:.+' },
+              referenceSourceIds: {
+                type: 'array',
+                minItems: 1,
+                uniqueItems: true,
+                items: nonEmptyString,
+              },
+              disposition: { enum: ['list', 'do-not-plan', 'finding'] },
+              membership: {
+                enum: ['inside-reference-set', 'outside-reference-set'],
               },
             },
             additionalProperties: false,
@@ -207,6 +237,23 @@ export const inventorySchema: JsonSchema = {
       },
     },
   },
+  oneOf: [
+    {
+      properties: {
+        schemaVersion: { const: INVENTORY_SCHEMA_VERSION },
+        operations: {
+          items: { not: { required: ['operationExistencePolicy'] } },
+        },
+      },
+    },
+    {
+      properties: {
+        schemaVersion: {
+          const: INVENTORY_OPERATION_EXISTENCE_SCHEMA_VERSION,
+        },
+      },
+    },
+  ],
   additionalProperties: false,
 };
 

@@ -110,11 +110,11 @@ test('publishes run-level schemas from their independent artifact versions', () 
       .schemaVersion.const,
     '1.1.0',
   );
-  // Inventory 1.3.0 adds planning-block codes for operations whose evidence cannot plan a safe request.
-  assert.equal(
-    (inventorySchema.properties as Record<string, { const?: string }>)
-      .schemaVersion.const,
-    '1.3.0',
+  // Inventory 1.4.0 adds opt-in operation-existence policy state; policy-free runs retain 1.3.0.
+  assert.deepEqual(
+    (inventorySchema.properties as Record<string, { enum?: readonly string[] }>)
+      .schemaVersion.enum,
+    ['1.3.0', '1.4.0'],
   );
   assert.equal(
     (evidenceIndexSchema.properties as Record<string, { const?: string }>)

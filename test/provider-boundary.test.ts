@@ -14,6 +14,7 @@ import {
   executionContract,
   projectPlanningContract,
 } from '../src/reconciliation/planning.js';
+import { uncoveredIdentityCandidates } from '../src/run/uncovered-identities.js';
 
 interface TestHandler {
   name: string;
@@ -588,6 +589,62 @@ test('extracts explicit operation containers as independent candidates from one 
       ),
     );
   }
+});
+
+test('keeps method-and-URL card identities when a shared shell script is not parseable', async () => {
+  const result = await createDefaultProviderRegistry().extract(
+    htmlDocumentationSource({
+      url: 'https://api.example.test/docs/jobs',
+      contentType: 'text/html',
+      html: `<main><h1>Jobs</h1>
+      <h2>Code samples</h2>
+      <pre class="language-bash"><code>API_URL='https://api.example.test/jobs'
+API_KEY='YOUR_API_KEY'
+submit_job() {
+  curl --request POST --data-binary "$1" "$API_URL?key=$API_KEY"
+}
+check_job() {
+  curl --get --data-urlencode "key=$API_KEY" --data-urlencode "job_id=$1" "$API_URL"
+}</code></pre>
+      <section><header><div><span>POST</span><code>https://api.example.test/jobs?key={token}</code></div></header></section>
+      <section><header><div><span>GET</span><code>https://api.example.test/jobs?key={token}&amp;job_id={job_id}</code></div></header></section>
+      </main>`,
+    }),
+    '2026-11-23T08:00:00.000Z',
+  );
+
+  assert.deepEqual(result.operationCandidates, []);
+  const listed = uncoveredIdentityCandidates(
+    result.evidence,
+    [result.source],
+    result.operationCandidates,
+  );
+  assert.deepEqual(
+    listed.map((candidate) => candidate.id),
+    ['operation:get:/jobs', 'operation:post:/jobs'],
+  );
+  assert.ok(
+    listed.every(
+      (candidate) =>
+        candidate.contract.planningBlock?.code ===
+        'OPERATION_CONTRACT_UNAVAILABLE',
+    ),
+  );
+  assert.deepEqual(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'METHOD_URL_CARDS',
+    )?.details,
+    { operationCount: 2 },
+  );
+  assert.deepEqual(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'REQUEST_EXAMPLE_UNPARSED',
+    )?.details?.commandHints,
+    [
+      { codeBlockIndex: 0, command: 'submit_job' },
+      { codeBlockIndex: 0, command: 'check_job' },
+    ],
+  );
 });
 
 test('normalizes Postman collections through the provider boundary without creating operations', async () => {

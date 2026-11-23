@@ -58,3 +58,82 @@ test('runValidation executes every stage directly without spawning the CLI', asy
     'dry-run',
   );
 });
+
+test('operation-existence policy keeps every operation but blocks one outside its reference union', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'validator-existence-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const docsContract = path.join(root, 'docs-contract.json');
+  const collectionContract = path.join(root, 'collection-contract.json');
+  const outputDir = path.join(root, 'output');
+  const configPath = path.join(root, 'validator.config.json');
+  await fs.writeFile(
+    docsContract,
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [{ endpoint: { method: 'GET', path: '/documented' } }],
+    }),
+  );
+  await fs.writeFile(
+    collectionContract,
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [
+        { endpoint: { method: 'GET', path: '/documented' } },
+        { endpoint: { method: 'POST', path: '/collection-only' } },
+      ],
+    }),
+  );
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      outputDir,
+      dryRun: true,
+      apiBaseUrl: 'https://api.example.test/',
+      sources: [
+        { id: 'docs', kind: 'manual/contract', location: docsContract },
+        {
+          id: 'collection',
+          kind: 'manual/contract',
+          location: collectionContract,
+        },
+      ],
+      reconciliation: {
+        operationExistence: [
+          {
+            id: 'documented-operations',
+            referenceSources: ['docs'],
+            outsideReferenceSources: 'do-not-plan',
+          },
+        ],
+      },
+    }),
+  );
+
+  const config = await loadConfig(configPath, {});
+  await runValidation(config);
+  const inventory = JSON.parse(
+    await fs.readFile(path.join(outputDir, 'inventory.json'), 'utf8'),
+  );
+  assert.equal(inventory.schemaVersion, '1.4.0');
+  assert.deepEqual(
+    inventory.operations.map(
+      (operation: {
+        operationId: string;
+        planningBlock?: { code?: string };
+        operationExistencePolicy?: { membership?: string };
+      }) => [
+        operation.operationId,
+        operation.planningBlock?.code ?? null,
+        operation.operationExistencePolicy?.membership,
+      ],
+    ),
+    [
+      ['operation:get:/documented', null, 'inside-reference-set'],
+      [
+        'operation:post:/collection-only',
+        'OUTSIDE_REFERENCE_SOURCES',
+        'outside-reference-set',
+      ],
+    ],
+  );
+});
