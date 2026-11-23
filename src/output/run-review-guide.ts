@@ -3,7 +3,7 @@ import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 
 /**
  * The summary lines of the `Extraction coverage` section. Each line names what it counts, so the
- * reader can tell source inputs from discovered operations and warnings from failures.
+ * reader can tell source inputs from discovered operations, and extraction diagnostics from failures.
  */
 export function extractionCoverageSummary(
   totals: ExtractionCoverageArtifact['totals'],
@@ -12,7 +12,7 @@ export function extractionCoverageSummary(
     prose`Extraction coverage measures how well the validator understood the sources, not whether the API passed. Validation results and release readiness are reported above.`,
     '',
     prose`- Source inputs: **${totals.inputs}** (${totals.inputsWithOperations} yielded at least one operation)`,
-    prose`- Inputs with extraction warnings: **${totals.inputsNeedingAttention}** (includes inputs that document no endpoint, such as overview pages)`,
+    prose`- Inputs with warning or error diagnostics: **${totals.inputsNeedingAttention}** (includes inputs that document no endpoint, such as overview pages)`,
     prose`- Parameter sections of the ${totals.operations} operation(s): **${totals.parameters.complete}** complete, **${totals.parameters.partial}** partial, **${totals.parameters.unavailable}** unavailable`,
     prose`- Response sections of the ${totals.operations} operation(s): **${totals.responses.complete}** complete, **${totals.responses.partial}** partial, **${totals.responses.unavailable}** unavailable`,
     prose`- Documented response field paths: **${totals.responseFields.explicit}** explicit, **${totals.responseFields.structural}** structural, **${totals.responseFields.unresolved}** unresolved`,
@@ -30,7 +30,7 @@ const RESULT_TERMS: ReportText[] = [
 
 const COVERAGE_TERMS: ReportText[] = [
   prose`- **Source inputs** are the pages, files, or collections read from the configured sources. **Operations** are the method-and-path endpoints discovered in them. An input can document several operations or none.`,
-  prose`- **Extraction warnings** are diagnostics about content the validator could not read with confidence. Overview and index pages often have them because they document no endpoint; [extraction-coverage.json](extraction-coverage.json) lists each input's diagnostics and suggested fixes.`,
+  prose`- **Warning or error diagnostics** report content the validator could not read with confidence, or could not read at all; informational diagnostics are not counted. Overview and index pages often have them because they document no endpoint; [extraction-coverage.json](extraction-coverage.json) lists each input's diagnostics and suggested fixes.`,
   prose`- A section is **complete** when the source documents it in a form the validator read fully, **partial** when it read only part of it or the source does not claim completeness, and **unavailable** when it found none.`,
   prose`- A response field path is **explicit** when the documentation writes it out, such as \`items[].id\`, **structural** when it comes from nesting in the page markup, and **unresolved** when neither shows where the field sits. Unresolved paths are not used to infer undocumented output.`,
   prose`- A **reproducible baseline** is a request the validator could build from documented examples or example values for every required parameter. Probes are compared with it, so an operation without one cannot be fully tested.`,
