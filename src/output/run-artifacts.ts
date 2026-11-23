@@ -28,6 +28,10 @@ import {
   type ReleaseReadinessArtifact,
 } from './release-readiness.js';
 import { buildRunReview } from './run-review.js';
+import {
+  operationValidationResult,
+  type OperationValidationResult,
+} from './validation-result.js';
 import { buildSourceMap, type SourceMapArtifact } from './source-map.js';
 import type { ExtractionCoverageArtifact } from './extraction-coverage.js';
 import {
@@ -78,8 +82,7 @@ export {
 } from './artifact-schemas.js';
 export const TOOL_VERSION = '0.4.0' as const;
 
-export type InventoryValidationResult =
-  'pass' | 'fail' | 'indeterminate' | 'execution-error' | 'not-run';
+export type InventoryValidationResult = OperationValidationResult;
 export type InventoryReadiness =
   'candidate-ready' | 'review-required' | 'blocked' | 'not-evaluated';
 
@@ -144,25 +147,9 @@ export interface RunArtifactInput {
 }
 
 function executionOverall(entry: ReportEntry): InventoryValidationResult {
-  const executions = Array.isArray(entry.report.executions)
-    ? entry.report.executions
-    : [];
-  const results = executions
-    .map((execution) => {
-      const result = execution.result;
-      return result && typeof result === 'object' && 'overall' in result
-        ? String(result.overall)
-        : undefined;
-    })
-    .filter(Boolean);
-  if (!results.length || results.every((result) => result === 'not-run'))
-    return 'not-run';
-  if (results.includes('fail')) return 'fail';
-  if (results.includes('execution-error')) return 'execution-error';
-  // A case that was never run leaves the operation untested, not passed.
-  if (results.includes('indeterminate') || results.includes('not-run'))
-    return 'indeterminate';
-  return 'pass';
+  return operationValidationResult(
+    Array.isArray(entry.report.executions) ? entry.report.executions : [],
+  );
 }
 
 function corroboration(

@@ -10,6 +10,7 @@ import {
   type ReviewParameter,
 } from './output/review-parameters.js';
 import { packageLink } from './output/markdown-links.js';
+import { endpointOutcomeLines } from './output/review-outcome.js';
 import {
   sourceConflictLines,
   type ReviewSourceConflict,
@@ -101,8 +102,10 @@ interface ReviewExecution {
     httpStatus?: number;
     acceptance?: string;
     applicationStatus?: JsonValue;
+    expectedAcceptance?: string;
     expectation?: string;
     overall?: string;
+    reason?: string;
   };
   evidenceRef?: string;
   structuralChanges?: {
@@ -147,7 +150,12 @@ export function reviewMarkdown(
     '',
     `- Documentation: ${report.documentationUrl}`,
     `- Endpoint: \`${openapiInput.operation?.method ?? '?'} ${openapiInput.operation?.path ?? '?'}\``,
-    `- Pending decisions: **${(openapiInput.decisions ?? []).filter((decision) => decision.status === 'pending').length}**`,
+    ...endpointOutcomeLines(
+      report.executions ?? [],
+      (openapiInput.decisions ?? []).filter(
+        (decision) => decision.status === 'pending',
+      ).length,
+    ),
     `- Response extraction completeness: **${report.sourceCompleteness?.responses?.status ?? 'unknown'}**`,
     '',
     '## Contract',

@@ -16,7 +16,9 @@ test('an empty review states that each section has nothing to show', () => {
       '',
       '- Documentation: undefined',
       '- Endpoint: `? ?`',
-      '- Pending decisions: **0**',
+      '- Validation: **not-run** (no request was executed)',
+      '- Release readiness: evaluated for the whole run; see this operation in [run-review.md](../../run-review.md) and its gates in [release-readiness.json](../../release-readiness.json).',
+      '- Pending decisions: **0** (questions for a human reviewer; independent of validation failures and source conflicts)',
       '- Response extraction completeness: **unknown**',
       '',
       '## Contract',
@@ -139,7 +141,10 @@ test('parameter, field, and execution tables fill missing cells with placeholder
 test('binary responses name their media type and format, with fallbacks', () => {
   const binary = (
     body: NonNullable<ReviewOpenApiInput['responseSchema']>['body'],
-  ) => reviewMarkdown({ responseSchema: { body } }, {}).split('\n')[13];
+  ) =>
+    reviewMarkdown({ responseSchema: { body } }, {})
+      .split('\n')
+      .find((line) => line.startsWith('Binary response:'));
   assert.equal(
     binary({ mediaTypes: ['image/png', 'image/jpeg'], format: 'binary' }),
     'Binary response: `image/png, image/jpeg` (binary).',
@@ -260,7 +265,7 @@ test('verified behavior, structural changes, findings, conflicts, and decisions 
   );
   const lines = lineSet(markdown);
   for (const expected of [
-    '- Pending decisions: **1**',
+    '- Pending decisions: **1** (questions for a human reviewer; independent of validation failures and source conflicts)',
     '- **unverified**: when `{"mode":"x"}`, `assertion undefined` (not tested)',
     '- **confirmed**: when `{"mode":"y"}`, `items.length 0` (`e1`)',
     '- **confirmed**: Sorted (`e2`, `e3`)',
@@ -357,4 +362,42 @@ test('a source conflict keeps falsy values and cannot break out of its code span
     '  - Values only in Postman: `""`, ``a`b``, `` `x` ``, `line1 ## injected`',
   ]);
   assert.ok(!lines.includes('## injected'));
+});
+
+test('the review header shows the validation result and the executions that decide it', () => {
+  const failing = (id: string) => ({
+    id,
+    result: {
+      httpStatus: 200,
+      acceptance: 'accepted',
+      expectedAcceptance: 'rejected',
+      applicationStatus: 'OK',
+      overall: 'fail',
+      reason: 'Expected rejection.',
+    },
+    evidenceRef: `evidence/executions/${id}.json`,
+  });
+  const report: ReviewReport = {
+    executions: [
+      { id: 'baseline', result: { httpStatus: 200, overall: 'pass' } },
+      failing('invalid-enum-search-precision-sentinel'),
+    ],
+  };
+  const lines = reviewMarkdown({}, report).split('\n');
+  const header = lines.slice(lines.indexOf('- Endpoint: `? ?`') + 1);
+  assert.deepEqual(header.slice(0, 2), [
+    '- Validation: **fail** (at least one execution contradicted the documented behavior)',
+    '  - `invalid-enum-search-precision-sentinel`: expected `rejected`, observed `accepted` (HTTP 200, application status `OK`). Expected rejection. Evidence: [evidence/executions/invalid-enum-search-precision-sentinel.json](evidence/executions/invalid-enum-search-precision-sentinel.json)',
+  ]);
+  assert.match(
+    header[2],
+    /^- Release readiness: .*\(\.\.\/\.\.\/run-review\.md\)/,
+  );
+
+  const many = reviewMarkdown(
+    {},
+    { executions: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(failing) },
+  ).split('\n');
+  assert.equal(many.filter((line) => line.startsWith('  - `')).length, 5);
+  assert.ok(many.includes('  - 2 more in the execution summary below.'));
 });
