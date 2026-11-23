@@ -1247,6 +1247,19 @@ test('a page operation sharing its sections runs with what the page settles, and
     groups.get('operation:post:/api/items#parameter:unknown:id:location'),
     'unresolved',
   );
+  // Each endpoint review states the same validation result as the inventory.
+  for (const operation of inventory.operations) {
+    const endpointReview = await fs.readFile(
+      path.join(outputDir, operation.artifacts.review),
+      'utf8',
+    );
+    assert.ok(
+      endpointReview.includes(
+        `- Validation: **${operation.validationResult}** (`,
+      ),
+      operation.operationId,
+    );
+  }
   const readiness = await readJson(
     path.join(outputDir, 'release-readiness.json'),
   );

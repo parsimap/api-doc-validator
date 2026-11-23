@@ -13,7 +13,7 @@ export interface ReviewSourceConflict {
 }
 
 /** Text on one line: a value with line breaks must not start new Markdown blocks. */
-function singleLine(text: string): string {
+export function singleLine(text: string): string {
   return text.replace(/\r\n?|\n/g, ' ');
 }
 
