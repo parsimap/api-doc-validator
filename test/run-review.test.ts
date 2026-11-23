@@ -473,6 +473,7 @@ test('an input with only error diagnostics is counted under the diagnostics labe
     /- Inputs with warning or error diagnostics: \*\*1\*\* /,
   );
   assert.doesNotMatch(review, /extraction warnings/i);
+});
 
 test('the operations table names the readiness gates that block each operation', () => {
   const entry = (method: string, path: string) => ({
