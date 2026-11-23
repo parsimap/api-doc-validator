@@ -252,7 +252,7 @@ Unresolved Postman path variables are treated as one-segment wildcards during ma
 
 Postman query evidence is collected from both structured Postman URL data and raw URLs. Explicit literal lists in Postman parameter descriptions such as `Values: json, csv, xml` are also retained as supporting evidence. Parameter-set differences and Postman values outside documented enums are reported as source conflicts, not automatically treated as contract truth.
 
-A Postman request that matches no documented operation is not dropped. Like any operation that a source identifies but no source supplies a contract for, it is listed without planned requests; see [Operations without a contract](#operations-without-a-contract).
+A Postman request that matches no documented operation is not dropped. Like any operation that a source identifies but no source supplies a contract for, it is listed, and a request is planned only when its evidence is safe to send; see [Operations without a contract](#operations-without-a-contract).
 
 Each endpoint report's `postman` object tells the three cases apart:
 
@@ -266,14 +266,27 @@ A matched summary also carries `rawPaths`, `resolvedPath` and any `parameterDiff
 
 ### Operations without a contract
 
-Any source can identify an operation by method and path without supplying its contract. A Postman request may match no documented operation. A documentation page may show a request example for a path it does not otherwise document, or an endpoint block may show an example for another operation. The same rule applies to every source kind: the operation is listed, not dropped, and no request is planned or sent for it.
+Any source can identify an operation by method and path without supplying its contract. A Postman request may match no documented operation. A documentation page may show a request example for a path it does not otherwise document, or an endpoint block may show an example for another operation. The same rule applies to every source kind: the operation is listed, not dropped, and its contract is projected from the reconciled evidence that describes it, such as the query parameters, examples, and allowed values in a Postman request.
 
-- `inventory.json` gives it a `planningBlock` with the code `OPERATION_CONTRACT_UNAVAILABLE`, the reason, and the IDs of the sources that identify it.
-- `run-review.md` lists it under `Operations without a contract`.
-- Its probe plan has no cases, and its `blockedReason` repeats the reason.
+A request is planned for such an operation only when that projection is safe to send. Otherwise the operation gets a `planningBlock`, and no request is planned or sent for it, even with `allowWriteMethods`:
+
+| `planningBlock.code` | When |
+|---|---|
+| `CONCRETE_PATH` | A path segment looks like a concrete value rather than a template, such as `42`, a UUID, a hex ID, `:id` or `<id>`. This rule applies to every operation, documented ones included. |
+| `PARAMETER_LOCATION_UNKNOWN` | The sources do not settle where a parameter goes, for example because two sources state different locations. |
+| `NO_REQUEST_BODY_EVIDENCE` | The operation takes request-body fields or uses `POST`, `PUT`, or `PATCH`. No source supplies request-body evidence for an operation without a contract, and request bodies are not synthesized. |
+| `OPERATION_CONTRACT_UNAVAILABLE` | The evidence describes no parameters at all. |
+
+For a blocked operation:
+
+- `inventory.json` gives the code, the reason, and the IDs of the sources that identify it.
+- `run-review.md` lists it under `Operations not planned`, with the code.
+- Its probe plan has no cases, and its `blockedReason` gives the full reason.
 - Release readiness treats it like any operation that was not run: `review-required`.
 
-An identity whose path is a concrete example of a documented template, such as `/items/42` for `/items/{id}`, belongs to that documented operation and is not listed separately. Other concrete paths are listed as written, never turned into templates. To validate a listed operation, document it with its own parameter and response sections (for example, with `html.endpointSelector`), or supply a contract file for it.
+A planned operation without a contract is executed like a documented one. `allowWriteMethods` still applies on its own, and its `corroboration` shows how many configured sources identify it.
+
+An identity whose path is a concrete example of a documented template, such as `/items/42` for `/items/{id}`, belongs to that documented operation and is not listed separately. Other concrete paths are listed as written, never turned into templates. To validate a blocked operation, document it with its own parameter and response sections (for example, with `html.endpointSelector`), or supply a contract file for it.
 
 ### Operation corroboration
 

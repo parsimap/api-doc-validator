@@ -10,7 +10,7 @@ test('summarizes review blockers and links each operation to its evidence', () =
   const review = String(
     buildRunReview({
       inventory: {
-        schemaVersion: '1.2.0',
+        schemaVersion: '1.3.0',
         operations: [
           {
             operationId: 'operation:get:/items',
@@ -97,7 +97,7 @@ test('lists configured-source operation-set conflicts', () => {
   const review = String(
     buildRunReview({
       inventory: {
-        schemaVersion: '1.2.0',
+        schemaVersion: '1.3.0',
         operations: [
           {
             operationId: 'operation:post:/items',
@@ -158,7 +158,7 @@ test('lists configured-source operation-set conflicts', () => {
 test('renders explicit empty states', () => {
   const review = String(
     buildRunReview({
-      inventory: { schemaVersion: '1.2.0', operations: [] },
+      inventory: { schemaVersion: '1.3.0', operations: [] },
       readiness: {
         schemaVersion: '1.2.0',
         outcome: 'candidate-ready',
@@ -188,7 +188,7 @@ test('renders explicit empty states', () => {
 test('lists operations identified without a contract, and omits the section when there are none', () => {
   const input: RunReviewInput = {
     inventory: {
-      schemaVersion: '1.2.0',
+      schemaVersion: '1.3.0',
       operations: [
         {
           operationId: 'operation:post:/orders',
@@ -237,10 +237,10 @@ test('lists operations identified without a contract, and omits the section when
   };
 
   const review = String(buildRunReview(input));
-  assert.match(review, /## Operations without a contract/);
+  assert.match(review, /## Operations not planned/);
   assert.match(
     review,
-    /\| POST \/orders \| source:collection, source:page \| \[open\]\(endpoints\/post-orders\/review\.md\) \|/,
+    /\| POST \/orders \| OPERATION_CONTRACT_UNAVAILABLE \| source:collection, source:page \| \[open\]\(endpoints\/post-orders\/review\.md\) \|/,
   );
 
   const withoutBlock = String(
@@ -254,7 +254,7 @@ test('lists operations identified without a contract, and omits the section when
       },
     }),
   );
-  assert.doesNotMatch(withoutBlock, /Operations without a contract/);
+  assert.doesNotMatch(withoutBlock, /Operations not planned/);
 });
 
 test('lists per-operation extraction needs as a table linked to each review', () => {
@@ -408,7 +408,7 @@ test('the operations table names the readiness gates that block each operation',
   const review = String(
     buildRunReview({
       inventory: {
-        schemaVersion: '1.2.0',
+        schemaVersion: '1.3.0',
         operations: [entry('GET', '/items'), entry('GET', '/ready')],
       },
       readiness,

@@ -1,7 +1,7 @@
 type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const MANIFEST_SCHEMA_VERSION = '1.1.0' as const;
-export const INVENTORY_SCHEMA_VERSION = '1.2.0' as const;
+export const INVENTORY_SCHEMA_VERSION = '1.3.0' as const;
 export const FINDINGS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const DECISIONS_CATALOG_SCHEMA_VERSION = '2.0.0' as const;
 export const RELEASE_READINESS_SCHEMA_VERSION = '1.2.0' as const;
@@ -151,7 +151,14 @@ export const inventorySchema: JsonSchema = {
             type: 'object',
             required: ['code', 'reason', 'identifiedBy'],
             properties: {
-              code: { const: 'OPERATION_CONTRACT_UNAVAILABLE' },
+              code: {
+                enum: [
+                  'OPERATION_CONTRACT_UNAVAILABLE',
+                  'CONCRETE_PATH',
+                  'PARAMETER_LOCATION_UNKNOWN',
+                  'NO_REQUEST_BODY_EVIDENCE',
+                ],
+              },
               reason: nonEmptyString,
               identifiedBy: {
                 type: 'array',

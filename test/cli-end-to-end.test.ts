@@ -1314,12 +1314,168 @@ test('a page operation sharing its sections runs with what the page settles, and
     path.join(outputDir, 'run-review.md'),
     'utf8',
   );
-  assert.match(review, /## Operations without a contract/);
+  assert.match(review, /## Operations not planned/);
   const uncovered =
-    review.split('## Operations without a contract')[1]?.split('\n## ')[0] ??
-    '';
+    review.split('## Operations not planned')[1]?.split('\n## ')[0] ?? '';
   assert.match(uncovered, /\| POST \/api\/archive \|/);
   assert.match(uncovered, /\| POST \/api\/orders \|/);
   assert.doesNotMatch(uncovered, /\| POST \/api\/items \|/);
   assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+});
+
+test('evidence-only operations are planned when safe, and the concrete-path and body rules block the rest', async (t) => {
+  const apiRequests: string[] = [];
+  let origin = '';
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture.invalid');
+    if (url.pathname === '/docs/') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<html><body><a href="/docs/item">Item</a></body></html>');
+      return;
+    }
+    if (url.pathname === '/docs/item') {
+      // The page documents a concrete record path, not a template.
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<html><body><main><h1>Item</h1>
+        <pre>GET ${origin}/api/items/42?fields=id</pre>
+        <h2>Parameters</h2>
+        <table><tr><th>Name</th><th>Type</th><th>Required</th></tr><tr><td>fields</td><td>string</td><td>no</td></tr></table>
+        <h2>Response</h2><ul><li><code>ok</code><code>boolean</code></li></ul></main></body></html>`);
+      return;
+    }
+    apiRequests.push(`${request.method} ${url.pathname}`);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const workDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-evidence-only-'),
+  );
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(workDir, { recursive: true, force: true });
+  });
+  const request = (method: string, segments: string[], query: string) => ({
+    method,
+    url: {
+      raw: `${origin}/${segments.join('/')}?${query}`,
+      path: segments,
+      query: [{ key: query.split('=')[0], value: query.split('=')[1] }],
+    },
+    ...(method === 'POST'
+      ? { body: { mode: 'raw', raw: '{"item":"a"}' } }
+      : {}),
+  });
+  const collection = path.join(workDir, 'collection.json');
+  await fs.writeFile(
+    collection,
+    JSON.stringify({
+      info: {
+        name: 'Fixture',
+        schema:
+          'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+      },
+      item: [
+        {
+          name: 'Search',
+          request: request('GET', ['api', 'search'], 'q=tehran'),
+        },
+        {
+          name: 'One order',
+          request: request('GET', ['api', 'orders', '9001'], 'verbose=1'),
+        },
+        {
+          name: 'Create order',
+          request: request('POST', ['api', 'orders'], 'dry=1'),
+        },
+      ],
+    }),
+  );
+  const outputDir = path.join(workDir, 'out');
+  const configPath = path.join(workDir, 'config.json');
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      docsRoot: `${origin}/docs/`,
+      apiBaseUrl: `${origin}/`,
+      outputDir,
+      postmanCollection: collection,
+      // Write methods are allowed, so only the planning rules keep an operation from being probed.
+      allowWriteMethods: true,
+      maxPages: 5,
+      request: { retries: 0, minIntervalMsPerHost: 0 },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', configPath], {
+    timeout: 60_000,
+    cwd: workDir,
+  });
+
+  const inventory = await readJson(path.join(outputDir, 'inventory.json'));
+  assert.equal(inventory.schemaVersion, '1.3.0');
+  const byId = new Map<string, Record<string, any>>(
+    inventory.operations.map((operation: Record<string, any>) => [
+      operation.operationId,
+      operation,
+    ]),
+  );
+  const code = (id: string) => byId.get(id)?.planningBlock?.code;
+  // A documented operation and an evidence-only one are blocked by the same path rule.
+  assert.equal(code('operation:get:/api/items/42'), 'CONCRETE_PATH');
+  assert.equal(code('operation:get:/api/orders/9001'), 'CONCRETE_PATH');
+  assert.equal(code('operation:post:/api/orders'), 'NO_REQUEST_BODY_EVIDENCE');
+  // The collection alone describes the search query, which is enough for a safe request.
+  const search = byId.get('operation:get:/api/search');
+  assert.equal(search?.planningBlock, undefined);
+  assert.notEqual(search?.validationResult, 'not-run');
+  assert.deepEqual(search?.contributingSourceIds, ['postman-collection']);
+  assert.equal(search?.corroboration, 'single-source');
+  const plan = await readJson(
+    path.join(outputDir, search?.artifacts.probePlan),
+  );
+  assert.match(plan.baseline.url, /\/api\/search\?q=tehran/);
+  assert.deepEqual([...new Set(apiRequests)].sort(), ['GET /api/search']);
+
+  for (const id of [
+    'operation:get:/api/items/42',
+    'operation:get:/api/orders/9001',
+    'operation:post:/api/orders',
+  ]) {
+    const blocked = byId.get(id);
+    assert.equal(blocked?.validationResult, 'not-run', id);
+    const blockedPlan = await readJson(
+      path.join(outputDir, blocked?.artifacts.probePlan),
+    );
+    assert.deepEqual(blockedPlan.cases, [], id);
+    assert.equal(blockedPlan.blockedReason, blocked?.planningBlock.reason, id);
+  }
+  const readiness = await readJson(
+    path.join(outputDir, 'release-readiness.json'),
+  );
+  const gate = readiness.operations
+    .find(
+      (entry: Record<string, any>) =>
+        entry.operationId === 'operation:get:/api/orders/9001',
+    )
+    ?.gates.find(
+      (entry: Record<string, any>) => entry.id === 'runtime-validation',
+    );
+  assert.match(gate?.summary, /no request was planned \(CONCRETE_PATH\)/);
+
+  const review = await fs.readFile(
+    path.join(outputDir, 'run-review.md'),
+    'utf8',
+  );
+  const unplanned =
+    review.split('## Operations not planned')[1]?.split('\n## ')[0] ?? '';
+  assert.match(unplanned, /\| GET \/api\/items\/42 \| CONCRETE_PATH \|/);
+  assert.match(
+    unplanned,
+    /\| POST \/api\/orders \| NO_REQUEST_BODY_EVIDENCE \|/,
+  );
+  assert.doesNotMatch(unplanned, /\/api\/search/);
+  // Operation-set conflicts are reported as before.
+  assert.match(review, /## Operation-set conflicts/);
 });

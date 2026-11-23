@@ -83,7 +83,7 @@ function resolved(publicationCandidate = true): ResolvedContractProjection {
 }
 
 function inventory(entry: InventoryEntry): InventoryArtifact {
-  return { schemaVersion: '1.2.0', operations: [entry] };
+  return { schemaVersion: '1.3.0', operations: [entry] };
 }
 
 test('marks an operation candidate-ready only when every gate passes', () => {
@@ -148,7 +148,7 @@ test('blocks execution failures, high-severity findings, and empty runs', () => 
   );
   assert.equal(readiness.outcome, 'blocked');
   assert.equal(
-    buildReleaseReadiness({ schemaVersion: '1.2.0', operations: [] }, [], [])
+    buildReleaseReadiness({ schemaVersion: '1.3.0', operations: [] }, [], [])
       .outcome,
     'blocked',
   );

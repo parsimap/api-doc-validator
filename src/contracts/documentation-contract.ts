@@ -113,8 +113,15 @@ export interface DocumentedResponseSample {
  * Why an operation is listed but not planned. Present only on an operation whose identity some source
  * supplied but whose contract no source did; probe planning sends no request for it.
  */
+/** Why no request was planned for an operation that a source identifies. */
+export type PlanningBlockCode =
+  | 'OPERATION_CONTRACT_UNAVAILABLE'
+  | 'CONCRETE_PATH'
+  | 'PARAMETER_LOCATION_UNKNOWN'
+  | 'NO_REQUEST_BODY_EVIDENCE';
+
 export interface PlanningBlock {
-  code: 'OPERATION_CONTRACT_UNAVAILABLE';
+  code: PlanningBlockCode;
   reason: string;
   /** Sources whose evidence identifies the operation. */
   identifiedBy: string[];
