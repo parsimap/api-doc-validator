@@ -2,6 +2,7 @@ import type { ErrorObject } from 'ajv/dist/2020.js';
 import { compileSchema } from '../core/schema-validator.js';
 import {
   HEADING_ROLES,
+  STRUCTURED_FIELD_READERS,
   PARAMETER_COLUMN_ROLES,
   RESPONSE_COLUMN_ROLES,
   TABLE_SELECTOR_ROLES,
@@ -64,6 +65,11 @@ export const htmlSettingsSchema = {
       type: 'object',
       properties: { method: nonEmptyString, path: nonEmptyString },
       additionalProperties: false,
+    },
+    structuredFields: {
+      type: 'array',
+      items: { enum: [...STRUCTURED_FIELD_READERS] },
+      uniqueItems: true,
     },
   },
   additionalProperties: false,

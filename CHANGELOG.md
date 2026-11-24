@@ -4,6 +4,8 @@
 
 ### Features
 
+- GitBook OpenAPI-block parsing now sits behind a structured-field reader interface instead of in the generic extractor and endpoint-block segmenter (#180). `src/gitbook-structured-fields.ts` holds every `.openapi-*` selector; `extract.ts` and `semantic-html.ts` reach it only through the readers that the new `html.structuredFields` setting selects. The setting names built-in readers only, so profiles stay declarative; `gitbook-openapi` is the one reader and the default, the `gitbook` profile selects it explicitly, and `[]` turns structured markup off. Extraction and adapter output are unchanged on every HTML fixture with default settings, the `gitbook` profile, and a configured endpoint selector. `detectProfiles` now also suggests `gitbook` for pages that contain `.openapi-operation.openapi-block`. No declarative selector language was added: that waits for a second renderer to show which parts generalize.
+
 - An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
 
 ### Fixes

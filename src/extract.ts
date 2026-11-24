@@ -8,7 +8,11 @@ import {
   parseParameterTokenSection,
   parseResponseFieldTokenSection,
 } from './html-sections.js';
-import { normalizeDocumentedValue } from './value-normalization.js';
+import {
+  normalizeDocumentedValue,
+  normalizeTableType,
+} from './value-normalization.js';
+import { structuredFieldReaders } from './structured-fields.js';
 import {
   arrayContainerPath,
   canonicalPath,
@@ -275,18 +279,6 @@ function selectorMatchesByRole(
   return { byRole, rolesByElement, matchedRoles };
 }
 
-function normalizeType(value?: string): string | undefined {
-  const t = normalizeWhitespace(value).toLowerCase();
-  if (!t) return undefined;
-  if (/bool/.test(t)) return 'boolean';
-  if (/int|integer|long/.test(t)) return 'integer';
-  if (/float|double|number|decimal/.test(t)) return 'number';
-  if (/array|list|\[\]/.test(t)) return 'array';
-  if (/object|json/.test(t)) return 'object';
-  if (/string|text|char/.test(t)) return 'string';
-  return t;
-}
-
 function parseRequired(value?: string, headerText = ''): boolean | undefined {
   const v = normalizeWhitespace(value).toLowerCase();
   const h = normalizeWhitespace(headerText).toLowerCase();
@@ -549,7 +541,7 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
       );
       params.push({
         name,
-        type: normalizeType(get('type')?.text),
+        type: normalizeTableType(get('type')?.text),
         required: parseRequired(
           requiredCell?.text,
           (() => {
@@ -1190,7 +1182,7 @@ function tableResponseFields(tables: ParsedTable[]): ResponseField[] {
         '',
       );
       const pathText = rawPath || (/[.[]/.test(rawName) ? rawName : '');
-      const type = normalizeType(get('type')?.text);
+      const type = normalizeTableType(get('type')?.text);
       // Only explicit dotted or bracketed paths are trusted; table order never invents a parent.
       const explicit = pathText ? canonicalPath(pathText) : null;
       const path =
@@ -1236,168 +1228,6 @@ function tableResponseFields(tables: ParsedTable[]): ResponseField[] {
       });
     }
   }
-  return fields;
-}
-
-function gitBookExample(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): string | undefined {
-  const element = $(presentation).find('.openapi-schema-example').first();
-  const code = normalizeWhitespace(element.find('code').first().text());
-  if (code) return code;
-  return (
-    normalizeWhitespace(element.text()).replace(/^example:\s*/i, '') ||
-    undefined
-  );
-}
-
-function gitBookType(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): {
-  normalized?: string;
-  raw?: string;
-} {
-  const raw = normalizeWhitespace(
-    $(presentation).find('.openapi-schema-type').first().text(),
-  ).split(' · ')[0];
-  return { raw: raw || undefined, normalized: normalizeType(raw) };
-}
-
-/** Structured fields rendered by GitBook's OpenAPI block, kept local to the operation block. */
-function gitBookOpenApiParameters($: CheerioAPI): ParameterContract[] {
-  const parameters: ParameterContract[] = [];
-  $('.openapi-section.openapi-parameters').each((sectionIndex, section) => {
-    const heading = normalizeWhitespace(
-      $(section).find('.openapi-parameters-header-content').first().text(),
-    );
-    const location = /path/i.test(heading)
-      ? 'path'
-      : /header/i.test(heading)
-        ? 'header'
-        : /body|payload/i.test(heading)
-          ? 'body'
-          : 'query';
-    $(section)
-      .find('.openapi-schema-presentation')
-      .each((fieldIndex, presentation) => {
-        const name = normalizeWhitespace(
-          $(presentation).find('.openapi-schema-propertyname').first().text(),
-        );
-        if (!name || parameters.some((parameter) => parameter.name === name))
-          return;
-        const type = gitBookType($, presentation);
-        parameters.push({
-          name,
-          type: type.normalized,
-          rawType: type.raw,
-          location,
-          required:
-            $(presentation).find('.openapi-schema-required').length > 0
-              ? true
-              : $(presentation).find('.openapi-schema-optional').length > 0
-                ? false
-                : undefined,
-          description:
-            normalizeWhitespace(
-              $(presentation)
-                .find('.openapi-schema-description')
-                .first()
-                .text(),
-            ) || undefined,
-          example: gitBookExample($, presentation),
-          evidence: {
-            class: 'documented',
-            source: `gitbook:parameter:${sectionIndex}:${fieldIndex}`,
-            heading,
-          },
-        });
-      });
-  });
-  return parameters;
-}
-
-function gitBookPresentationName($: CheerioAPI, presentation: AnyNode): string {
-  return normalizeWhitespace(
-    $(presentation).find('.openapi-schema-propertyname').first().text(),
-  );
-}
-
-function gitBookPresentationSegment(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): string {
-  const name = gitBookPresentationName($, presentation);
-  return gitBookType($, presentation).normalized === 'array'
-    ? `${name}[]`
-    : name;
-}
-
-function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
-  const responseGroups = $('.openapi-section.openapi-responses').find(
-    '.openapi-disclosure-group',
-  );
-  const successful = responseGroups
-    .filter(
-      (_, group) => $(group).find('.openapi-statuscode-success').length > 0,
-    )
-    .first();
-  const response = successful.length ? successful : responseGroups.first();
-  if (!response.length) return [];
-  const fields: ResponseField[] = [];
-  response.find('.openapi-schema-presentation').each((index, presentation) => {
-    const name = gitBookPresentationName($, presentation);
-    if (!name) return;
-    const segments: string[] = [];
-    for (const disclosure of $(presentation)
-      .parents('.openapi-disclosure')
-      .toArray()
-      .reverse()) {
-      const ancestorPresentation = $(disclosure)
-        .children('.openapi-disclosure-trigger')
-        .find('.openapi-schema-presentation')
-        .first()[0];
-      if (!ancestorPresentation || ancestorPresentation === presentation)
-        continue;
-      const segment = gitBookPresentationSegment($, ancestorPresentation);
-      if (segment) segments.push(segment);
-    }
-    const ownSegment = gitBookPresentationSegment($, presentation);
-    if (!ownSegment) return;
-    segments.push(ownSegment);
-    const path = canonicalPath(segments.join('.'));
-    const type = gitBookType($, presentation);
-    const key = `${path}|${type.normalized ?? ''}`;
-    if (fields.some((field) => `${field.path}|${field.type ?? ''}` === key))
-      return;
-    fields.push({
-      name,
-      type: type.normalized,
-      rawType: type.raw,
-      required:
-        $(presentation).find('.openapi-schema-required').length > 0
-          ? true
-          : $(presentation).find('.openapi-schema-optional').length > 0
-            ? false
-            : undefined,
-      description:
-        normalizeWhitespace(
-          $(presentation).find('.openapi-schema-description').first().text(),
-        ) || undefined,
-      example: normalizeDocumentedValue(
-        gitBookExample($, presentation),
-        type.normalized,
-      ),
-      path,
-      pathConfidence: 'explicit',
-      evidence: {
-        class: 'documented',
-        source: `gitbook:response-field:${index}`,
-        heading: 'Responses',
-      },
-    });
-  });
   return fields;
 }
 
@@ -1562,10 +1392,18 @@ export function extractPreparedDocumentationPage(
     settings,
     selectedSections,
   );
-  const gitBookParameters = gitBookOpenApiParameters($);
+  const readers = structuredFieldReaders(settings);
+  const structured = readers.map((reader) => ({
+    reader,
+    parameters: reader.parameters($),
+    responseFields: reader.responseFields($),
+  }));
+  const structuredParameters = structured.flatMap((entry) => entry.parameters);
   const semanticParams = semanticParamResult.parameters;
   const tableParams = tableParameters(tables);
-  const parameters: ParameterContract[] = [...gitBookParameters];
+  const parameters: ParameterContract[] = [];
+  for (const p of structuredParameters)
+    if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
   for (const p of [...semanticParams, ...tableParams])
     if (!parameters.some((x) => x.name === p.name)) parameters.push(p);
 
@@ -1639,9 +1477,11 @@ export function extractPreparedDocumentationPage(
     settings,
     selectedSections,
   );
-  const gitBookResponseFields = gitBookOpenApiResponseFields($);
+  const structuredResponseFields = structured.flatMap(
+    (entry) => entry.responseFields,
+  );
   const responseTableFields = tableResponseFields(tables);
-  const responseFields = [...gitBookResponseFields];
+  const responseFields = [...structuredResponseFields];
   for (const field of [...responseResult.fields, ...responseTableFields]) {
     if (
       !responseFields.some(
@@ -1678,12 +1518,12 @@ export function extractPreparedDocumentationPage(
     responseFields,
   );
   const hasSectionedParams =
-    semanticParamResult.sectionsPresent || gitBookParameters.length > 0;
+    semanticParamResult.sectionsPresent || structuredParameters.length > 0;
   const responseTables = tables.filter((table) => table.role === 'response');
   const hasSectionedResponse =
     responseResult.sectionPresent ||
     responseTables.length > 0 ||
-    gitBookResponseFields.length > 0;
+    structuredResponseFields.length > 0;
   const unresolvedResponsePaths = responseFields.filter(
     (f) => !f.synthetic && (!f.path || f.pathConfidence === 'unresolved'),
   ).length;
@@ -1752,19 +1592,23 @@ export function extractPreparedDocumentationPage(
           ? { roleSelectors: selectorSummary }
           : undefined,
       format:
-        gitBookParameters.length || gitBookResponseFields.length
-          ? 'gitbook-openapi'
-          : hasSectionedParams || responseResult.sectionPresent
-            ? 'sectioned-api'
-            : tables.length
-              ? 'table-api'
-              : 'generic',
+        structured.find(
+          (entry) => entry.parameters.length || entry.responseFields.length,
+        )?.reader.format ??
+        (hasSectionedParams || responseResult.sectionPresent
+          ? 'sectioned-api'
+          : tables.length
+            ? 'table-api'
+            : 'generic'),
       formatEvidence: {
         parameterSections: hasSectionedParams,
         responseStructureSection: hasSectionedResponse,
         responseTables: responseTables.length,
-        gitbookOpenApi: Boolean(
-          gitBookParameters.length || gitBookResponseFields.length,
+        ...Object.fromEntries(
+          structured.map((entry) => [
+            entry.reader.formatEvidenceKey,
+            Boolean(entry.parameters.length || entry.responseFields.length),
+          ]),
         ),
       },
       tables: tables.map((t) => ({
