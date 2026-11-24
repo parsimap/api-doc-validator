@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- Artifacts now redact more credential names, even when the value was never configured (#178). The new names are signed-URL signatures and credentials (`sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Goog-Signature`, and any name ending in `-signature`, `_signature`, `-credential` or `_credential`), `credential`, `credentials`, `auth`, `X-Auth` and `X-Auth-*` headers, `private_key`, `passwd` and `pwd`. They apply to query parameters, request headers, and named parameter records. The match is on the whole name, so fields such as `author`, `signed` or `credentialLocations` stay visible. A query value that was redacted only because it was configured now shows the encoded marker `%5BREDACTED%5D` when its name is also one of these.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.

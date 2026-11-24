@@ -193,6 +193,70 @@ test('sensitive-name matching covers separator variants without overmatching ord
   );
 });
 
+test('signed-URL signatures, vendor auth headers, and private keys are redacted by name', () => {
+  const urls = [
+    'https://a.blob.core.windows.net/c/f?sv=2022&sig=Zm9vYmFyc2VjcmV0',
+    'https://s3.amazonaws.com/b/k?X-Amz-Signature=abcdef0123456789&X-Amz-Credential=AKIAEXAMPLE',
+    'https://storage.googleapis.com/b/o?X-Goog-Signature=abcdef0123&X-Goog-Credential=svc',
+    'https://api.example.test/a?private_key=pk_live_123456&auth=s3cr3tvalue',
+    'https://api.example.test/a?signature=abc&credential=xyz&passwd=hunter2&pwd=hunter3',
+  ];
+  for (const url of urls) {
+    const redacted = redactUrl(url);
+    for (const value of [
+      'Zm9vYmFyc2VjcmV0',
+      'abcdef0123456789',
+      'AKIAEXAMPLE',
+      'abcdef0123',
+      'pk_live_123456',
+      's3cr3tvalue',
+      'hunter2',
+      'hunter3',
+    ])
+      assert.equal(redacted.includes(value), false, `${url} keeps ${value}`);
+  }
+  // The same names inside free text are credential assignments.
+  assert.equal(
+    redactString(
+      'See https://x.test/f?sig=Zm9vYmFyc2VjcmV0 for the file.',
+    ).includes('Zm9vYmFyc2VjcmV0'),
+    false,
+  );
+  assert.deepEqual(
+    redactHeaders({
+      'X-Auth-Key': 's3cr3tvalue',
+      'X-Auth-Email': 'a@example.test',
+      'X-Signature': 'abc123def',
+      'X-Request-Id': 'visible',
+    }),
+    {
+      'X-Auth-Key': '[REDACTED]',
+      'X-Auth-Email': '[REDACTED]',
+      'X-Signature': '[REDACTED]',
+      'X-Request-Id': 'visible',
+    },
+  );
+  // Whole names only: ordinary fields that merely contain these words stay visible.
+  for (const name of [
+    'author',
+    'signed',
+    'design',
+    'authors',
+    'pwdHint',
+    'signatureCount',
+  ]) {
+    assert.match(
+      redactUrl(`https://api.example.test/x?${name}=visible`),
+      new RegExp(`${name}=visible`),
+      name,
+    );
+  }
+  assert.deepEqual(
+    redactDeep({ credentialLocations: ['header:x-key'], author: 'Ada' }),
+    { credentialLocations: ['header:x-key'], author: 'Ada' },
+  );
+});
+
 test('credential assignment redaction consumes the entire value and preserves safe assignments', () => {
   assert.equal(
     redactString('key=secret-value&mode=basic'),
@@ -275,8 +339,8 @@ test('short configured static credentials are redacted from URLs, headers, and r
     auth: { headers: { 'X-Private': 'xy' }, query: { credential: 'xy' } },
   });
   assert.equal(
-    redactUrl('http://127.0.0.1:43182/widgets?credential=xy', secrets),
-    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
+    redactUrl('http://127.0.0.1:43182/widgets?lookup=xy', secrets),
+    'http://127.0.0.1:43182/widgets?lookup=[REDACTED]',
   );
   assert.deepEqual(redactHeaders({ 'X-Private': 'xy' }, secrets), {
     'X-Private': '[REDACTED]',
@@ -292,25 +356,22 @@ test('URL-encoded forms of known secrets are redacted wherever they appear', () 
     auth: { headers: {}, query: { credential: 'Ia+Query/37' } },
   });
   assert.equal(
-    redactUrl(
-      'http://127.0.0.1:43182/widgets?credential=Ia%2BQuery%2F37',
-      secrets,
-    ),
-    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
+    redactUrl('http://127.0.0.1:43182/widgets?lookup=Ia%2BQuery%2F37', secrets),
+    'http://127.0.0.1:43182/widgets?lookup=[REDACTED]',
   );
   assert.deepEqual(
     redactDeep(
       {
         echo: 'Ia+Query/37',
         nested: {
-          url: 'http://127.0.0.1:43182/echo?credential=Ia%2bQuery%2f37',
+          url: 'http://127.0.0.1:43182/echo?lookup=Ia%2bQuery%2f37',
         },
       },
       secrets,
     ),
     {
       echo: '[REDACTED]',
-      nested: { url: 'http://127.0.0.1:43182/echo?credential=[REDACTED]' },
+      nested: { url: 'http://127.0.0.1:43182/echo?lookup=[REDACTED]' },
     },
   );
   const spaced = collectSecrets({
@@ -333,10 +394,10 @@ test('an encoded Basic authorization reflected into a nested URL is redacted', (
       query: {},
     },
   });
-  const reflected = `http://127.0.0.1:43182/echo?auth=${encodeURIComponent(basic)}`;
+  const reflected = `http://127.0.0.1:43182/echo?echo=${encodeURIComponent(basic)}`;
   assert.equal(
     redactString(reflected, secrets),
-    'http://127.0.0.1:43182/echo?auth=[REDACTED]',
+    'http://127.0.0.1:43182/echo?echo=[REDACTED]',
   );
 });
 
@@ -426,8 +487,8 @@ test('percent escapes match in any mix of upper and lower case', () => {
     'Ia%2BQuery%2f37',
   ]) {
     assert.equal(
-      redactString(`credential=${encoded}`, secrets),
-      'credential=[REDACTED]',
+      redactString(`lookup=${encoded}`, secrets),
+      'lookup=[REDACTED]',
       encoded,
     );
     assert.equal(
@@ -562,8 +623,8 @@ test('a credential equal to or longer than a metadata token is still redacted th
 test('validator-built URLs keep their scheme and host; API-supplied URLs keep nothing', () => {
   const secrets = ['1', 'xy'];
   assert.equal(
-    redactUrl('http://127.0.0.1:43182/widgets?credential=1', secrets),
-    'http://127.0.0.1:43182/widgets?credential=[REDACTED]',
+    redactUrl('http://127.0.0.1:43182/widgets?lookup=1', secrets),
+    'http://127.0.0.1:43182/widgets?lookup=[REDACTED]',
   );
   assert.equal(
     redactUrl('https://u:xy@proxy.example.test/echo/prefixxysuffix', secrets),
