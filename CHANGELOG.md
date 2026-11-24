@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- Parameter defaults and allowed values are now read from prose only when a label states them (#176). One reader in `src/labelled-values.ts` serves tables and semantic sections: a label such as `Default:`, `Defaults to`, `The default is`, `Allowed values:`, `Possible values are`, `Enum:` or `One of` counts only at the start of the text or of a clause. Before, `Multiple values allowed` gave `allowedValues: ["allowed"]`, `Comma separated values: a` gave `["a"]`, and `No default value is applied` gave `default: "is"`; such sentences now state nothing. A dedicated allowed-values column is read as a list without a label, and its plain-text values (not only its inline code) are now kept.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.

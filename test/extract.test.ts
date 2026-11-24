@@ -375,3 +375,59 @@ test('discovers a page-text endpoint whose method and path are split by a source
   });
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
+
+test('defaults and allowed values are read only from labelled prose (#176)', () => {
+  const facts = (description: string) => {
+    const [parameter] = extractDocumentationPage({
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+        <tr><td>q</td><td>string</td><td>${description}</td></tr></table></main>`,
+    }).parameters;
+    return {
+      default: parameter.default,
+      allowedValues: parameter.allowedValues,
+    };
+  };
+  const none: Record<string, unknown> = {
+    default: undefined,
+    allowedValues: undefined,
+  };
+  for (const prose of [
+    'Multiple values allowed',
+    'Comma separated values: a',
+    'No default value is applied',
+    'Uses the enumerated defaults of the account.',
+  ])
+    assert.deepEqual(facts(prose), none, prose);
+
+  assert.deepEqual(facts('Sort order. Default: asc. One of: asc, desc'), {
+    default: 'asc',
+    allowedValues: ['asc', 'desc'],
+  });
+  assert.deepEqual(facts('Defaults to `20`.'), {
+    default: '20',
+    allowedValues: undefined,
+  });
+  assert.deepEqual(
+    facts('The default is 10; allowed values are 10, 20 or 50'),
+    {
+      default: '10',
+      allowedValues: ['10', '20', '50'],
+    },
+  );
+  assert.deepEqual(facts('Version. Enum: v1.0, v2.0.'), {
+    default: undefined,
+    allowedValues: ['v1.0', 'v2.0'],
+  });
+});
+
+test('a dedicated allowed-values column is read without a label (#176)', () => {
+  const [parameter] = extractDocumentationPage({
+    url: 'https://docs.example.test/items',
+    html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+      <table><tr><th>Parameter</th><th>Type</th><th>Allowed values</th><th>Description</th></tr>
+      <tr><td>mode</td><td>string</td><td>fast, slow</td><td>Multiple values allowed</td></tr></table></main>`,
+  }).parameters;
+  assert.deepEqual(parameter.allowedValues, ['fast', 'slow']);
+});
