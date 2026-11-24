@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- The curl parser now reads curl's option grammar from one option table (#171). Short options accept attached values (`-XDELETE`, `-H'Accept: json'`, `-dx=1`) and boolean short options may be grouped (`-sSXPOST`). `--json` sets `POST`, the body, and `Content-Type`/`Accept: application/json` unless `-H` sets them; `-F`/`--form` sets `POST` without reproducing the multipart body; `-I`/`--head` sets `HEAD`; `--data-ascii` is a data option; `-A`, `-e`, `-b name=value` and `--oauth2-bearer` set their headers. An option the table does not list, such as `-T`, and a mixture of `--json`, `-F` and `-d` bodies now leave the example unparsed (`REQUEST_EXAMPLE_UNPARSED`) instead of being skipped, so an example that used such an option no longer yields a request.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.

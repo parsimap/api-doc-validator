@@ -334,3 +334,110 @@ test('turns shell variables in a request URL into template segments', () => {
     'https://api.example.test?id={ID}',
   );
 });
+
+test('curl option grammar: attached values, --json, forms, --head and --data-ascii (#171)', () => {
+  const cases: Array<[string, Record<string, unknown>]> = [
+    [
+      'curl -XDELETE https://api.x.test/a/1',
+      { method: 'DELETE', url: 'https://api.x.test/a/1', headers: {} },
+    ],
+    [
+      `curl --json '{"a":1}' https://api.x.test/a`,
+      {
+        method: 'POST',
+        url: 'https://api.x.test/a',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: '{"a":1}',
+      },
+    ],
+    [
+      'curl -F file=@a.png https://api.x.test/upload',
+      { method: 'POST', url: 'https://api.x.test/upload', headers: {} },
+    ],
+    [
+      'curl -I https://api.x.test/a',
+      { method: 'HEAD', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      'curl --head https://api.x.test/a',
+      { method: 'HEAD', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      `curl -H'Accept: json' https://api.x.test/a`,
+      {
+        method: 'GET',
+        url: 'https://api.x.test/a',
+        headers: { Accept: 'json' },
+      },
+    ],
+    [
+      'curl https://api.x.test/a -X PUT --data-ascii x=1',
+      { method: 'PUT', url: 'https://api.x.test/a', headers: {}, body: 'x=1' },
+    ],
+    [
+      'curl -sSL -dx=1 https://api.x.test/a',
+      { method: 'POST', url: 'https://api.x.test/a', headers: {}, body: 'x=1' },
+    ],
+    [
+      'curl -sXPATCH https://api.x.test/a',
+      { method: 'PATCH', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      `curl --json '{"a":1}' -H 'content-type: application/merge-patch+json' -X PATCH https://api.x.test/a`,
+      {
+        method: 'PATCH',
+        url: 'https://api.x.test/a',
+        headers: {
+          'content-type': 'application/merge-patch+json',
+          Accept: 'application/json',
+        },
+        body: '{"a":1}',
+      },
+    ],
+    [
+      'curl -A probe/1 -b session=abc --oauth2-bearer tkn https://api.x.test/a',
+      {
+        method: 'GET',
+        url: 'https://api.x.test/a',
+        headers: {
+          'User-Agent': 'probe/1',
+          Cookie: 'session=abc',
+          Authorization: 'Bearer tkn',
+        },
+      },
+    ],
+    [
+      'curl -o out.json -u user:pass -- https://api.x.test/a',
+      { method: 'GET', url: 'https://api.x.test/a', headers: {} },
+    ],
+  ];
+  for (const [source, expected] of cases)
+    assert.deepEqual(
+      parseCurl(source),
+      { ...expected, source: 'curl' },
+      source,
+    );
+});
+
+test('curl options the parser does not model leave the command unparsed (#171)', () => {
+  for (const source of [
+    'curl --frobnicate https://api.x.test/a',
+    'curl -T payload.bin https://api.x.test/a',
+    'curl -sZ https://api.x.test/a',
+    'curl --silent=yes https://api.x.test/a',
+    'curl -X',
+    `curl --json '{}' -d a=1 https://api.x.test/a`,
+    'curl -F a=1 -d b=2 https://api.x.test/a',
+    `curl -G --json '{}' https://api.x.test/a`,
+  ])
+    assert.equal(parseCurl(source), null, source);
+  assert.deepEqual(
+    parseRequestBlock(
+      'curl https://api.x.test/a\ncurl --frobnicate https://api.x.test/b',
+    ).unparsedCommands,
+    [1],
+  );
+});
