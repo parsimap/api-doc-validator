@@ -37,6 +37,14 @@ function withSource(
   }));
 }
 
+/** A specification that read as OpenAPI: operations were mapped and no error was reported. */
+function mapsAsOpenApi(result: ExtractionResult): boolean {
+  return (
+    result.operationCandidates.length > 0 &&
+    !result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')
+  );
+}
+
 /**
  * Extracts one documentation page. When the page is a Swagger UI or Redoc shell whose specification
  * can be located statically, the specification is read with the OpenAPI provider instead of scraping
@@ -99,6 +107,8 @@ export async function extractDocumentationPage(
     });
   }
   const specifications: ExtractionResult[] = [];
+  // Specifications the page renders, as opposed to ones it only links to.
+  const rendered: ExtractionResult[] = [];
   for (const [index, candidate] of discovery.candidates
     .slice(0, limit)
     .entries()) {
@@ -122,7 +132,22 @@ export async function extractDocumentationPage(
       fetcher,
       capturedAt,
     );
+    if (candidate.confidence === 'filename' && !mapsAsOpenApi(result)) {
+      diagnostics.push({
+        code: 'OPENAPI_DISCOVERY_CANDIDATE_REJECTED',
+        severity: 'info',
+        message: `${candidate.url} is linked under an OpenAPI file name, but it did not read as an OpenAPI document with operations, so it was not used.`,
+        details: {
+          framework: candidate.framework,
+          pattern: candidate.pattern,
+          foundIn: candidate.foundIn,
+          specification: result.source.locator,
+        },
+      });
+      continue;
+    }
     specifications.push(result);
+    if (candidate.framework !== 'generic') rendered.push(result);
     diagnostics.push({
       code: 'OPENAPI_SPECIFICATION_DISCOVERED',
       severity: 'info',
@@ -133,6 +158,7 @@ export async function extractDocumentationPage(
           scalar: 'Scalar',
           'docusaurus-openapi-docs': 'Docusaurus OpenAPI Docs',
           gitbook: 'GitBook',
+          generic: 'OpenAPI',
         }[candidate.framework]
       } specification through ${candidate.pattern}.`,
       details: {
@@ -147,9 +173,26 @@ export async function extractDocumentationPage(
     });
   }
 
+  // A page that only links to a specification, or whose file-name guesses did not read as OpenAPI,
+  // is ordinary documentation: its HTML is extracted and it records no generated-from lineage.
+  if (!rendered.length) {
+    const result = await registry.extract(input, capturedAt);
+    return {
+      page: {
+        ...result,
+        diagnostics: [
+          ...result.diagnostics,
+          ...withSource(diagnostics, result.source.id),
+        ],
+      },
+      specifications,
+      discovery,
+    };
+  }
+
   const lineage = [
     ...(pageDescriptor.lineage ?? []),
-    ...specifications.map((result) => ({
+    ...rendered.map((result) => ({
       relation: GENERATED_FROM_RELATION,
       sourceId: result.source.id,
     })),
