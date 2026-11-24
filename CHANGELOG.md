@@ -4,9 +4,13 @@
 
 ### Features
 
+- `planning.concretePathSegmentPatterns` lists regular expressions that also mark a whole path segment as a concrete value for `CONCRETE_PATH`, such as `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs (#179). It is empty by default, and an invalid expression is a configuration error.
+
 - An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
 
 ### Fixes
+
+- The concrete-path rule now treats the configured base path and declared routes as literal (#179). Leading path segments that repeat the `apiBaseUrl` path, such as `2` in `/2/tweets` with `apiBaseUrl: https://api.example.com/2/`, no longer make the operation `CONCRETE_PATH`. Nor does a route that an OpenAPI document or contract file declares, such as `/status/404`: their operation-path evidence now carries the metadata `path:declaration: route-template`, which other providers may also set. A digit-only segment outside the base path is still concrete when no source declares the route, so `/2/tweets` without that base path, and a Postman request for `/status/500`, stay blocked.
 
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 

@@ -1,4 +1,5 @@
 import type { EvidenceItem } from '../evidence/model.js';
+import { isRouteDeclaration } from '../evidence/route-declaration.js';
 import type {
   DocumentationContract,
   PlanningBlock,
@@ -6,11 +7,25 @@ import type {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** What makes a path segment literal or concrete beyond its own spelling. */
+export interface PathSegmentEvidence {
+  /** The configured API base path, such as `/2` in `https://api.example.com/2/`. */
+  basePath?: string;
+  /** Routes that a source declares for the operation. */
+  declaredRoutes?: readonly string[];
+  /** Configured patterns that also mark a segment as a concrete value, such as prefixed IDs. */
+  concreteSegmentPatterns?: readonly RegExp[];
+}
+
 /**
  * Whether one path segment looks like a concrete value or an unrecognized placeholder rather than a
- * literal path word. `{name}` placeholders are templates and are removed before the check.
+ * literal path word. `{name}` placeholders are templates and are removed before the check. A
+ * `:name` segment stays concrete: requests fill only `{name}` templates, so it would be sent as is.
  */
-function parameterLike(segment: string): boolean {
+function parameterLike(
+  segment: string,
+  patterns: readonly RegExp[] = [],
+): boolean {
   const literal = segment.replace(/\{[^{}/]+\}/g, '');
   if (literal !== segment && !literal) return false;
   return (
@@ -18,20 +33,61 @@ function parameterLike(segment: string): boolean {
     UUID.test(literal) ||
     (/^[0-9a-f]{8,}$/i.test(literal) && /\d/.test(literal)) ||
     /[{}<>]/.test(literal) ||
-    literal.startsWith(':')
+    literal.startsWith(':') ||
+    patterns.some((pattern) => pattern.test(segment))
   );
+}
+
+const pathSegments = (path: string): string[] =>
+  path.split('?')[0].split('/').filter(Boolean);
+
+/** How many leading segments of `segments` are the configured base path. */
+function basePathLength(segments: string[], basePath?: string): number {
+  const base = pathSegments(basePath ?? '');
+  return base.length && base.every((segment, i) => segments[i] === segment)
+    ? base.length
+    : 0;
 }
 
 /**
  * The first segment of `path` that looks like a concrete value, such as `42` in `/items/42`, or
- * undefined when every segment is a literal word or a `{template}`. Such a path names one record,
- * not the operation, so no template is inferred and no request is planned for it.
+ * undefined when every segment is a literal word or a template. Such a path names one record, not
+ * the operation, so no template is inferred and no request is planned for it. A digit-only segment
+ * is not exempt by its position: only the configured base path and a route a source declares make
+ * such segments literal.
  */
-export function concretePathSegment(path: string): string | undefined {
-  return path
-    .split('?')[0]
-    .split('/')
-    .find((segment) => segment && parameterLike(segment));
+export function concretePathSegment(
+  path: string,
+  evidence: PathSegmentEvidence = {},
+): string | undefined {
+  const segments = pathSegments(path);
+  const declared = evidence.declaredRoutes?.some(
+    (route) => pathSegments(route).join('/') === segments.join('/'),
+  );
+  if (declared) return undefined;
+  return segments
+    .slice(basePathLength(segments, evidence.basePath))
+    .find((segment) =>
+      parameterLike(segment, evidence.concreteSegmentPatterns),
+    );
+}
+
+/** Routes that sources declare for the operation, from their path evidence. */
+export function declaredRoutes(
+  operationId: string,
+  evidence: readonly EvidenceItem[],
+): string[] {
+  return [
+    ...new Set(
+      evidence
+        .filter(
+          (item) =>
+            item.subject.operationId === operationId &&
+            isRouteDeclaration(item),
+        )
+        .map((item) => String(item.value)),
+    ),
+  ];
 }
 
 const BODY_LOCATIONS = new Set(['body', 'formData']);
@@ -76,17 +132,21 @@ function block(
  */
 export function planningBlockFor(
   contract: DocumentationContract,
-  options: { evidenceOnly: boolean; identifiedBy: string[] },
+  options: {
+    evidenceOnly: boolean;
+    identifiedBy: string[];
+    pathEvidence?: PathSegmentEvidence;
+  },
 ): PlanningBlock | undefined {
   if (contract.planningBlock) return contract.planningBlock;
   const endpoint = contract.endpoint;
   if (!endpoint) return undefined;
   const label = `${endpoint.method} ${endpoint.path}`;
-  const segment = concretePathSegment(endpoint.path);
+  const segment = concretePathSegment(endpoint.path, options.pathEvidence);
   if (segment)
     return block(
       'CONCRETE_PATH',
-      `The path of ${label} has the segment "${segment}", which looks like a concrete value rather than a template, so a request would test one record rather than the operation. No template was inferred and no request was planned. Document the path as a template, such as {id}, to validate it.`,
+      `The path of ${label} has the segment "${segment}", which looks like a concrete value rather than a template, so a request would test one record rather than the operation. No template was inferred and no request was planned. Document the path as a template, such as {id}, to validate it; a segment that is part of the API's base path belongs in apiBaseUrl.`,
       options.identifiedBy,
     );
   if (!options.evidenceOnly) return undefined;

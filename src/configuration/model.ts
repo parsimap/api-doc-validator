@@ -206,6 +206,13 @@ export interface ValidatorConfig {
   profiles?: Record<string, ProfileDefinition>;
   reconciliation?: ReconciliationConfiguration;
   readiness?: ReadinessConfiguration;
+  planning?: {
+    /**
+     * Regular expressions that also mark a path segment as a concrete value, such as
+     * `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs. Matched against each whole segment.
+     */
+    concretePathSegmentPatterns?: string[];
+  };
   openapiOutput?: { enabled?: boolean; title?: string; version?: string };
   plugins?: PluginConfig[];
   runtimeSecrets?: Set<string>;
