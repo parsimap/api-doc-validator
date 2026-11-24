@@ -8,7 +8,10 @@ import {
   parseParameterTokenSection,
   parseResponseFieldTokenSection,
 } from './html-sections.js';
-import { normalizeDocumentedValue } from './value-normalization.js';
+import {
+  normalizeDocumentedType,
+  normalizeDocumentedValue,
+} from './value-normalization.js';
 import {
   arrayContainerPath,
   canonicalPath,
@@ -275,16 +278,9 @@ function selectorMatchesByRole(
   return { byRole, rolesByElement, matchedRoles };
 }
 
+/** Table type cells use the same vocabulary as semantic sections. */
 function normalizeType(value?: string): string | undefined {
-  const t = normalizeWhitespace(value).toLowerCase();
-  if (!t) return undefined;
-  if (/bool/.test(t)) return 'boolean';
-  if (/int|integer|long/.test(t)) return 'integer';
-  if (/float|double|number|decimal/.test(t)) return 'number';
-  if (/array|list|\[\]/.test(t)) return 'array';
-  if (/object|json/.test(t)) return 'object';
-  if (/string|text|char/.test(t)) return 'string';
-  return t;
+  return normalizeDocumentedType(value);
 }
 
 function parseRequired(value?: string, headerText = ''): boolean | undefined {
