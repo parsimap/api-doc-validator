@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
+import { canonicalOperationPath } from '../src/evidence/identity.js';
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import type { ResolvedValidatorConfig } from '../src/types.js';
 
@@ -374,4 +375,44 @@ test('discovers a page-text endpoint whose method and path are split by a source
     html: '<main><h1>Users</h1><p>Call <span>GET</span>\n    /v1/users/{id} to fetch.</p></main>',
   });
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
+});
+
+test('path placeholders in any common syntax become one {name} template', () => {
+  const table =
+    '<h2>Parameters</h2><table><tr><th>Name</th><th>Type</th><th>Description</th></tr><tr><td>id</td><td>string</td><td>User ID</td></tr></table>';
+  for (const declared of [
+    'GET /users/{id}',
+    'GET /users/:id',
+    'GET /users/&lt;id&gt;',
+    'GET /users/[id]',
+  ]) {
+    const contract = extractDocumentationPage({
+      url: 'https://api.example.test/docs/users',
+      html: `<html><body><main><h1>Users</h1><p><code>${declared}</code></p>${table}</main></body></html>`,
+    });
+    assert.equal(contract.endpoint?.path, '/users/{id}', declared);
+    assert.deepEqual(
+      (contract.parameters ?? []).map((p) => [p.name, p.location]),
+      [['id', 'path']],
+      declared,
+    );
+  }
+  // An inline URL template in angle brackets is a template too.
+  const inline = extractDocumentationPage({
+    url: 'https://api.example.test/docs/users',
+    html: '<html><body><main><h1>Users</h1><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
+  });
+  assert.equal(inline.endpoint?.path, '/v1/users/{user_id}');
+});
+
+test('canonical operation paths keep literal colons and brackets inside a segment', () => {
+  assert.equal(
+    canonicalOperationPath('/v1/items:batchGet'),
+    '/v1/items:batchGet',
+  );
+  assert.equal(canonicalOperationPath('/a/b[0]/c'), '/a/b[0]/c');
+  assert.equal(
+    canonicalOperationPath('/orgs/<org-id>/teams/[team]/:member'),
+    '/orgs/{org-id}/teams/{team}/{member}',
+  );
 });

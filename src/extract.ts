@@ -3,6 +3,7 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
 import { parseRequestBlock } from './request-parser.js';
+import { canonicalOperationPath } from './evidence/identity.js';
 import {
   deriveSemanticAssertions,
   parseParameterTokenSection,
@@ -90,7 +91,7 @@ interface SelectorMatchSummary {
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
 const METHOD_PATH_RE = new RegExp(
-  `\\b(${METHODS.join('|')})\\s+((?:https?:\\/\\/[^\\s"'<>]+)|(?:\\/[A-Za-z0-9_./:{}?&=%+,-]+))`,
+  `\\b(${METHODS.join('|')})\\s+((?:https?:\\/\\/[^\\s"'<>]+)|(?:\\/[A-Za-z0-9_./:{}<>\\[\\]?&=%+,-]+))`,
   'ig',
 );
 const URL_RE = /https?:\/\/[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%\-]+/gi;
@@ -848,10 +849,14 @@ function discoverEndpoint(
   const explicitTemplate = inlineCode
     .map((item) => ({
       ...item,
-      raw: item.text.match(/https?:\/\/[^\s"'<>]+/i)?.[0],
+      raw: item.text.match(/https?:\/\/[^\s"']+/i)?.[0],
     }))
     .find(
-      (item) => item.raw && /\{[^}]+\}|:[A-Za-z0-9_]+(?:\/|$)/.test(item.raw),
+      (item) =>
+        item.raw &&
+        /\{[^}]+\}|\/(?::[A-Za-z0-9_]+|<[^<>/]+>|\[[A-Za-z_][\w-]*\])(?:\/|$)/.test(
+          item.raw,
+        ),
     );
   if (explicitTemplate) {
     let path = explicitTemplate.raw;
@@ -1546,7 +1551,7 @@ export function extractPreparedDocumentationPage(
       }
     : pageExamples;
   const endpointText = blockSeparatedText($);
-  const endpoint: DiscoveredEndpoint | null = hints.endpoint
+  const discovered: DiscoveredEndpoint | null = hints.endpoint
     ? {
         method: hints.endpoint.method,
         path: hints.endpoint.path,
@@ -1555,6 +1560,11 @@ export function extractPreparedDocumentationPage(
         alternatives: [],
       }
     : discoverEndpoint(endpointText, codeBlocks, inlineCode, examples.requests);
+  // One template syntax for the identity: `:id`, `<id>`, and `[id]` segments become `{id}`; `raw` keeps the page's form.
+  const endpoint: DiscoveredEndpoint | null = discovered && {
+    ...discovered,
+    path: canonicalOperationPath(discovered.path),
+  };
   const tables = parseTables($, settings, selectorSummary);
 
   const semanticParamResult = semanticParameters(

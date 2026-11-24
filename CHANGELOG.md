@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- Endpoint paths written with `:id`, `<id>` or `[id]` placeholders are now read as the template `/users/{id}` (#173). Before, `GET /users/<id>` and `GET /users/[id]` were truncated to `GET /users/`, and their path parameter was recorded at `query`. `GET /users/:id` kept `:id` in `endpoint.path`, so planning blocked it as `CONCRETE_PATH`, although the operation ID already treated it as a template. `canonicalOperationPath` normalizes all three forms, but only when the placeholder is a whole path segment, so `/v1/items:batchGet` is unchanged. Operation IDs for these pages change accordingly; `raw` keeps the page's own spelling.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
