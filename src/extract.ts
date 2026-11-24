@@ -839,7 +839,78 @@ function semanticResponseFields(
   return { fields, sectionPresent: Boolean(responseTokens.length) };
 }
 
-function discoverEndpoint(
+/** Path segments with every placeholder (`{id}`, `:id`) reduced to `{}`. */
+function templateSegments(path: string): string[] {
+  return path
+    .split('?')[0]
+    .split('/')
+    .filter(Boolean)
+    .map((segment) =>
+      /^\{[^}]+\}$|^:[A-Za-z0-9_]+$/.test(segment) ? '{}' : segment,
+    );
+}
+
+/**
+ * Whether `candidate` names the same path as the template, allowing one of them to omit a
+ * leading base path and a placeholder in either to stand for any one segment.
+ */
+function samePathTemplate(template: string, candidate: string): boolean {
+  const a = templateSegments(template);
+  const b = templateSegments(candidate);
+  const [longer, shorter] = a.length >= b.length ? [a, b] : [b, a];
+  if (!shorter.length) return false;
+  const offset = longer.length - shorter.length;
+  return shorter.every(
+    (segment, i) =>
+      segment === longer[offset + i] ||
+      segment === '{}' ||
+      longer[offset + i] === '{}',
+  );
+}
+
+function pathOf(raw: string): string {
+  try {
+    const pathname = new URL(raw).pathname;
+    try {
+      return decodeURIComponent(pathname);
+    } catch {
+      return pathname;
+    }
+  } catch {
+    return raw.split('?')[0];
+  }
+}
+
+/**
+ * The method the page states for a URL template shown in inline code: a request example for the
+ * same path, else a `METHOD /path` declaration for it. Null when the page states none.
+ */
+function templateMethod(
+  path: string,
+  text: string,
+  codeText: Array<{ text: string; source: string }>,
+  examples: RequestExample[],
+): { method: string; source: string } | null {
+  const example = examples.find((candidate) =>
+    samePathTemplate(path, pathOf(candidate.url)),
+  );
+  if (example)
+    return {
+      method: example.method,
+      source: example.evidence?.source ?? 'example',
+    };
+  const sources = [
+    ...codeText.map((item) => ({ value: item.text, source: item.source })),
+    ...text.split('\n').map((value) => ({ value, source: 'page-text' })),
+  ];
+  for (const { value, source } of sources)
+    for (const match of String(value).matchAll(METHOD_PATH_RE))
+      if (samePathTemplate(path, pathOf(match[2])))
+        return { method: match[1].toUpperCase(), source };
+  return null;
+}
+
+function inlineTemplateEndpoint(
   text: string,
   codeBlocks: CodeText[],
   inlineCode: CodeText[],
@@ -853,28 +924,55 @@ function discoverEndpoint(
     .find(
       (item) => item.raw && /\{[^}]+\}|:[A-Za-z0-9_]+(?:\/|$)/.test(item.raw),
     );
-  if (explicitTemplate) {
-    let path = explicitTemplate.raw;
-    try {
-      path = decodeURIComponent(new URL(explicitTemplate.raw).pathname);
-    } catch {
-      path = explicitTemplate.raw.split('?')[0];
-    }
-    return {
-      method: examples[0]?.method ?? 'GET',
-      path,
-      raw: explicitTemplate.raw,
-      evidence: {
-        class: 'documented',
-        source: `inline-code:${explicitTemplate.index}`,
-      },
-      alternatives: examples.map((example) => ({
-        method: example.method,
-        raw: example.url,
-        source: example.evidence?.source ?? 'example',
+  if (!explicitTemplate) return null;
+  const path = pathOf(explicitTemplate.raw);
+  // A template without a stated method is not an operation identity: defaulting to GET would
+  // invent one. Discovery falls back to the page's examples and declarations instead.
+  const method = templateMethod(
+    path,
+    text,
+    [
+      ...codeBlocks.map((block) => ({
+        ...block,
+        source: `code:${block.index}`,
       })),
-    };
-  }
+      ...inlineCode.map((item) => ({
+        ...item,
+        source: `inline-code:${item.index}`,
+      })),
+    ],
+    examples,
+  );
+  if (!method) return null;
+  return {
+    method: method.method,
+    path,
+    raw: explicitTemplate.raw,
+    evidence: {
+      class: 'documented',
+      source: `inline-code:${explicitTemplate.index}`,
+    },
+    alternatives: examples.map((example) => ({
+      method: example.method,
+      raw: example.url,
+      source: example.evidence?.source ?? 'example',
+    })),
+  };
+}
+
+function discoverEndpoint(
+  text: string,
+  codeBlocks: CodeText[],
+  inlineCode: CodeText[],
+  examples: RequestExample[],
+): DiscoveredEndpoint | null {
+  const template = inlineTemplateEndpoint(
+    text,
+    codeBlocks,
+    inlineCode,
+    examples,
+  );
+  if (template) return template;
 
   if (examples.length) {
     const first = examples[0];

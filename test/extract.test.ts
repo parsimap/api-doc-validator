@@ -375,3 +375,42 @@ test('discovers a page-text endpoint whose method and path are split by a source
   });
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
+
+test('an inline URL template takes the method the page declares for its path (#172)', () => {
+  const endpoint = (body: string) =>
+    extractDocumentationPage({
+      url: 'https://api.example.com/docs/x',
+      html: `<main><h1>X</h1>${body}</main>`,
+    }).endpoint;
+  const declared = endpoint(
+    `<p><code>DELETE /v1/users/{id}</code></p><p>URL: <code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(declared?.method, 'DELETE');
+  assert.equal(declared?.path, '/v1/users/{id}');
+  assert.equal(declared?.evidence?.source, 'inline-code:1');
+
+  const withoutBase = endpoint(
+    `<p>PATCH /users/:id updates a user.</p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(withoutBase?.method, 'PATCH');
+  assert.equal(withoutBase?.path, '/v1/users/{id}');
+
+  const example = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(example?.method, 'PUT');
+  assert.equal(example?.path, '/v1/users/{id}');
+
+  assert.equal(
+    endpoint(
+      `<p>Endpoint: <code>https://api.example.com/v1/users/{id}</code></p>`,
+    ),
+    null,
+  );
+  assert.equal(
+    endpoint(
+      `<p><code>GET /v1/orders/{id}</code></p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+    )?.path,
+    '/v1/orders/{id}',
+  );
+});

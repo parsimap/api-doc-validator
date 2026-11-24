@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- A URL template in inline code, such as `https://api.example.com/v1/users/{id}`, now takes its method from a request example or a `METHOD /path` declaration for the same path (#172). A declaration may omit the base path and may spell a placeholder as `{id}` or `:id`. Before, the template's method was the first request example's method, or `GET` when the page had none, so a page declaring `DELETE /v1/users/{id}` was extracted as `GET /v1/users/{id}`. A template whose method the page never states is no longer an operation identity; discovery falls back to the page's other examples and declarations, and a page with none reports `NO_ENDPOINT_IDENTITY` instead of an invented `GET`.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
