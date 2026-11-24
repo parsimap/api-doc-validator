@@ -375,3 +375,29 @@ test('discovers a page-text endpoint whose method and path are split by a source
   });
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
+
+test('path location matches whole placeholder names only and tolerates regex characters (#174)', () => {
+  const page = (path: string, names: string[]) =>
+    extractDocumentationPage({
+      url: 'https://docs.example.test/x',
+      html: `<main><h1>X</h1><p><code>GET ${path}</code></p>
+        <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+        ${names.map((n) => `<tr><td>${n}</td><td>string</td><td>value</td></tr>`).join('')}
+        </table></main>`,
+    });
+  const locations = (path: string, names: string[]) =>
+    Object.fromEntries(
+      page(path, names).parameters.map((p) => [p.name, p.location]),
+    );
+  assert.deepEqual(locations('/users/{userId}/orders', ['id', 'userId']), {
+    id: 'query',
+    userId: 'path',
+  });
+  assert.deepEqual(locations('/a/{c++}', ['c++', 'x(']), {
+    'c++': 'path',
+    'x(': 'query',
+  });
+  assert.deepEqual(locations('/files/{name}.json', ['name']), {
+    name: 'path',
+  });
+});
