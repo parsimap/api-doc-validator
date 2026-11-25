@@ -379,3 +379,112 @@ test('registers the page and the discovered specification as related, distinct s
   );
   assert.deepEqual(disabled.specifications, []);
 });
+
+test('renderer-independent references are discovered on any page (#181)', async () => {
+  const discover = (html: string) =>
+    discoverSpecifications(
+      { url: 'https://docs.example.test/guide', html },
+      { fetcher: fixtureFetcher() },
+    );
+  const declared = await discover(
+    '<head><link rel="alternate" type="application/vnd.oai.openapi+json;version=3.1" href="/specs/openapi.json"></head><main><h1>Guide</h1></main>',
+  );
+  assert.deepEqual(declared.frameworks, []);
+  assert.deepEqual(
+    declared.candidates.map((candidate) => [
+      candidate.framework,
+      candidate.url,
+      candidate.confidence,
+    ]),
+    [['generic', 'https://docs.example.test/specs/openapi.json', undefined]],
+  );
+
+  const anchor = await discover(
+    '<main><a href="/openapi.json">Download the OpenAPI specification</a><a href="https://other.example.test/swagger.yaml">elsewhere</a><a href="/openapi-guide">guide</a></main>',
+  );
+  assert.deepEqual(
+    anchor.candidates.map((candidate) => [
+      candidate.framework,
+      candidate.url,
+      candidate.confidence,
+    ]),
+    [['generic', 'https://docs.example.test/openapi.json', 'filename']],
+  );
+
+  for (const html of [
+    '<link rel="alternate" type="application/json" href="/openapi.json">',
+    '<link rel="stylesheet" type="application/vnd.oai.openapi" href="/openapi.json">',
+  ])
+    assert.deepEqual((await discover(html)).candidates, [], html);
+
+  // A renderer's own candidate for the same URL is kept instead of a generic duplicate.
+  const gitBook = await discover(
+    '<div class="openapi-operation openapi-block"></div><a href="/openapi.json">OpenAPI</a>',
+  );
+  assert.deepEqual(
+    gitBook.candidates.map((candidate) => candidate.framework),
+    ['gitbook'],
+  );
+});
+
+test('a file-name candidate is used only when it reads as OpenAPI (#181)', async () => {
+  const registry = createDefaultProviderRegistry();
+  const source = htmlSource();
+  const extract = async (html: string) => {
+    const guide = { url: 'https://docs.example.test/guide', html };
+    return extractDocumentationPage(
+      source,
+      guide,
+      documentationSourceInput(source, guide),
+      registry,
+      fixtureFetcher(),
+      capturedAt,
+    );
+  };
+  const accepted = await extract(
+    '<main><a href="/openapi.json">OpenAPI</a></main>',
+  );
+  assert.deepEqual(
+    accepted.specifications.flatMap((result) =>
+      result.operationCandidates.map((candidate) => candidate.id),
+    ),
+    ['operation:get:/widgets'],
+  );
+  // The page only links to the specification, so its own HTML is still extracted.
+  assert.ok(
+    !accepted.page.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === 'HTML_EXTRACTION_DEFERRED_TO_SPECIFICATION',
+    ),
+  );
+  assert.ok(
+    !accepted.page.source.lineage?.some(
+      (entry) => entry.relation === 'generated-from',
+    ),
+  );
+  assert.deepEqual(accepted.specifications[0].source.lineage?.at(-1), {
+    relation: 'discovered-from',
+    sourceId: accepted.page.source.id,
+  });
+
+  const page =
+    '<main><h1>Items</h1><pre>GET https://api.example.test/items</pre><a href="/swagger.json">Swagger</a></main>';
+  const rejected = await extract(page);
+  assert.deepEqual(rejected.specifications, []);
+  assert.ok(
+    rejected.page.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === 'OPENAPI_DISCOVERY_CANDIDATE_REJECTED',
+    ),
+  );
+  assert.ok(
+    !rejected.page.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === 'HTML_EXTRACTION_DEFERRED_TO_SPECIFICATION',
+    ),
+  );
+  assert.deepEqual(
+    rejected.page.operationCandidates.map((candidate) => candidate.id),
+    ['operation:get:/items'],
+  );
+});
