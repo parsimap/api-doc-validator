@@ -441,3 +441,36 @@ test('curl options the parser does not model leave the command unparsed (#171)',
     [1],
   );
 });
+
+test('-X decides the method and -G only moves data, which keeps its command-line order (#171)', () => {
+  assert.deepEqual(
+    parseCurl('curl -G -X DELETE -d x=1 https://api.x.test/items'),
+    {
+      method: 'DELETE',
+      url: 'https://api.x.test/items?x=1',
+      headers: {},
+      source: 'curl',
+    },
+  );
+  assert.equal(
+    parseCurl(
+      "curl -d a=1 --data-urlencode 'b=x y' -d c=2 https://api.x.test/a",
+    )?.body,
+    'a=1&b=x+y&c=2',
+  );
+  assert.equal(
+    parseCurl(
+      "curl -G -d a=1 --data-urlencode 'q=x y&z' https://api.x.test/a?k=v",
+    )?.url,
+    'https://api.x.test/a?k=v&a=1&q=x+y%26z',
+  );
+  assert.equal(
+    parseCurl("curl --data-urlencode '=x y' https://api.x.test/a")?.body,
+    'x+y',
+  );
+  for (const source of [
+    'curl --data-urlencode @payload.txt https://api.x.test/a',
+    'curl --data-urlencode name@payload.txt https://api.x.test/a',
+  ])
+    assert.equal(parseCurl(source), null, source);
+});

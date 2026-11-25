@@ -22,7 +22,6 @@ interface CurlState {
   url?: string;
   headers: Record<string, string>;
   data: string[];
-  dataUrlEncoded: string[];
   json: string[];
   form: boolean;
   malformed: boolean;
@@ -50,6 +49,30 @@ const pushData = (state: CurlState, value: string): void => {
   state.data.push(value);
 };
 
+/** `application/x-www-form-urlencoded` encoding, as curl applies it to `--data-urlencode`. */
+const formEncode = (value: string): string =>
+  new URLSearchParams([['', value]]).toString().slice(1);
+
+/**
+ * `--data-urlencode` forms: `content` and `=content` encode the content, `name=content` encodes
+ * only the content. `@file` and `name@file` read a local file, which an example cannot supply, so
+ * they leave the command unparsed.
+ */
+function pushUrlEncoded(state: CurlState, value: string): void {
+  const separator = value.search(/[=@]/);
+  if (separator >= 0 && value[separator] === '@') {
+    state.malformed = true;
+    return;
+  }
+  if (separator < 0) {
+    state.data.push(formEncode(value));
+    return;
+  }
+  const name = value.slice(0, separator);
+  const content = formEncode(value.slice(separator + 1));
+  state.data.push(name ? `${name}=${content}` : content);
+}
+
 const OPTIONS: CurlOption[] = [
   {
     long: ['request'],
@@ -76,9 +99,7 @@ const OPTIONS: CurlOption[] = [
   {
     long: ['data-urlencode'],
     value: true,
-    apply: (s, v) => {
-      s.dataUrlEncoded.push(v);
-    },
+    apply: pushUrlEncoded,
   },
   {
     long: ['json'],
@@ -256,7 +277,6 @@ function readArguments(args: string[]): CurlState | null {
     head: false,
     headers: {},
     data: [],
-    dataUrlEncoded: [],
     json: [],
     form: false,
     malformed: false,
@@ -281,15 +301,12 @@ function readArguments(args: string[]): CurlState | null {
   return state.malformed ? null : state;
 }
 
+/** `-X` decides the method; `-G` only moves data into the query, so it implies `GET` otherwise. */
 function resolvedMethod(state: CurlState): string {
-  if (state.forceGet) return 'GET';
   if (state.method) return state.method;
   if (state.head) return 'HEAD';
-  const hasBody =
-    state.data.length ||
-    state.dataUrlEncoded.length ||
-    state.json.length ||
-    state.form;
+  if (state.forceGet) return 'GET';
+  const hasBody = state.data.length || state.json.length || state.form;
   return hasBody ? 'POST' : 'GET';
 }
 
@@ -299,17 +316,18 @@ function hasHeader(headers: Record<string, string>, name: string): boolean {
   );
 }
 
-function appendEncodedPair(url: string, pair: string): string {
-  const idx = pair.indexOf('=');
-  if (idx < 0) return url;
+/** Appends data parts to the query in command-line order, as curl does with `-G`. */
+function withQueryData(url: string, parts: string[]): string {
+  if (!parts.length) return url;
   const parsed = new URL(url);
-  parsed.searchParams.append(pair.slice(0, idx), pair.slice(idx + 1));
+  const existing = parsed.search.slice(1);
+  parsed.search = [existing, ...parts].filter(Boolean).join('&');
   return parsed.toString();
 }
 
 /** `--json`, `-F` and `-d` describe different bodies; curl itself refuses most mixtures. */
 function conflictingBodies(state: CurlState): boolean {
-  const formData = state.data.length + state.dataUrlEncoded.length > 0;
+  const formData = state.data.length > 0;
   const kinds = [formData, state.json.length > 0, state.form];
   if (kinds.filter(Boolean).length > 1) return true;
   return state.forceGet && (state.json.length > 0 || state.form);
@@ -327,9 +345,9 @@ export function parseCurl(code: string): RequestInput | null {
   if (!METHODS.includes(method)) return null;
   const { headers } = state;
 
-  if (method === 'GET' || method === 'HEAD') {
-    for (const pair of [...state.data, ...state.dataUrlEncoded])
-      url = appendEncodedPair(url, pair);
+  // With `-G`, or for a method without a body, data goes into the query in its original order.
+  if (state.forceGet || method === 'GET' || method === 'HEAD') {
+    url = withQueryData(url, state.data);
     return { method, url, headers, source: 'curl' };
   }
 
@@ -342,7 +360,7 @@ export function parseCurl(code: string): RequestInput | null {
   // has no multipart representation. The method and URL are still those the example documents.
   const body = state.json.length
     ? state.json.join('')
-    : [...state.data, ...state.dataUrlEncoded].join('&') || undefined;
+    : state.data.join('&') || undefined;
   return {
     method,
     url,
