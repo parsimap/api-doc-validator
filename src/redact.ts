@@ -88,18 +88,85 @@ function sensitiveName(value: OptionalScalar): boolean {
   return SENSITIVE_KEY.test(name) || SENSITIVE_PARAMETER_NAME.test(name);
 }
 
+/** Always ends a value: a query separator, whitespace, or the start of an HTML tag. */
+const HARD_BOUNDARY = /[&#;]|\s|<(?=(?:\/?[A-Za-z]|!)[^<>]*>)/;
+/** Openers that can enclose a URL, with their closers. */
+const ENCLOSURES: Readonly<Record<string, string>> = {
+  '"': '"',
+  "'": "'",
+  '`': '`',
+  '(': ')',
+  '[': ']',
+  '<': '>',
+};
+const CLOSING_BRACKETS: Readonly<Record<string, string>> = {
+  ')': '(',
+  ']': '[',
+  '}': '{',
+  '>': '<',
+};
+const TRAILING_PUNCTUATION = /[.,:!?*_~'"`\\]/;
+
+/** The character that directly encloses the URL containing `index`, and whether it is escaped. */
+function enclosureAt(
+  text: string,
+  index: number,
+): { closer: string; escaped: boolean } | undefined {
+  let i = index - 1;
+  while (i >= 0 && !/[\s"'`(<[]/.test(text[i])) i -= 1;
+  const closer = i >= 0 ? ENCLOSURES[text[i]] : undefined;
+  return closer ? { closer, escaped: text[i - 1] === '\\' } : undefined;
+}
+
+/** The index of the closer that ends an enclosure, counting nested brackets, or -1. */
+function enclosureEnd(
+  text: string,
+  start: number,
+  limit: number,
+  enclosure: { closer: string; escaped: boolean },
+): number {
+  const opener = CLOSING_BRACKETS[enclosure.closer];
+  let depth = 0;
+  for (let i = start; i < limit; i++) {
+    if (opener && text[i] === opener) depth += 1;
+    else if (text[i] === enclosure.closer) {
+      if (depth > 0) depth -= 1;
+      else return enclosure.escaped && text[i - 1] === '\\' ? i - 1 : i;
+    }
+  }
+  return -1;
+}
+
+/** Drops trailing sentence punctuation and closing brackets that the value does not open. */
+function trimTrailing(text: string, start: number, end: number): number {
+  let trimmed = end;
+  while (trimmed > start) {
+    const last = text[trimmed - 1];
+    const opener = CLOSING_BRACKETS[last];
+    const value = text.slice(start, trimmed);
+    const unbalanced =
+      opener !== undefined &&
+      value.split(opener).length < value.split(last).length;
+    if (!TRAILING_PUNCTUATION.test(last) && !unbalanced) break;
+    trimmed -= 1;
+  }
+  return trimmed;
+}
+
 /**
- * The end of a credential value embedded in prose or markup. URL punctuation remains part of the
- * value unless it is unambiguously closing the surrounding syntax; encoded punctuation is never a
- * boundary. This keeps the replacement narrow without leaving the tail of a valid URL value behind.
+ * The end of a credential value embedded in prose or markup, by one rule: a value ends where the
+ * syntax around it closes. Query separators, whitespace and HTML tags always end it. A URL directly
+ * enclosed by a quote, parenthesis, bracket, angle bracket or backtick ends at the matching closer.
+ * Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value
+ * does not open itself are not part of it. Encoded punctuation is never a boundary, and punctuation
+ * followed by more value text stays in the value.
  */
 function credentialAssignmentEnd(value: string, start: number): number {
-  const boundary = value
-    .slice(start)
-    .search(
-      /[&#;]|\s|<(?=(?:\/?[A-Za-z]|!)[^<>]*>)|["'](?=$|[\s,}\]>])|\)(?=$|\s|\])|`(?=$|\s)|\\(?=["'](?:$|[\s,}\]>]))/,
-    );
-  return boundary < 0 ? value.length : start + boundary;
+  const hard = value.slice(start).search(HARD_BOUNDARY);
+  const limit = hard < 0 ? value.length : start + hard;
+  const enclosure = enclosureAt(value, start);
+  const closed = enclosure ? enclosureEnd(value, start, limit, enclosure) : -1;
+  return closed >= 0 ? closed : trimTrailing(value, start, limit);
 }
 
 function redactCredentialAssignments(value: string): string {

@@ -742,3 +742,46 @@ test('sensitive parameter value-field matching is exact and covers every support
     prefixExample: 'visible-prefix',
   });
 });
+
+test('a redacted value ends where the syntax around it closes (#169)', () => {
+  const cases: Array<[string, string]> = [
+    [
+      'See [docs](https://api.example.test/x?token=abc). Next',
+      'See [docs](https://api.example.test/x?token=%5BREDACTED%5D). Next',
+    ],
+    [
+      'See [docs](https://api.example.test/x?token=abc), then',
+      'See [docs](https://api.example.test/x?token=%5BREDACTED%5D), then',
+    ],
+    [
+      '(see https://api.example.test/x?token=abc).',
+      '(see https://api.example.test/x?token=%5BREDACTED%5D).',
+    ],
+    [
+      '(see https://api.example.test/x?token=abc)!',
+      '(see https://api.example.test/x?token=%5BREDACTED%5D)!',
+    ],
+    // The same rule for every enclosure: the value ends at the matching closer, nested brackets included.
+    [
+      '[d](https://api.example.test/x?token=a(b)c) ok',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D) ok',
+    ],
+    [
+      '<https://api.example.test/x?token=abc>.',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>.',
+    ],
+    [
+      '`https://api.example.test/x?token=abc`.',
+      '`https://api.example.test/x?token=%5BREDACTED%5D`.',
+    ],
+    ['token=abc.', 'token=%5BREDACTED%5D.'],
+  ];
+  for (const [input, expected] of cases)
+    assert.equal(redactString(input, []), expected, input);
+  // `)` followed by more value text is still part of the value.
+  for (const input of [
+    'https://api.example.test/x?token=ab).cd for',
+    'https://api.example.test/x?token=ab).cd',
+  ])
+    assert.doesNotMatch(redactString(input, []), /ab|cd/, input);
+});
