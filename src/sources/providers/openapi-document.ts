@@ -14,6 +14,11 @@ import {
   type ContractFact,
 } from '../../evidence/manual-overrides.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
+import {
+  declaresRoute,
+  ROUTE_DECLARATION,
+  ROUTE_DECLARATION_METADATA,
+} from '../../evidence/route-declaration.js';
 import { mapOpenApiDocument, type MappedOperation } from '../../openapi/map.js';
 import { DISCOVERED_FROM_RELATION } from '../../openapi/model.js';
 import { pointerTranslator } from '../../openapi/swagger2.js';
@@ -135,7 +140,16 @@ function evidenceItem(
       pointer: `#${pointer}`,
     },
     provenance: { provider: PROVIDER.name, capturedAt: source.capturedAt },
-    ...(refs?.length ? { metadata: { 'openapi:refs': refs } } : {}),
+    ...(refs?.length || declaresRoute(fact)
+      ? {
+          metadata: {
+            ...(refs?.length ? { 'openapi:refs': refs } : {}),
+            ...(declaresRoute(fact)
+              ? { [ROUTE_DECLARATION_METADATA]: ROUTE_DECLARATION }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
