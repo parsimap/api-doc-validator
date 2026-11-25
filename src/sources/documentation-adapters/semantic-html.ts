@@ -1,10 +1,15 @@
 import * as cheerio from 'cheerio';
+import type { AnyNode } from 'domhandler';
 import {
   extractPreparedDocumentationPage,
   prepareDocumentationPage,
   type ExtractionHints,
 } from '../../extract.js';
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
+import {
+  structuredFieldReaders,
+  type StructuredFieldReader,
+} from '../../structured-fields.js';
 import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
   type EvidenceItem,
@@ -264,6 +269,37 @@ interface EndpointBlocks {
   matched: number;
 }
 
+type EndpointBlockReader = NonNullable<StructuredFieldReader['endpointBlocks']>;
+
+/**
+ * An endpoint block's declared method and path: its attributes, else the identity markup of the
+ * first structured-field reader that finds one. Any block, including one an endpoint selector
+ * matched, may carry such markup.
+ */
+function blockIdentity(
+  $: cheerio.CheerioAPI,
+  element: AnyNode,
+  attributes: { method: string; path: string },
+  readers: readonly EndpointBlockReader[],
+): { method: string; endpointPath: string; source: string } {
+  const methodValue = $(element).attr(attributes.method);
+  const pathValue = $(element).attr(attributes.path);
+  const read =
+    methodValue !== undefined && pathValue !== undefined
+      ? undefined
+      : readers
+          .map((blocks) => ({ blocks, found: blocks.identity($, element) }))
+          .find(({ found }) => found.method.trim() || found.path.trim());
+  return {
+    method: String(methodValue ?? read?.found.method ?? '').toUpperCase(),
+    endpointPath: String(pathValue ?? read?.found.path ?? '').trim(),
+    source:
+      methodValue && pathValue
+        ? `attribute:${attributes.method}+${attributes.path}`
+        : (read?.blocks.source ?? 'structured-fields'),
+  };
+}
+
 /** Segments a page by its explicit endpoint blocks: DOM containers that each document one operation. */
 function endpointBlockSegmentation(
   input: DocumentationPage,
@@ -273,9 +309,15 @@ function endpointBlockSegmentation(
   const methodAttribute = settings.attributes?.method ?? 'data-method';
   const pathAttribute = settings.attributes?.path ?? 'data-path';
   const configured = Boolean(settings.endpointSelector);
+  const blockReaders = structuredFieldReaders(settings).flatMap((reader) =>
+    reader.endpointBlocks ? [reader.endpointBlocks] : [],
+  );
   const matched = $(
     settings.endpointSelector ??
-      `[${methodAttribute}][${pathAttribute}], .openapi-operation.openapi-block`,
+      [
+        `[${methodAttribute}][${pathAttribute}]`,
+        ...blockReaders.map((blocks) => blocks.selector),
+      ].join(', '),
   ).toArray();
   // Nested containers describe the same endpoint block; keep the outermost match.
   const elements = matched.filter(
@@ -284,22 +326,12 @@ function endpointBlockSegmentation(
   );
   const used: typeof elements = [];
   const pages = elements.flatMap((element) => {
-    const gitBookSummary = $(element).find('.openapi-summary').first();
-    const method = String(
-      $(element).attr(methodAttribute) ??
-        gitBookSummary.find('.openapi-method').first().text(),
-    ).toUpperCase();
-    const endpointPath = String(
-      $(element).attr(pathAttribute) ??
-        gitBookSummary
-          .find('.openapi-path-title')
-          .first()
-          .clone()
-          .find('.openapi-path-server')
-          .remove()
-          .end()
-          .text(),
-    ).trim();
+    const { method, endpointPath, source } = blockIdentity(
+      $,
+      element,
+      { method: methodAttribute, path: pathAttribute },
+      blockReaders,
+    );
     const hasIdentity =
       HTTP_METHODS.has(method) &&
       endpointPath.startsWith('/') &&
@@ -311,10 +343,7 @@ function endpointBlockSegmentation(
           endpoint: {
             method,
             path: endpointPath,
-            source:
-              $(element).attr(methodAttribute) && $(element).attr(pathAttribute)
-                ? `attribute:${methodAttribute}+${pathAttribute}`
-                : 'gitbook:openapi-summary',
+            source,
           },
         }
       : {};

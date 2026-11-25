@@ -362,3 +362,49 @@ test('profiles are inert structural settings and cannot upgrade completeness wit
   });
   assert.equal(result.completeness, 'partial');
 });
+
+test('GitBook structured markup is read only through the selected structured-field readers (#180)', async () => {
+  const page = await fixture('gitbook', 'openapi-reference');
+  const ids = async (html: HtmlExtractionSettings) =>
+    (await extract(page, html)).operationCandidates.map(
+      (candidate) => candidate.id,
+    );
+  const expected = [
+    'operation:get:/v1/items',
+    'operation:get:/v1/items/{itemId}',
+  ];
+  // The default and the gitbook profile both select the reader.
+  assert.deepEqual(BUILT_IN_PROFILES.gitbook.html.structuredFields, [
+    'gitbook-openapi',
+  ]);
+  assert.deepEqual(await ids({}), expected);
+  assert.deepEqual(await ids(BUILT_IN_PROFILES.gitbook.html), expected);
+  // With no readers the GitBook blocks are not endpoint blocks and their schema markup is not read.
+  const off = await extract(page, { structuredFields: [] });
+  assert.notDeepEqual(
+    off.operationCandidates.map((candidate) => candidate.id),
+    expected,
+  );
+  assert.ok(
+    off.operationCandidates.every(
+      (candidate) =>
+        !candidate.contract.parameters?.some((parameter) =>
+          String(parameter.evidence?.source).startsWith('gitbook:'),
+        ),
+    ),
+  );
+  assert.equal(
+    detectProfiles(page.html).some((match) => match.profile === 'gitbook'),
+    true,
+  );
+});
+
+test('renderer class names stay out of the generic extractor and segmenter (#180)', async () => {
+  for (const file of [
+    'src/extract.ts',
+    'src/sources/documentation-adapters/semantic-html.ts',
+  ]) {
+    const source = await fs.readFile(path.resolve(file), 'utf8');
+    assert.doesNotMatch(source, /\.openapi-|gitBook/, file);
+  }
+});

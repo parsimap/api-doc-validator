@@ -109,6 +109,8 @@ reached through external references are read as they are and are not converted.
 | Redoc | `<redoc spec-url>` | Supported |
 | Redoc | `Redoc.init("url" or {spec}, ...)` | Supported |
 | Redoc | Bundled `__redoc_state` (redoc-cli) | Supported |
+| Any (`generic`) | `<link rel="alternate">` with an OpenAPI media type | Supported |
+| Any (`generic`) | Same-origin link to `openapi`/`swagger` `.json`/`.yaml`/`.yml` | Used only when the document maps as OpenAPI; otherwise `OPENAPI_DISCOVERY_CANDIDATE_REJECTED`. The page's HTML is still extracted |
 | Any | Values computed at run time | `OPENAPI_DISCOVERY_UNRESOLVED` with a suggested `openapi/document` source |
 | Any | Scripts or specifications on another origin | Only with `openapiDiscovery.allow`; otherwise `OPENAPI_DISCOVERY_BLOCKED` |
 | Any | Rendered Swagger/Redoc DOM | Not scraped unless `openapiDiscovery.extractHtml` is set |

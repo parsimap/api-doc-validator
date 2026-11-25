@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
+import { canonicalOperationPath } from '../src/evidence/identity.js';
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import type { ResolvedValidatorConfig } from '../src/types.js';
 
@@ -462,4 +463,75 @@ test('a dedicated cell is the only source of allowed values, and prose reads onl
     ['b', 'c'],
   );
   assert.deepEqual(allowed('', description), ['a']);
+});
+
+test('an HTTP status line in prose does not create an application-status criterion', () => {
+  const page = (body: string) =>
+    extractDocumentationPage({
+      url: 'https://api.example.test/docs/items',
+      html: `<html><body><main><h1>Items</h1><p><code>GET /v1/items</code></p>${body}</main></body></html>`,
+    });
+  const table = (rows: string) =>
+    `<h2>Response structure</h2><table><tr><th>Field</th><th>Type</th><th>Description</th><th>Example</th></tr>${rows}</table>`;
+
+  // No status field: "200 OK" names the HTTP status, so the contract keeps HTTP-only success.
+  const prose = page(
+    `<p>On success the API returns HTTP status 200 OK with the item list.</p>${table('<tr><td>items</td><td>array</td><td>Items</td><td></td></tr>')}`,
+  );
+  assert.deepEqual(prose.successCriteria, { http: '2xx-3xx' });
+  assert.deepEqual(prose.applicationStatusLiterals, []);
+
+  // A prose "OK" without any documented status field creates nothing either.
+  const bare = page('<p>The result status is OK when the lookup succeeds.</p>');
+  assert.deepEqual(bare.successCriteria, { http: '2xx-3xx' });
+
+  // A documented top-level status field still takes its success value from prose.
+  const documented = page(
+    `<p>The result status is OK when the lookup succeeds.</p>${table('<tr><td>status</td><td>string</td><td>Outcome</td><td></td></tr>')}`,
+  );
+  assert.equal(documented.successCriteria?.applicationStatus?.name, 'status');
+  assert.deepEqual(
+    documented.successCriteria?.applicationStatus?.successValues,
+    ['OK'],
+  );
+});
+
+test('path placeholders in any common syntax become one {name} template', () => {
+  const table =
+    '<h2>Parameters</h2><table><tr><th>Name</th><th>Type</th><th>Description</th></tr><tr><td>id</td><td>string</td><td>User ID</td></tr></table>';
+  for (const declared of [
+    'GET /users/{id}',
+    'GET /users/:id',
+    'GET /users/&lt;id&gt;',
+    'GET /users/[id]',
+  ]) {
+    const contract = extractDocumentationPage({
+      url: 'https://api.example.test/docs/users',
+      html: `<html><body><main><h1>Users</h1><p><code>${declared}</code></p>${table}</main></body></html>`,
+    });
+    assert.equal(contract.endpoint?.path, '/users/{id}', declared);
+    assert.deepEqual(
+      (contract.parameters ?? []).map((p) => [p.name, p.location]),
+      [['id', 'path']],
+      declared,
+    );
+  }
+  // An inline URL template in angle brackets is a template too.
+  const inline = extractDocumentationPage({
+    url: 'https://api.example.test/docs/users',
+    html: '<html><body><main><h1>Users</h1><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
+  });
+  assert.equal(inline.endpoint?.path, '/v1/users/{user_id}');
+});
+
+test('canonical operation paths keep literal colons and brackets inside a segment', () => {
+  assert.equal(
+    canonicalOperationPath('/v1/items:batchGet'),
+    '/v1/items:batchGet',
+  );
+  assert.equal(canonicalOperationPath('/a/b[0]/c'), '/a/b[0]/c');
+  assert.equal(
+    canonicalOperationPath('/orgs/<org-id>/teams/[team]/:member'),
+    '/orgs/{org-id}/teams/{team}/{member}',
+  );
 });
