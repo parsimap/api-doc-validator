@@ -2,17 +2,36 @@ import type { JsonValue, RequestInput } from './types.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
 
-function shellSplit(input: string): string[] | null {
+/**
+ * One shell word, as literal text and with the shell's parameter expansion represented. The shell
+ * expands `$NAME` and `${NAME}` outside single quotes, so only those become `{NAME}` templates: a
+ * single-quoted `'$top'` stays literal, as the shell would send it.
+ */
+interface ShellWord {
+  text: string;
+  templated: string;
+}
+
+const SHELL_VARIABLE =
+  /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}|^\$([A-Za-z_][A-Za-z0-9_]*)/;
+
+function shellWords(input: string): ShellWord[] | null {
   const source = String(input).replace(/\\\r?\n/g, ' ');
-  const out: string[] = [];
-  let token = '';
+  const out: ShellWord[] = [];
+  let word: ShellWord = { text: '', templated: '' };
+  let started = false;
   let quote: string | null = null;
   let escaped = false;
+  const append = (text: string, templated = text): void => {
+    word.text += text;
+    word.templated += templated;
+    started = true;
+  };
 
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
     if (escaped) {
-      token += ch;
+      append(ch);
       escaped = false;
       continue;
     }
@@ -20,27 +39,39 @@ function shellSplit(input: string): string[] | null {
       escaped = true;
       continue;
     }
+    if (ch === '$' && quote !== "'") {
+      const variable = SHELL_VARIABLE.exec(source.slice(i));
+      if (variable) {
+        append(variable[0], `{${variable[1] ?? variable[2]}}`);
+        i += variable[0].length - 1;
+        continue;
+      }
+    }
     if (quote) {
       if (ch === quote) quote = null;
-      else token += ch;
+      else append(ch);
       continue;
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
+      started = true;
       continue;
     }
     if (/\s/.test(ch)) {
-      if (token) {
-        out.push(token);
-        token = '';
-      }
+      if (started && word.text) out.push(word);
+      word = { text: '', templated: '' };
+      started = false;
       continue;
     }
-    token += ch;
+    append(ch);
   }
   if (quote || escaped) return null;
-  if (token) out.push(token);
+  if (word.text) out.push(word);
   return out;
+}
+
+function shellSplit(input: string): string[] | null {
+  return shellWords(input)?.map((word) => word.text) ?? null;
 }
 
 function validAbsoluteHttpUrl(
@@ -87,12 +118,15 @@ export interface RequestParseOptions {
 
 export function parseCurl(code: string): RequestInput | null {
   if (!/^\s*curl\b/i.test(String(code))) return null;
-  const args = shellSplit(code);
-  if (!args?.length || args[0].toLowerCase() !== 'curl') return null;
+  const words = shellWords(code);
+  const args = words?.map((word) => word.text);
+  if (!words || !args?.length || args[0].toLowerCase() !== 'curl') return null;
 
   let method: string | null = null;
   let forceGet = false;
   let url: string | null = null;
+  // The URL with the shell's own expansion applied; see `ShellWord`.
+  let templatedUrl: string | null = null;
   const headers: Record<string, string> = {};
   const data: string[] = [];
   const dataUrlEncoded: string[] = [];
@@ -128,6 +162,10 @@ export function parseCurl(code: string): RequestInput | null {
     const explicitUrl = takeAttachedOrNext(arg, '--url', null, i);
     if (explicitUrl) {
       url = explicitUrl.value;
+      templatedUrl =
+        explicitUrl.next === i
+          ? words[i].templated.slice('--url='.length)
+          : (words[explicitUrl.next]?.templated ?? null);
       i = explicitUrl.next;
       continue;
     }
@@ -162,11 +200,15 @@ export function parseCurl(code: string): RequestInput | null {
       continue;
     }
 
-    if (!arg.startsWith('-') && /^https?:\/\//i.test(arg) && !url) url = arg;
+    if (!arg.startsWith('-') && /^https?:\/\//i.test(arg) && !url) {
+      url = arg;
+      templatedUrl = words[i].templated;
+    }
   }
 
   if (malformed || !validAbsoluteHttpUrl(url)) return null;
-  url = templateShellVariables(url);
+  url = templatedUrl ?? url;
+  if (!validAbsoluteHttpUrl(url)) return null;
   method =
     method ??
     (forceGet ? 'GET' : data.length || dataUrlEncoded.length ? 'POST' : 'GET');
@@ -380,20 +422,40 @@ function commentEnd(source: string, i: number): number {
   return newline < 0 ? source.length - 1 : newline - 1;
 }
 
+/** When a command in a shell sequence runs: always, only after the previous one succeeded, or only after it failed. */
+export type CommandCondition = 'always' | 'on-success' | 'on-failure';
+
+export interface ShellCommand {
+  command: string;
+  condition: CommandCondition;
+}
+
+/** The condition the operator at `i` puts on the next command, and how many characters it spans. */
+function operatorCondition(
+  source: string,
+  i: number,
+): { condition: CommandCondition; length: number } {
+  if (source.startsWith('||', i)) return { condition: 'on-failure', length: 2 };
+  if (source.startsWith('&&', i)) return { condition: 'on-success', length: 2 };
+  return { condition: 'always', length: 1 };
+}
+
 /**
- * Splits a shell snippet into its simple commands at newlines, `;`, `&&`, `||`, `|`, and a
- * trailing `&`, outside quotes. The contents of each `$(...)` are split as well and listed before
- * the command that uses them, in execution order. Comments are dropped. Returns null when quotes
- * or substitutions do not balance.
+ * Splits a shell snippet into its simple commands at newlines, `;`, `&&`, `||`, `|`, and a trailing
+ * `&`, outside quotes, and records when each runs: after `&&` only on success, after `||` only on
+ * failure, otherwise always. The contents of each `$(...)` are split as well and listed before the
+ * command that uses them, in execution order, under that command's condition. Comments are dropped.
+ * Returns null when quotes or substitutions do not balance.
  */
-export function splitShellCommands(input: string): string[] | null {
+export function shellCommandSequence(input: string): ShellCommand[] | null {
   const source = String(input).replace(/\\\r?\n/g, ' ');
-  const commands: string[] = [];
+  const commands: ShellCommand[] = [];
   let current = '';
+  let condition: CommandCondition = 'always';
   let quote: string | null = null;
   const flush = (): void => {
     const command = current.trim();
-    if (command) commands.push(command);
+    if (command) commands.push({ command, condition });
     current = '';
   };
   for (let i = 0; i < source.length; i++) {
@@ -408,9 +470,14 @@ export function splitShellCommands(input: string): string[] | null {
     ) {
       const end = substitutionEnd(source, i + 2);
       const inner =
-        end < 0 ? null : splitShellCommands(source.slice(i + 2, end));
+        end < 0 ? null : shellCommandSequence(source.slice(i + 2, end));
       if (!inner) return null;
-      commands.push(...inner);
+      commands.push(
+        ...inner.map((entry) => ({
+          command: entry.command,
+          condition: condition === 'always' ? entry.condition : condition,
+        })),
+      );
       current += COMMAND_OUTPUT;
       i = end;
     } else if (quote) {
@@ -421,12 +488,23 @@ export function splitShellCommands(input: string): string[] | null {
       current += ch;
     } else if (ch === '#' && /(?:^|\s)$/.test(current)) {
       i = commentEnd(source, i);
-    } else if (isCommandSeparator(source, i)) flush();
-    else current += ch;
+    } else if (isCommandSeparator(source, i)) {
+      const hadCommand = Boolean(current.trim());
+      flush();
+      const operator = operatorCondition(source, i);
+      // A condition applies to the command after the operator; a bare separator resets it.
+      if (hadCommand || operator.length === 2) condition = operator.condition;
+      i += operator.length - 1;
+    } else current += ch;
   }
   if (quote) return null;
   flush();
   return commands;
+}
+
+/** The simple commands of a shell snippet, in order; see `shellCommandSequence`. */
+export function splitShellCommands(input: string): string[] | null {
+  return shellCommandSequence(input)?.map((entry) => entry.command) ?? null;
 }
 
 const REQUEST_COMMAND_RE = new RegExp(
@@ -447,35 +525,54 @@ export interface RequestBlockParse {
    * parsed although others in the same block were.
    */
   unparsedCommands: number[];
+  /**
+   * Zero-based positions, among the block's request commands, of commands that run only when an
+   * earlier command fails (after `||`). They are a fallback, not a request the documentation
+   * expects to succeed, so they are not executable examples until their condition can be
+   * represented.
+   */
+  conditionalCommands: number[];
 }
 
 /**
  * Parses every request in a code block. A block with one request command parses as before; a
  * block with several (separate lines, `&&` chains, or a shell workflow that captures one
- * response for the next request) yields one request per command it can read.
+ * response for the next request) yields one request per command it can read. A command that runs
+ * only after another fails is reported in `conditionalCommands` instead.
  */
 export function parseRequestBlock(
   code: string,
   options: RequestParseOptions = {},
 ): RequestBlockParse {
-  const commands = (splitShellCommands(code) ?? [])
-    .map(withoutAssignments)
-    .filter((command) => REQUEST_COMMAND_RE.test(command));
+  const commands = (shellCommandSequence(code) ?? [])
+    .map((entry) => ({ ...entry, command: withoutAssignments(entry.command) }))
+    .filter((entry) => REQUEST_COMMAND_RE.test(entry.command));
+  const conditionalCommands = commands.flatMap((entry, index) =>
+    entry.condition === 'on-failure' ? [index] : [],
+  );
   if (commands.length <= 1) {
+    if (conditionalCommands.length)
+      return { requests: [], unparsedCommands: [], conditionalCommands };
     const request =
       parseRequestCode(code, options) ??
-      (commands.length ? parseRequestCode(commands[0], options) : null);
-    return { requests: request ? [request] : [], unparsedCommands: [] };
+      (commands.length ? parseRequestCode(commands[0].command, options) : null);
+    return {
+      requests: request ? [request] : [],
+      unparsedCommands: [],
+      conditionalCommands,
+    };
   }
   const requests: RequestInput[] = [];
   const unparsedCommands: number[] = [];
-  commands.forEach((command, index) => {
-    const request = parseRequestCode(command, options);
+  commands.forEach((entry, index) => {
+    if (entry.condition === 'on-failure') return;
+    const request = parseRequestCode(entry.command, options);
     if (request) requests.push(request);
     else unparsedCommands.push(index);
   });
   return {
     requests,
     unparsedCommands: requests.length ? unparsedCommands : [],
+    conditionalCommands,
   };
 }

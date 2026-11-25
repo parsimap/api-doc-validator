@@ -5,6 +5,7 @@ import {
   parseHttpie,
   parseRequestBlock,
   parseRequestCode,
+  shellCommandSequence,
   splitShellCommands,
 } from '../src/request-parser.js';
 
@@ -296,10 +297,11 @@ test('a block with one request command parses as a whole', () => {
   assert.deepEqual(parseRequestBlock('{"ok": true}'), {
     requests: [],
     unparsedCommands: [],
+    conditionalCommands: [],
   });
   assert.deepEqual(
     parseRequestBlock('curl --bogus\ncurl -H nope https://x.test'),
-    { requests: [], unparsedCommands: [] },
+    { requests: [], unparsedCommands: [], conditionalCommands: [] },
   );
 });
 
@@ -332,5 +334,62 @@ test('turns shell variables in a request URL into template segments', () => {
   assert.equal(
     parseCurl('curl "https://api.example.test?id=$ID"')?.url,
     'https://api.example.test?id={ID}',
+  );
+});
+
+test('a single-quoted $name stays literal; unquoted and double-quoted variables become templates (#190)', () => {
+  assert.equal(
+    parseCurl("curl 'https://api.example.test/products?$top=2'")?.url,
+    'https://api.example.test/products?$top=2',
+  );
+  assert.equal(
+    parseCurl('curl "https://api.example.test/products?$top=2"')?.url,
+    'https://api.example.test/products?{top}=2',
+  );
+  assert.equal(
+    parseCurl('curl https://api.example.test/jobs/$JOB_ID')?.url,
+    'https://api.example.test/jobs/{JOB_ID}',
+  );
+  assert.equal(
+    parseCurl('curl "https://api.example.test/x?q=\\$literal"')?.url,
+    'https://api.example.test/x?q=$literal',
+  );
+});
+
+test('commands record when they run, and a fallback after || is not an executable request (#190)', () => {
+  assert.deepEqual(
+    (
+      shellCommandSequence('curl a || curl b && curl c; curl d | jq .') ?? []
+    ).map((entry) => [entry.command, entry.condition]),
+    [
+      ['curl a', 'always'],
+      ['curl b', 'on-failure'],
+      ['curl c', 'on-success'],
+      ['curl d', 'always'],
+      ['jq .', 'always'],
+    ],
+  );
+  const fallback = parseRequestBlock(
+    "curl -f https://api.example.test/widgets || curl 'https://api.example.test/widgets?fallback=1'",
+  );
+  assert.deepEqual(
+    fallback.requests.map((request) => request.url),
+    ['https://api.example.test/widgets'],
+  );
+  assert.deepEqual(fallback.conditionalCommands, [1]);
+  const only = parseRequestBlock(
+    'test -f cached.json || curl https://api.example.test/widgets',
+  );
+  assert.deepEqual(only, {
+    requests: [],
+    unparsedCommands: [],
+    conditionalCommands: [0],
+  });
+  // `&&` steps still run in a successful workflow, so they stay requests.
+  assert.equal(
+    parseRequestBlock(
+      'curl -X POST https://api.example.test/jobs && curl https://api.example.test/jobs/1',
+    ).requests.length,
+    2,
   );
 });

@@ -245,6 +245,7 @@ interface ExtractionSourceSummary {
     heading?: string;
     text?: string;
     requestCandidate?: boolean;
+    conditionalRequestCommands?: number[];
   }>;
   staticContentLikelyIncomplete?: boolean;
   configuredStructure?: {
@@ -573,6 +574,25 @@ function structuredDiagnostics(
       },
     });
   }
+
+  const conditionalBlocks = (source.codeBlocks ?? []).filter(
+    (block) => block.conditionalRequestCommands?.length,
+  );
+  if (conditionalBlocks.length)
+    diagnostics.push({
+      code: 'REQUEST_EXAMPLE_CONDITIONAL',
+      severity: 'info',
+      message: `${conditionalBlocks.length} code block(s) contain request commands that run only after an earlier command fails (after \`||\`); they were not used as executable examples.`,
+      sourceId,
+      suggestion:
+        'Document the fallback request as its own example if it should be validated independently.',
+      details: {
+        conditionalRequestCommands: conditionalBlocks.map((block) => ({
+          codeBlockIndex: block.index ?? -1,
+          commandIndexes: block.conditionalRequestCommands ?? [],
+        })),
+      },
+    });
 
   const unsupportedParameterTables = (source.tables ?? [])
     .map((table, index) => ({ table, index }))
