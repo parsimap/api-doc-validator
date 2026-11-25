@@ -14,6 +14,11 @@ import {
 } from '../../evidence/manual-overrides.js';
 import { assertValidExtractionBoundary } from '../../evidence/validate.js';
 import {
+  declaresRoute,
+  ROUTE_DECLARATION,
+  ROUTE_DECLARATION_METADATA,
+} from '../../evidence/route-declaration.js';
+import {
   manualContractSchema,
   manualOperationContract,
 } from '../../contracts/manual-contract.js';
@@ -58,6 +63,9 @@ function evidenceItem(
     value: structuredClone(fact.value),
     source: { sourceId: source.id, locator: source.locator, pointer },
     provenance: { provider: PROVIDER.name, capturedAt: source.capturedAt },
+    ...(declaresRoute(fact)
+      ? { metadata: { [ROUTE_DECLARATION_METADATA]: ROUTE_DECLARATION } }
+      : {}),
   };
 }
 

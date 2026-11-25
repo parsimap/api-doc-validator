@@ -319,6 +319,19 @@ function extractAllowedValues(
   return unique(out);
 }
 
+/**
+ * Lower-cased names of the path's template placeholders: every `{name}`, and every `:name` that
+ * is a whole segment. A parameter is a path parameter only when its whole name is one of them.
+ */
+function pathTemplateNames(endpointPath: string | undefined): Set<string> {
+  const names = new Set<string>();
+  for (const match of String(endpointPath ?? '').matchAll(/\{([^{}]+)\}/g))
+    names.add(match[1].trim().toLowerCase());
+  for (const segment of String(endpointPath ?? '').split(/[/?#]/))
+    if (/^:[^:]+$/.test(segment)) names.add(segment.slice(1).toLowerCase());
+  return names;
+}
+
 function inferLocation(
   name: string,
   endpointPath: string,
@@ -331,13 +344,7 @@ function inferLocation(
   if (/head/.test(e)) return 'header';
   if (/body|json|payload/.test(e)) return 'body';
   if (/query/.test(e)) return 'query';
-  if (
-    endpointPath &&
-    new RegExp(`[{:][^}]*${name}[^}]*[}]|:${name}(?:/|$)`, 'i').test(
-      endpointPath,
-    )
-  )
-    return 'path';
+  if (pathTemplateNames(endpointPath).has(name.toLowerCase())) return 'path';
   for (const ex of examples) {
     try {
       if (new URL(ex.url).searchParams.has(name)) return 'query';

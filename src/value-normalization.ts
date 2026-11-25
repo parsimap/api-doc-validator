@@ -1,47 +1,18 @@
 import { normalizeWhitespace, unique } from './util.js';
+import { arrayInnerType, vocabularyType } from './type-vocabulary.js';
 import type {
   DocumentationContract,
   OptionalJsonValue,
   OptionalScalar,
 } from './types.js';
 
-const SIMPLE_TYPES = new Set([
-  'string',
-  'boolean',
-  'bool',
-  'number',
-  'integer',
-  'int',
-  'object',
-  'json',
-  'array',
-]);
+export { arrayInnerType };
 
 // Extended Arabic-Indic (Persian, U+06F0–U+06F9) and Arabic-Indic (U+0660–U+0669) digits map to ASCII.
 export function normalizeDigits(value: OptionalScalar): string {
   return String(value)
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
-}
-
-export function arrayInnerType(rawType: OptionalScalar): string | undefined {
-  const raw = normalizeWhitespace(rawType);
-  const prefix = raw.match(/^array\s*([<\[])/i);
-  if (!prefix) return undefined;
-  const open = prefix[1];
-  const close = open === '<' ? '>' : ']';
-  const start = prefix[0].lastIndexOf(open);
-  let depth = 0;
-  for (let i = start; i < raw.length; i++) {
-    if (raw[i] === open) depth += 1;
-    else if (raw[i] === close) depth -= 1;
-    if (depth === 0) {
-      if (i !== raw.length - 1) return undefined;
-      return normalizeWhitespace(raw.slice(start + 1, i)) || undefined;
-    }
-    if (depth < 0) return undefined;
-  }
-  return undefined;
 }
 
 export function isQuotedLiteral(value: OptionalScalar): boolean {
@@ -65,9 +36,7 @@ export function parseUnionValues(rawType: string): string[] {
 
 export function isTypeExpression(value: OptionalScalar): boolean {
   const raw = normalizeWhitespace(value);
-  const lower = raw.toLowerCase();
-  if (SIMPLE_TYPES.has(lower)) return true;
-  if (arrayInnerType(raw)) return true;
+  if (vocabularyType(raw) !== undefined) return true;
   if (isQuotedLiteral(raw)) return true;
   const values = parseUnionValues(raw);
   return (
@@ -85,12 +54,8 @@ export function normalizeDocumentedType(
 ): string | undefined {
   const raw = normalizeWhitespace(rawType);
   const lower = raw.toLowerCase();
-  if (/^array(?:\s*<|\s*\[|$)/i.test(raw)) return 'array';
-  if (/bool/.test(lower)) return 'boolean';
-  if (/int/.test(lower)) return 'integer';
-  if (/float|double|number|decimal/.test(lower)) return 'number';
-  if (/object|json/.test(lower)) return 'object';
-  if (/string|text|char/.test(lower)) return 'string';
+  const known = vocabularyType(raw);
+  if (known) return known;
 
   const literalParts = rawLiteralParts(raw);
   if (literalParts.some(isQuotedLiteral)) return 'string';
@@ -200,13 +165,5 @@ export function documentedArrayItemType(rawType: string): string | undefined {
 
 /** The JSON type a table's type cell names. */
 export function normalizeTableType(value?: string): string | undefined {
-  const t = normalizeWhitespace(value).toLowerCase();
-  if (!t) return undefined;
-  if (/bool/.test(t)) return 'boolean';
-  if (/int|integer|long/.test(t)) return 'integer';
-  if (/float|double|number|decimal/.test(t)) return 'number';
-  if (/array|list|\[\]/.test(t)) return 'array';
-  if (/object|json/.test(t)) return 'object';
-  if (/string|text|char/.test(t)) return 'string';
-  return t;
+  return normalizeDocumentedType(value);
 }
