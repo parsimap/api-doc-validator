@@ -821,6 +821,20 @@ for (const [layout, htmlSettings] of [
       ['operation:delete:/widgets', { deleted: 1 }],
     ] as const) {
       const contract = byId.get(id);
+      // Only the tab's own request example, never the other tab's.
+      assert.deepEqual(
+        contract?.sampleRequests?.map((request) => [
+          request.method,
+          request.url,
+        ]),
+        [
+          [
+            id.split(':')[1].toUpperCase(),
+            'https://api.example.test/widgets?color=red',
+          ],
+        ],
+        id,
+      );
       // Only the tab's own response example, never the other tab's.
       assert.deepEqual(
         contract?.sampleResponses?.map((sample) => sample.value),

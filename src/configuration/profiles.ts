@@ -64,8 +64,12 @@ export const BUILT_IN_PROFILES: Readonly<Record<string, ProfileDefinition>> = {
   },
   gitbook: {
     description: 'Static GitBook pages.',
-    detect: { generator: ['gitbook'], selectors: ['[data-gitbook-page]'] },
+    detect: {
+      generator: ['gitbook'],
+      selectors: ['[data-gitbook-page]', '.openapi-operation.openapi-block'],
+    },
     html: {
+      structuredFields: ['gitbook-openapi'],
       contentSelector: 'main',
       ignoreSelectors: [
         'header',
@@ -222,6 +226,7 @@ export function mergeHtmlSettings(
       base.attributes || override.attributes
         ? { ...(base.attributes ?? {}), ...(override.attributes ?? {}) }
         : undefined,
+    structuredFields: override.structuredFields ?? base.structuredFields,
   };
   return Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined),

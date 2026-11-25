@@ -80,6 +80,25 @@ const DEFAULTS: ValidatorConfig = {
   manualOverrides: {},
 };
 
+/** Each `planning.concretePathSegmentPatterns` entry must compile as a regular expression. */
+function planningPatternIssues(
+  patterns: readonly string[] | undefined,
+): ConfigurationIssue[] {
+  return (patterns ?? []).flatMap((pattern, index) => {
+    try {
+      new RegExp(pattern);
+      return [];
+    } catch (error) {
+      return [
+        {
+          path: `planning.concretePathSegmentPatterns.${index}`,
+          message: `Invalid regular expression ${pattern}: ${error instanceof Error ? error.message : String(error)}`,
+        },
+      ];
+    }
+  });
+}
+
 function merge(a: ConfigValue, b: ConfigValue): ConfigValue {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return b ?? a;
   const left =
@@ -238,6 +257,7 @@ export async function loadConfig(
   const issues = [
     ...profiles.issues,
     ...validateProfiles(profiles.registry, config.profiles),
+    ...planningPatternIssues(config.planning?.concretePathSegmentPatterns),
   ];
   // Plugins load only from explicit configuration, and before sources resolve, so plugin source
   // kinds and adapters validate like built-ins and incompatible plugins fail before any network use.
