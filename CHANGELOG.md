@@ -4,7 +4,7 @@
 
 ### Features
 
-- `planning.concretePathSegmentPatterns` lists regular expressions that also mark a whole path segment as a concrete value for `CONCRETE_PATH`, such as `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs (#179). It is empty by default, and an invalid expression is a configuration error.
+- `planning.concretePathSegmentPatterns` lists regular expressions that also mark a whole path segment as a concrete value for `CONCRETE_PATH`, such as `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs (#179). It is empty by default, and an invalid expression is a configuration error. A configured pattern applies even to a route that a source declares.
 
 - An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
 

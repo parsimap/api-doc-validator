@@ -280,6 +280,14 @@ test('only the base path, a declared route, or a configured pattern changes the 
     }),
     'acct_1Nv0FGQ9RKHgCVdK',
   );
+  // A configured pattern applies even to a declared route.
+  assert.equal(
+    concretePathSegment('/v1/accounts/acct_1Nv0FGQ9RKHgCVdK', {
+      declaredRoutes: ['/v1/accounts/acct_1Nv0FGQ9RKHgCVdK'],
+      concreteSegmentPatterns: patterns,
+    }),
+    'acct_1Nv0FGQ9RKHgCVdK',
+  );
 });
 
 test('route declarations come only from marked path evidence for the operation (#179)', () => {

@@ -22,10 +22,7 @@ export interface PathSegmentEvidence {
  * literal path word. `{name}` placeholders are templates and are removed before the check. A
  * `:name` segment stays concrete: requests fill only `{name}` templates, so it would be sent as is.
  */
-function parameterLike(
-  segment: string,
-  patterns: readonly RegExp[] = [],
-): boolean {
+function parameterLike(segment: string): boolean {
   const literal = segment.replace(/\{[^{}/]+\}/g, '');
   if (literal !== segment && !literal) return false;
   return (
@@ -33,8 +30,7 @@ function parameterLike(
     UUID.test(literal) ||
     (/^[0-9a-f]{8,}$/i.test(literal) && /\d/.test(literal)) ||
     /[{}<>]/.test(literal) ||
-    literal.startsWith(':') ||
-    patterns.some((pattern) => pattern.test(segment))
+    literal.startsWith(':')
   );
 }
 
@@ -54,22 +50,26 @@ function basePathLength(segments: string[], basePath?: string): number {
  * undefined when every segment is a literal word or a template. Such a path names one record, not
  * the operation, so no template is inferred and no request is planned for it. A digit-only segment
  * is not exempt by its position: only the configured base path and a route a source declares make
- * such segments literal.
+ * such segments literal. Configured `concreteSegmentPatterns` apply before that exemption, so a
+ * declared route can still be concrete.
  */
 export function concretePathSegment(
   path: string,
   evidence: PathSegmentEvidence = {},
 ): string | undefined {
-  const segments = pathSegments(path);
+  const segments = pathSegments(path).slice(
+    basePathLength(pathSegments(path), evidence.basePath),
+  );
+  // Configured patterns are explicit, so they apply even to a route a source declares.
+  const configured = segments.find((segment) =>
+    evidence.concreteSegmentPatterns?.some((pattern) => pattern.test(segment)),
+  );
+  if (configured) return configured;
   const declared = evidence.declaredRoutes?.some(
-    (route) => pathSegments(route).join('/') === segments.join('/'),
+    (route) => pathSegments(route).join('/') === pathSegments(path).join('/'),
   );
   if (declared) return undefined;
-  return segments
-    .slice(basePathLength(segments, evidence.basePath))
-    .find((segment) =>
-      parameterLike(segment, evidence.concreteSegmentPatterns),
-    );
+  return segments.find((segment) => parameterLike(segment));
 }
 
 /** Routes that sources declare for the operation, from their path evidence. */

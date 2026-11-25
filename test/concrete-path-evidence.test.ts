@@ -49,7 +49,12 @@ test('declared routes and the configured base path are literal for the concrete-
       openapi: '3.0.3',
       info: { title: 'Status', version: '1' },
       servers: [{ url: origin }],
-      paths: { '/status/404': { get: ok }, '/status/health': { get: ok } },
+      paths: {
+        '/status/404': { get: ok },
+        '/status/health': { get: ok },
+        // Declared, but the configured prefixed-ID pattern still makes it concrete.
+        '/declared/acct_1Nv0FGQ9RKHgCVdK': { get: ok },
+      },
     }),
   );
   const request = (segments: string[]) => ({
@@ -110,10 +115,15 @@ test('declared routes and the configured base path are literal for the concrete-
   assert.deepEqual(blocks, {
     'operation:get:/2/tweets': null,
     'operation:get:/accounts/acct_1Nv0FGQ9RKHgCVdK': 'CONCRETE_PATH',
+    'operation:get:/declared/acct_1Nv0FGQ9RKHgCVdK': 'CONCRETE_PATH',
     'operation:get:/status/404': null,
     'operation:get:/status/500': 'CONCRETE_PATH',
     'operation:get:/status/health': null,
   });
   assert.ok(received.includes('GET /status/404'), received.join(', '));
   assert.ok(!received.includes('GET /status/500'), received.join(', '));
+  assert.ok(
+    !received.includes('GET /declared/acct_1Nv0FGQ9RKHgCVdK'),
+    received.join(', '),
+  );
 });
