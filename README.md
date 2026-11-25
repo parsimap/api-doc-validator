@@ -543,6 +543,7 @@ Documentation sources discover the specification behind supported API-reference 
 | Redoc | `<redoc spec-url>`, `Redoc.init(url or spec)`, and bundled `__redoc_state` |
 | Scalar | `#api-reference[data-url]`, `data-configuration`, `Scalar.createApiReference(...)`, legacy `initialize(...)`, `url`, `sources`, and embedded `content` |
 | Docusaurus OpenAPI Docs | “Download OpenAPI spec” links and conventional `openapi.json`/`openapi.yaml` links on plugin-rendered pages |
+| Any page (`generic`) | `<link rel="alternate">` whose `type` is an OpenAPI media type (`application/vnd.oai.openapi`, `+json` or `+yaml`, or `application/openapi+json`/`+yaml`, parameters allowed); and same-origin links to a file named `openapi` or `swagger` with a `.json`, `.yaml` or `.yml` extension. A file-name link is used only when the document maps as OpenAPI with at least one operation and no error; otherwise it is reported as `OPENAPI_DISCOVERY_CANDIDATE_REJECTED` and the page is extracted as HTML. A renderer's own candidate for the same URL takes precedence. The page only links to such a specification, so its HTML is still extracted and it records no `generated-from` lineage. |
 
 Bootstrap scripts are parsed with [acorn](https://github.com/acornjs/acorn), never executed. Values computed in the browser (such as `window.location.origin + "/openapi.json"`) produce an `OPENAPI_DISCOVERY_UNRESOLVED` diagnostic that suggests configuring an `openapi/document` source. Several specifications on one page are each registered and reported as `OPENAPI_DISCOVERY_MULTIPLE_CANDIDATES`.
 
