@@ -199,9 +199,11 @@ test('tables and semantic sections give a label the same type (#175)', () => {
         )
         .join('')}</table></main>`,
   });
-  const types = (contract: typeof section) =>
-    Object.fromEntries(contract.parameters.map((p) => [p.name, p.type]));
-  assert.equal(section.parameters.length, labels.length);
+  const types = (contract: typeof section) => {
+    assert.ok(contract.parameters, 'the page yields a parameter collection');
+    return Object.fromEntries(contract.parameters.map((p) => [p.name, p.type]));
+  };
+  assert.equal(section.parameters?.length, labels.length);
   assert.deepEqual(types(section), types(table));
   assert.deepEqual(types(section), {
     p0: 'string',
