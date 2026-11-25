@@ -10,6 +10,7 @@ import type {
   JsonValue,
   ParameterContract,
 } from '../types.js';
+import { isSettledLocation } from '../contracts/parameter-locations.js';
 
 interface IdentityClaims {
   method?: EvidenceItem;
@@ -35,15 +36,6 @@ function covered(
   );
 }
 
-const STATED_LOCATIONS = new Set([
-  'query',
-  'path',
-  'header',
-  'cookie',
-  'body',
-  'formData',
-]);
-
 /** The lowest-ID supporting value of each parameter property, so the result does not depend on ledger order. */
 function firstValues(
   items: readonly EvidenceItem[],
@@ -57,10 +49,58 @@ function firstValues(
   return first;
 }
 
+/** The settled location an item's subject states, if any. */
+function statedLocation(item: EvidenceItem): string | undefined {
+  const location = String(item.subject.path?.[0]);
+  return isSettledLocation(location) ? location : undefined;
+}
+
 /**
- * Parameter rows seeded from the operation's own parameter evidence, one per name. A row has a
- * location only when its claims state exactly one; reconciliation then settles or confirms each
- * value from the claim groups, as it does for a documented row.
+ * The locations a name has, when every source that locates it states the same set; undefined when
+ * no source locates it or sources disagree. A source that declares `selector` in the query and in
+ * a header declares two parameters. Two sources that place it differently leave it unsettled.
+ */
+function agreedLocations(items: readonly EvidenceItem[]): string[] | undefined {
+  const bySource = new Map<string, Set<string>>();
+  for (const item of items) {
+    const location = statedLocation(item);
+    if (!location) continue;
+    const locations = bySource.get(item.source.sourceId) ?? new Set<string>();
+    locations.add(location);
+    bySource.set(item.source.sourceId, locations);
+  }
+  const sets = [...bySource.values()].map((locations) =>
+    [...locations].sort().join('\u0000'),
+  );
+  if (!sets.length || new Set(sets).size !== 1) return undefined;
+  return sets[0].split('\u0000');
+}
+
+function parameterRow(
+  name: string,
+  location: string | undefined,
+  items: readonly EvidenceItem[],
+): ParameterContract {
+  const values = firstValues(items);
+  const example = values.get('example')?.value;
+  const allowedValues = values.get('enum')?.value;
+  const description = values.get('description')?.value;
+  const parameter: ParameterContract = {
+    name,
+    location: location as ParameterContract['location'],
+  };
+  if (example !== undefined) parameter.example = example as JsonValue;
+  if (Array.isArray(allowedValues)) parameter.allowedValues = allowedValues;
+  if (typeof description === 'string') parameter.description = description;
+  return parameter;
+}
+
+/**
+ * Parameter rows seeded from the operation's own parameter evidence. A name gets one row per
+ * location its sources agree on, matching the `(location, name)` identity of its evidence subjects
+ * and claim groups; a row takes the facts stated at its location and those stated with no
+ * location. A name whose sources state no location, or disagree, gets one row without a location,
+ * so the operation is not planned until reconciliation settles it.
  */
 function evidenceParameters(
   operation: string,
@@ -78,28 +118,20 @@ function evidenceParameters(
     const name = item.subject.path[1];
     byName.set(name, [...(byName.get(name) ?? []), item]);
   }
-  const parameters = [...byName.keys()].sort().map((name) => {
+  const parameters = [...byName.keys()].sort().flatMap((name) => {
     const items = byName.get(name) ?? [];
-    const locations = new Set(
-      items
-        .map((item) => String(item.subject.path?.[0]))
-        .filter((location) => STATED_LOCATIONS.has(location)),
+    const locations = agreedLocations(items);
+    if (!locations) return [parameterRow(name, undefined, items)];
+    return locations.map((location) =>
+      parameterRow(
+        name,
+        location,
+        items.filter((item) => {
+          const stated = statedLocation(item);
+          return stated === undefined || stated === location;
+        }),
+      ),
     );
-    const values = firstValues(items);
-    const example = values.get('example')?.value;
-    const allowedValues = values.get('enum')?.value;
-    const description = values.get('description')?.value;
-    const parameter: ParameterContract = {
-      name,
-      location:
-        locations.size === 1
-          ? ([...locations][0] as ParameterContract['location'])
-          : undefined,
-    };
-    if (example !== undefined) parameter.example = example as JsonValue;
-    if (Array.isArray(allowedValues)) parameter.allowedValues = allowedValues;
-    if (typeof description === 'string') parameter.description = description;
-    return parameter;
   });
   const evidenceIds = [...byName.values()].flat().map((item) => item.id);
   return { parameters, evidenceIds };

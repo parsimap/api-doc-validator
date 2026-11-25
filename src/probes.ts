@@ -31,6 +31,7 @@ import type {
   ValidatorConfig,
   VerificationCase,
 } from './types.js';
+import { REQUEST_LOCATIONS } from './contracts/parameter-locations.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
   request: Pick<RequestSettings, 'userAgent'>;
@@ -240,10 +241,7 @@ function synthesizedParameterValues(
       if (parameter.required) return null;
       continue;
     }
-    if (
-      parameter.required &&
-      !['path', 'query', 'header', 'cookie'].includes(parameter.location ?? '')
-    )
+    if (parameter.required && !REQUEST_LOCATIONS.has(parameter.location ?? ''))
       return null;
     selected.set(parameter, value);
   }

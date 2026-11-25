@@ -1,17 +1,12 @@
 import type { ClaimGroup } from '../evidence/claim-groups.js';
 import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { ParameterLocation } from './model.js';
+import { CONTRACT_LOCATIONS } from './parameter-locations.js';
 
 export const LOCATED_CLAIM_SETTLES_UNKNOWN_LOCATION =
   'core:located-claim-settles-unknown-location';
 
-const STATED_LOCATIONS = new Set<string>([
-  'path',
-  'query',
-  'header',
-  'cookie',
-  'body',
-]);
+const STATED_LOCATIONS: ReadonlySet<string> = CONTRACT_LOCATIONS;
 
 /** What other sources say about where a parameter goes whose own location is unknown. */
 export type LocationSettlement =
