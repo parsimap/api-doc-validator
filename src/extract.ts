@@ -5,6 +5,11 @@ import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
 import { parseRequestBlock } from './request-parser.js';
 import { canonicalOperationPath } from './evidence/identity.js';
 import {
+  labelledAllowedValues,
+  labelledDefault,
+  valueList,
+} from './labelled-values.js';
+import {
   deriveSemanticAssertions,
   parseParameterTokenSection,
   parseResponseFieldTokenSection,
@@ -294,29 +299,18 @@ function parseRequired(value?: string, headerText = ''): boolean | undefined {
   return undefined;
 }
 
-function extractDefault(text: string): string | undefined {
-  const m = String(text).match(
-    /default(?:\s+value)?\s*[:=]?\s*[`"']?([^,;\s`"']+)/i,
-  );
-  // Sentence punctuation after the value ("Default: 20.") is not part of it.
-  return m?.[1].replace(/(?<=\w)[.)]+$/, '');
-}
-
 function extractAllowedValues(
-  text: string,
+  allowedCell: string | undefined,
+  description: string,
   codeValues: string[] = [],
 ): string[] {
-  const out = [...codeValues];
-  const m = String(text).match(
-    /(?:allowed values?|values?|enum)\s*[:=]?\s*([^.;\n]+)/i,
-  );
-  if (m) {
-    for (const token of m[1].split(/[,|]/)) {
-      const cleaned = normalizeWhitespace(token).replace(/^[`"']|[`"']$/g, '');
-      if (/^[\w.-]+$/u.test(cleaned)) out.push(cleaned);
-    }
-  }
-  return unique(out);
+  // A dedicated column is the only source when present. Otherwise only the clause after a label
+  // such as "One of:" counts; other inline code in the description is not a value.
+  const listed =
+    allowedCell !== undefined
+      ? valueList(allowedCell)
+      : labelledAllowedValues(description);
+  return unique([...codeValues, ...listed]);
 }
 
 /**
@@ -535,17 +529,11 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
       if (!name || name.length > 100) continue;
       const description = get('description')?.text ?? '';
       const requiredCell = get('required');
-      const descriptionDeclaresValues = /(?:allowed values?|enum|one of)/i.test(
-        description,
-      );
+      const allowedCell = get('allowed');
       const allowed = extractAllowedValues(
-        get('allowed')?.text ?? description,
-        [
-          ...(get('allowed')?.code ?? []),
-          ...(descriptionDeclaresValues
-            ? (get('description')?.code ?? [])
-            : []),
-        ],
+        allowedCell?.text,
+        description,
+        allowedCell?.code ?? [],
       );
       params.push({
         name,
@@ -559,7 +547,7 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         ),
         description,
         example: get('example')?.text || undefined,
-        default: get('default')?.text || extractDefault(description),
+        default: get('default')?.text || labelledDefault(description),
         allowedValues: allowed.length ? allowed : undefined,
         min: tableBound(get('min')),
         max: tableBound(get('max')),

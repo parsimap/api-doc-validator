@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
 import { canonicalOperationPath } from '../src/evidence/identity.js';
+/** The page's first parameter, failing the test when there is none. */
+function firstParameter(contract: ReturnType<typeof extractDocumentationPage>) {
+  const parameter = contract.parameters?.[0];
+  assert.ok(parameter, 'the page yields a parameter');
+  return parameter;
+}
+
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import type { ResolvedValidatorConfig } from '../src/types.js';
 
@@ -545,5 +552,106 @@ test('canonical operation paths keep literal colons and brackets inside a segmen
   assert.equal(
     canonicalOperationPath('/orgs/<org-id>/teams/[team]/:member'),
     '/orgs/{org-id}/teams/{team}/{member}',
+  );
+});
+test('defaults and allowed values are read only from labelled prose (#176)', () => {
+  const facts = (description: string) => {
+    const parameter = firstParameter(
+      extractDocumentationPage({
+        url: 'https://docs.example.test/items',
+        html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+        <tr><td>q</td><td>string</td><td>${description}</td></tr></table></main>`,
+      }),
+    );
+    return {
+      default: parameter.default,
+      allowedValues: parameter.allowedValues,
+    };
+  };
+  const none: Record<string, unknown> = {
+    default: undefined,
+    allowedValues: undefined,
+  };
+  for (const prose of [
+    'Multiple values allowed',
+    'Comma separated values: a',
+    'No default value is applied',
+    'Uses the enumerated defaults of the account.',
+    'Defaults today',
+    'One offset applies.',
+  ])
+    assert.deepEqual(facts(prose), none, prose);
+
+  assert.deepEqual(facts('Sort order. Default: asc. One of: asc, desc'), {
+    default: 'asc',
+    allowedValues: ['asc', 'desc'],
+  });
+  assert.deepEqual(facts('Defaults to `20`.'), {
+    default: '20',
+    allowedValues: undefined,
+  });
+  assert.deepEqual(
+    facts('The default is 10; allowed values are 10, 20 or 50'),
+    {
+      default: '10',
+      allowedValues: ['10', '20', '50'],
+    },
+  );
+  assert.deepEqual(facts('Version. Enum: v1.0, v2.0.'), {
+    default: undefined,
+    allowedValues: ['v1.0', 'v2.0'],
+  });
+});
+
+test('a dedicated allowed-values column is read without a label (#176)', () => {
+  const parameter = firstParameter(
+    extractDocumentationPage({
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+      <table><tr><th>Parameter</th><th>Type</th><th>Allowed values</th><th>Description</th></tr>
+      <tr><td>mode</td><td>string</td><td>fast, slow</td><td>Multiple values allowed</td></tr></table></main>`,
+    }),
+  );
+  assert.deepEqual(parameter.allowedValues, ['fast', 'slow']);
+});
+
+test('a dedicated cell is the only source of allowed values, and prose reads only its labelled clause (#176)', () => {
+  const allowed = (header: string, cells: string) =>
+    firstParameter(
+      extractDocumentationPage({
+        url: 'https://docs.example.test/items',
+        html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th>${header}<th>Description</th></tr>
+        <tr><td>q</td><td>string</td>${cells}</tr></table></main>`,
+      }),
+    ).allowedValues;
+  const description =
+    '<td>Allowed values: <code>a</code>. See <code>unrelated</code>.</td>';
+  assert.deepEqual(
+    allowed('<th>Allowed values</th>', `<td>b, c</td>${description}`),
+    ['b', 'c'],
+  );
+  assert.deepEqual(allowed('', description), ['a']);
+});
+
+test('a label and its value in separate tokens of a semantic list item are read together (#176)', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/items',
+    html: `<main><h1>Items</h1><pre>GET https://api.example.test/items</pre>
+      <h2>Required parameters</h2><ul>
+        <li><code>limit</code> <code>integer</code> Default: <code>5</code></li>
+        <li><code>sort</code> <code>string</code> Sort order. Defaults to <code>asc</code></li>
+        <li><code>q</code> <code>string</code> No default value is applied</li>
+      </ul></main>`,
+  });
+  assert.deepEqual(
+    Object.fromEntries(
+      (contract.parameters ?? []).map((parameter) => [
+        parameter.name,
+        parameter.default,
+      ]),
+    ),
+    { limit: 5, sort: 'asc', q: undefined },
   );
 });
