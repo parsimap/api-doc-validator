@@ -149,6 +149,20 @@ test('type labels are matched as whole tokens from one vocabulary (#175)', () =>
   assert.equal(arrayInnerType('array<array<string>>'), 'array<string>');
   assert.equal(isTypeExpression('long'), true);
   assert.equal(isTypeExpression('Point'), false);
+  // Object.prototype members are unknown labels, not types.
+  for (const label of [
+    'constructor',
+    '__proto__',
+    'toString',
+    'hasOwnProperty',
+  ])
+    assert.equal(isTypeExpression(label), false, label);
+  assert.equal(normalizeDocumentedType('__proto__'), '__proto__');
+  assert.equal(normalizeDocumentedType('constructor'), 'constructor');
+  assert.equal(
+    normalizeDocumentedType('constructor(int64)'),
+    'constructor(int64)',
+  );
 });
 
 test('tables and semantic sections give a label the same type (#175)', () => {

@@ -7,7 +7,8 @@ import type { OptionalScalar } from './types.js';
  * `interval` and `paint` are not integers and `jsonpath` is not an object.
  */
 
-const JSON_TYPE_BY_NAME: Readonly<Record<string, string>> = Object.fromEntries(
+// A Map, so names such as `constructor` or `__proto__` never reach Object.prototype.
+const JSON_TYPE_BY_NAME: ReadonlyMap<string, string> = new Map(
   Object.entries({
     string: [
       'string',
@@ -53,7 +54,9 @@ const JSON_TYPE_BY_NAME: Readonly<Record<string, string>> = Object.fromEntries(
     boolean: ['boolean', 'bool'],
     object: ['object', 'json', 'map', 'dict', 'dictionary', 'hash', 'record'],
     array: ['array', 'list'],
-  }).flatMap(([type, names]) => names.map((name) => [name, type])),
+  }).flatMap(([type, names]) =>
+    names.map((name): [string, string] => [name, type]),
+  ),
 );
 
 const ARRAY_GENERICS = new Set([
@@ -87,7 +90,7 @@ function bracketed(raw: string, start: number): string | undefined {
 /** `objects` → `object`, when the singular is a known type name. */
 function singular(name: string): string {
   const lower = name.toLowerCase();
-  return lower.endsWith('s') && JSON_TYPE_BY_NAME[lower.slice(0, -1)]
+  return lower.endsWith('s') && JSON_TYPE_BY_NAME.has(lower.slice(0, -1))
     ? name.slice(0, -1)
     : name;
 }
@@ -141,10 +144,10 @@ export function vocabularyType(rawType: OptionalScalar): string | undefined {
   if (arrayInnerType(raw) !== undefined) return 'array';
   if (isObjectGeneric(raw)) return 'object';
   const lower = raw.toLowerCase();
-  const direct = JSON_TYPE_BY_NAME[lower];
+  const direct = JSON_TYPE_BY_NAME.get(lower);
   if (direct) return direct;
   const formatted = lower.match(/^([a-z][\w-]*)\s*[(<]\s*([\w-]+)\s*[)>]$/);
-  if (formatted && JSON_TYPE_BY_NAME[formatted[2]] !== undefined)
-    return JSON_TYPE_BY_NAME[formatted[1]];
+  if (formatted && JSON_TYPE_BY_NAME.has(formatted[2]))
+    return JSON_TYPE_BY_NAME.get(formatted[1]);
   return undefined;
 }
