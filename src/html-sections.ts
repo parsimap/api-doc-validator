@@ -88,12 +88,9 @@ function valueAfterLabel(
 function extractDefaultFromSegment(
   tokens: SemanticToken[],
 ): string | undefined {
-  // Each token starts a clause, so a label may open any of them.
-  for (const token of tokens) {
-    const value = labelledDefault(token.text);
-    if (value !== undefined) return value;
-  }
-  return undefined;
+  // Each token starts a clause, so the tokens are read as clauses of one text: a label may open any
+  // of them, and its value may be the next token, as in `Default:` followed by <code>5</code>.
+  return labelledDefault(tokens.map((token) => token.text).join('\n'));
 }
 
 function extractExampleFromSegment(

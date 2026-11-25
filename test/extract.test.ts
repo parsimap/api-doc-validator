@@ -562,3 +562,24 @@ test('canonical operation paths keep literal colons and brackets inside a segmen
     '/orgs/{org-id}/teams/{team}/{member}',
   );
 });
+
+test('a label and its value in separate tokens of a semantic list item are read together (#176)', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/items',
+    html: `<main><h1>Items</h1><pre>GET https://api.example.test/items</pre>
+      <h2>Required parameters</h2><ul>
+        <li><code>limit</code> <code>integer</code> Default: <code>5</code></li>
+        <li><code>sort</code> <code>string</code> Sort order. Defaults to <code>asc</code></li>
+        <li><code>q</code> <code>string</code> No default value is applied</li>
+      </ul></main>`,
+  });
+  assert.deepEqual(
+    Object.fromEntries(
+      (contract.parameters ?? []).map((parameter) => [
+        parameter.name,
+        parameter.default,
+      ]),
+    ),
+    { limit: 5, sort: 'asc', q: undefined },
+  );
+});
