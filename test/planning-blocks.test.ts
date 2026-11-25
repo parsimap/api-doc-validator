@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   concretePathSegment,
+  declaredRoutes,
   identifyingSources,
   planningBlockFor,
 } from '../src/run/planning-blocks.js';
@@ -244,4 +245,79 @@ test('an evidence-only operation is seeded with the parameters its evidence desc
   assert.deepEqual(identifyingSources(operation, evidence), [
     'source:collection',
   ]);
+});
+
+test('only the base path, a declared route, or a configured pattern changes the concrete-path rule (#179)', () => {
+  // A digit-only segment is not exempt by position alone.
+  assert.equal(concretePathSegment('/2/tweets'), '2');
+  assert.equal(concretePathSegment('/v1/reports/2024'), '2024');
+  assert.equal(
+    concretePathSegment('/2/tweets', { basePath: '/2/' }),
+    undefined,
+  );
+  assert.equal(
+    concretePathSegment('/api/1/users', { basePath: '/api/1' }),
+    undefined,
+  );
+  assert.equal(concretePathSegment('/2/tweets/42', { basePath: '/2' }), '42');
+  assert.equal(concretePathSegment('/3/tweets', { basePath: '/2' }), '3');
+  assert.equal(
+    concretePathSegment('/status/404', { declaredRoutes: ['/status/404'] }),
+    undefined,
+  );
+  assert.equal(
+    concretePathSegment('/status/500', { declaredRoutes: ['/status/404'] }),
+    '500',
+  );
+  const patterns = [/^acct_[A-Za-z0-9]{8,}$/];
+  assert.equal(
+    concretePathSegment('/v1/accounts/acct_1Nv0FGQ9RKHgCVdK'),
+    undefined,
+  );
+  assert.equal(
+    concretePathSegment('/v1/accounts/acct_1Nv0FGQ9RKHgCVdK', {
+      concreteSegmentPatterns: patterns,
+    }),
+    'acct_1Nv0FGQ9RKHgCVdK',
+  );
+  // A configured pattern applies even to a declared route.
+  assert.equal(
+    concretePathSegment('/v1/accounts/acct_1Nv0FGQ9RKHgCVdK', {
+      declaredRoutes: ['/v1/accounts/acct_1Nv0FGQ9RKHgCVdK'],
+      concreteSegmentPatterns: patterns,
+    }),
+    'acct_1Nv0FGQ9RKHgCVdK',
+  );
+});
+
+test('route declarations come only from marked path evidence for the operation (#179)', () => {
+  const item = (
+    operationId: string,
+    value: string,
+    metadata?: Record<string, string>,
+  ): EvidenceItem => ({
+    schemaVersion: EVIDENCE_ITEM_SCHEMA_VERSION,
+    id: `${operationId}:${value}`,
+    subject: {
+      id: `${operationId}#path`,
+      kind: 'operation',
+      operationId,
+      property: 'path',
+    },
+    modality: 'declared',
+    state: 'supports',
+    value,
+    source: { sourceId: 'source:x' },
+    provenance: { provider: 'test', capturedAt: '2026-01-01T00:00:00.000Z' },
+    ...(metadata ? { metadata } : {}),
+  });
+  const marked = { 'path:declaration': 'route-template' };
+  assert.deepEqual(
+    declaredRoutes('operation:get:/status/404', [
+      item('operation:get:/status/404', '/status/404', marked),
+      item('operation:get:/status/404', '/status/404'),
+      item('operation:get:/other', '/other', marked),
+    ]),
+    ['/status/404'],
+  );
 });

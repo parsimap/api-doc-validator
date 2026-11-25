@@ -299,6 +299,11 @@ export const configurationFileSchema = {
     profiles: { type: 'object', additionalProperties: profileSchema },
     reconciliation: reconciliationSchema,
     readiness: readinessConfigurationSchema,
+    planning: {
+      type: 'object',
+      properties: { concretePathSegmentPatterns: stringList },
+      additionalProperties: false,
+    },
     openapiOutput: {
       type: 'object',
       properties: {
