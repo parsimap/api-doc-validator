@@ -377,6 +377,37 @@ test('discovers a page-text endpoint whose method and path are split by a source
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
 
+test('an HTTP status line in prose does not create an application-status criterion', () => {
+  const page = (body: string) =>
+    extractDocumentationPage({
+      url: 'https://api.example.test/docs/items',
+      html: `<html><body><main><h1>Items</h1><p><code>GET /v1/items</code></p>${body}</main></body></html>`,
+    });
+  const table = (rows: string) =>
+    `<h2>Response structure</h2><table><tr><th>Field</th><th>Type</th><th>Description</th><th>Example</th></tr>${rows}</table>`;
+
+  // No status field: "200 OK" names the HTTP status, so the contract keeps HTTP-only success.
+  const prose = page(
+    `<p>On success the API returns HTTP status 200 OK with the item list.</p>${table('<tr><td>items</td><td>array</td><td>Items</td><td></td></tr>')}`,
+  );
+  assert.deepEqual(prose.successCriteria, { http: '2xx-3xx' });
+  assert.deepEqual(prose.applicationStatusLiterals, []);
+
+  // A prose "OK" without any documented status field creates nothing either.
+  const bare = page('<p>The result status is OK when the lookup succeeds.</p>');
+  assert.deepEqual(bare.successCriteria, { http: '2xx-3xx' });
+
+  // A documented top-level status field still takes its success value from prose.
+  const documented = page(
+    `<p>The result status is OK when the lookup succeeds.</p>${table('<tr><td>status</td><td>string</td><td>Outcome</td><td></td></tr>')}`,
+  );
+  assert.equal(documented.successCriteria?.applicationStatus?.name, 'status');
+  assert.deepEqual(
+    documented.successCriteria?.applicationStatus?.successValues,
+    ['OK'],
+  );
+});
+
 test('path placeholders in any common syntax become one {name} template', () => {
   const table =
     '<h2>Parameters</h2><table><tr><th>Name</th><th>Type</th><th>Description</th></tr><tr><td>id</td><td>string</td><td>User ID</td></tr></table>';
