@@ -491,11 +491,13 @@ test('path placeholders in any common syntax become one {name} template', () => 
       declared,
     );
   }
-  // An inline URL template in angle brackets is a template too.
+  // An inline URL template in angle brackets is a template too. Its method comes from the page
+  // (#172): a template whose method the page never states is not an operation identity.
   const inline = extractDocumentationPage({
     url: 'https://api.example.test/docs/users',
-    html: '<html><body><main><h1>Users</h1><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
+    html: '<html><body><main><h1>Users</h1><p><code>DELETE /v1/users/[user_id]</code></p><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
   });
+  assert.equal(inline.endpoint?.method, 'DELETE');
   assert.equal(inline.endpoint?.path, '/v1/users/{user_id}');
 });
 

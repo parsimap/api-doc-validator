@@ -832,14 +832,16 @@ function semanticResponseFields(
   return { fields, sectionPresent: Boolean(responseTokens.length) };
 }
 
-/** Path segments with every placeholder (`{id}`, `:id`) reduced to `{}`. */
+/** Path segments with every placeholder (`{id}`, `:id`, `<id>`, `[id]`) reduced to `{}`. */
 function templateSegments(path: string): string[] {
   return path
     .split('?')[0]
     .split('/')
     .filter(Boolean)
     .map((segment) =>
-      /^\{[^}]+\}$|^:[A-Za-z0-9_]+$/.test(segment) ? '{}' : segment,
+      /^(?:\{[^}]+\}|:[A-Za-z0-9_]+|<[^>]+>|\[[^\]]+\])$/.test(segment)
+        ? '{}'
+        : segment,
     );
 }
 
