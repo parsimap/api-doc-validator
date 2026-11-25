@@ -881,33 +881,65 @@ function pathOf(raw: string): string {
   }
 }
 
+/** Whether `raw` names no origin (a bare path) or the same origin as `templateUrl`. */
+function sameOriginOrRelative(raw: string, templateUrl: string): boolean {
+  try {
+    return new URL(raw).origin === new URL(templateUrl).origin;
+  } catch {
+    return true;
+  }
+}
+
+interface TemplateMethodEvidence {
+  method: string;
+  source: string;
+  raw: string;
+}
+
 /**
- * The method the page states for a URL template shown in inline code: a request example for the
- * same path, else a `METHOD /path` declaration for it. Null when the page states none.
+ * The method evidence the page states for a URL template shown in inline code: the first
+ * `METHOD /path` declaration for the same path, and the first request example for it. Absolute URLs
+ * count only on the template's origin, so an example for another host cannot decide the method.
  */
-function templateMethod(
-  path: string,
+function templateMethodEvidence(
+  templateUrl: string,
   text: string,
   codeText: Array<{ text: string; source: string }>,
   examples: RequestExample[],
-): { method: string; source: string } | null {
-  const example = examples.find((candidate) =>
-    samePathTemplate(path, pathOf(candidate.url)),
-  );
-  if (example)
-    return {
-      method: example.method,
-      source: example.evidence?.source ?? 'example',
-    };
+): {
+  declaration?: TemplateMethodEvidence;
+  example?: TemplateMethodEvidence;
+} {
+  const path = pathOf(templateUrl);
+  const matches = (raw: string): boolean =>
+    sameOriginOrRelative(raw, templateUrl) &&
+    samePathTemplate(path, pathOf(raw));
   const sources = [
     ...codeText.map((item) => ({ value: item.text, source: item.source })),
     ...text.split('\n').map((value) => ({ value, source: 'page-text' })),
   ];
-  for (const { value, source } of sources)
-    for (const match of String(value).matchAll(METHOD_PATH_RE))
-      if (samePathTemplate(path, pathOf(match[2])))
-        return { method: match[1].toUpperCase(), source };
-  return null;
+  let declaration: TemplateMethodEvidence | undefined;
+  for (const { value, source } of sources) {
+    // `-X PUT https://…` inside a command is a request example, not a declaration.
+    const match = [...String(value).matchAll(METHOD_PATH_RE)].find(
+      (m) =>
+        matches(m[2]) &&
+        !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(
+          String(value).slice(0, m.index),
+        ),
+    );
+    if (match) {
+      declaration = { method: match[1].toUpperCase(), source, raw: match[2] };
+      break;
+    }
+  }
+  const request = examples.find((candidate) => matches(candidate.url));
+  const example = request && {
+    method: request.method,
+    source: request.evidence?.source ?? 'example',
+    raw: request.url,
+  };
+  return { declaration, example };
 }
 
 function inlineTemplateEndpoint(
@@ -926,10 +958,8 @@ function inlineTemplateEndpoint(
     );
   if (!explicitTemplate) return null;
   const path = pathOf(explicitTemplate.raw);
-  // A template without a stated method is not an operation identity: defaulting to GET would
-  // invent one. Discovery falls back to the page's examples and declarations instead.
-  const method = templateMethod(
-    path,
+  const { declaration, example } = templateMethodEvidence(
+    explicitTemplate.raw,
     text,
     [
       ...codeBlocks.map((block) => ({
@@ -943,20 +973,38 @@ function inlineTemplateEndpoint(
     ],
     examples,
   );
-  if (!method) return null;
+  // A template without a stated method is not an operation identity: defaulting to GET would
+  // invent one. Discovery falls back to the page's examples and declarations instead. An explicit
+  // declaration outranks an example; when they disagree, the declaration is kept and also listed
+  // as an alternative, so the conflict is reported rather than settled silently.
+  const chosen = declaration ?? example;
+  if (!chosen) return null;
+  const conflicting =
+    declaration && example && declaration.method !== example.method;
   return {
-    method: method.method,
+    method: chosen.method,
     path,
     raw: explicitTemplate.raw,
     evidence: {
       class: 'documented',
       source: `inline-code:${explicitTemplate.index}`,
     },
-    alternatives: examples.map((example) => ({
-      method: example.method,
-      raw: example.url,
-      source: example.evidence?.source ?? 'example',
-    })),
+    alternatives: [
+      ...(conflicting
+        ? [
+            {
+              method: declaration.method,
+              raw: declaration.raw,
+              source: declaration.source,
+            },
+          ]
+        : []),
+      ...examples.map((candidate) => ({
+        method: candidate.method,
+        raw: candidate.url,
+        source: candidate.evidence?.source ?? 'example',
+      })),
+    ],
   };
 }
 

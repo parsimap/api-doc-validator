@@ -407,6 +407,30 @@ test('an inline URL template takes the method the page declares for its path (#1
     ),
     null,
   );
+
+  // An example on another origin cannot decide the method.
+  const otherOrigin = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+  );
+  assert.equal(otherOrigin?.method, 'DELETE');
+  assert.equal(
+    endpoint(
+      `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+    )?.path,
+    '/v1/users/42',
+  );
+
+  // A declaration outranks a disagreeing example, and the conflict stays visible as an alternative.
+  const conflicting = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(conflicting?.method, 'DELETE');
+  assert.deepEqual(
+    (
+      conflicting as { alternatives?: Array<{ method?: string }> }
+    )?.alternatives?.map((alternative) => alternative.method),
+    ['DELETE', 'PUT'],
+  );
   assert.equal(
     endpoint(
       `<p><code>GET /v1/orders/{id}</code></p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
