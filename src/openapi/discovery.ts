@@ -18,9 +18,20 @@ import {
 export type DocumentationFramework =
   'swagger-ui' | 'redoc' | 'scalar' | 'docusaurus-openapi-docs' | 'gitbook';
 
+/**
+ * How a candidate was found: by a renderer's bootstrap (`DocumentationFramework`), or by the
+ * renderer-independent pass (`generic`), which never names a renderer the page may not use.
+ */
+export type DiscoveryKind = DocumentationFramework | 'generic';
+
 /** A specification a documentation page points at, before it is read. */
 export interface SpecificationCandidate {
-  framework: DocumentationFramework;
+  framework: DiscoveryKind;
+  /**
+   * `filename` when only the link target's file name suggests a specification. Such a candidate is
+   * kept only when the fetched document maps as OpenAPI.
+   */
+  confidence?: 'filename';
   mode: 'linked' | 'embedded';
   /** Absolute URL of a linked specification. */
   url?: string;
@@ -202,7 +213,7 @@ function resolveCandidateUrl(
 
 function addEmbeddedCandidate(
   findings: ScriptFindings,
-  framework: DocumentationFramework,
+  framework: DiscoveryKind,
   value: JsonValue,
   foundIn: string,
   pattern: string,
@@ -589,6 +600,66 @@ function sameCandidate(
   );
 }
 
+const OPENAPI_MEDIA_TYPE =
+  /^application\/(?:vnd\.oai\.openapi(?:\+(?:json|yaml))?|openapi\+(?:json|yaml))\s*(?:;.*)?$/i;
+const SPECIFICATION_FILE_NAME =
+  /(?:^|\/)(?:openapi|swagger)(?:[-_.][\w-]+)*\.(?:json|ya?ml)$/i;
+
+/**
+ * Renderer-independent references, found on every page after the renderer passes: a
+ * `<link rel="alternate">` with an OpenAPI media type, which explicitly declares the document, and a
+ * same-origin link whose file name is `openapi` or `swagger` with a JSON or YAML extension, which
+ * only suggests one and is marked `confidence: 'filename'`.
+ */
+function genericCandidates(
+  $: cheerio.CheerioAPI,
+  pageUrl: string,
+  findings: ScriptFindings,
+  diagnostics: ExtractionDiagnostic[],
+): void {
+  const pattern = 'link[rel=alternate][type=OpenAPI]';
+  $('link[rel][href][type]').each((_, element) => {
+    const rel = ($(element).attr('rel') ?? '').toLowerCase().split(/\s+/);
+    if (!rel.includes('alternate')) return;
+    if (!OPENAPI_MEDIA_TYPE.test(($(element).attr('type') ?? '').trim()))
+      return;
+    const url = resolveCandidateUrl(
+      $(element).attr('href') ?? '',
+      pageUrl,
+      pageUrl,
+      pattern,
+      diagnostics,
+    );
+    if (url)
+      findings.candidates.push({
+        framework: 'generic',
+        mode: 'linked',
+        url,
+        foundIn: pageUrl,
+        pattern,
+      });
+  });
+  const origin = new URL(pageUrl).origin;
+  $('a[href]').each((_, element) => {
+    let target: URL;
+    try {
+      target = new URL($(element).attr('href') ?? '', pageUrl);
+    } catch {
+      return;
+    }
+    if (target.origin !== origin) return;
+    if (!SPECIFICATION_FILE_NAME.test(target.pathname)) return;
+    findings.candidates.push({
+      framework: 'generic',
+      confidence: 'filename',
+      mode: 'linked',
+      url: target.toString(),
+      foundIn: pageUrl,
+      pattern: 'OpenAPI file-name link',
+    });
+  });
+}
+
 /**
  * Finds the OpenAPI documents behind supported reference pages from static HTML and the
  * configuration scripts and files it references. Scripts are parsed, never executed; references
@@ -837,6 +908,7 @@ export async function discoverSpecifications(
     }
   }
 
+  genericCandidates($, page.url, findings, diagnostics);
   const candidates = findings.candidates.filter(
     (candidate, index) =>
       findings.candidates.findIndex((other) =>
