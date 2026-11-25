@@ -377,6 +377,77 @@ test('discovers a page-text endpoint whose method and path are split by a source
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
 
+test('an inline URL template takes the method the page declares for its path (#172)', () => {
+  const endpoint = (body: string) =>
+    extractDocumentationPage({
+      url: 'https://api.example.com/docs/x',
+      html: `<main><h1>X</h1>${body}</main>`,
+    }).endpoint;
+  const declared = endpoint(
+    `<p><code>DELETE /v1/users/{id}</code></p><p>URL: <code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(declared?.method, 'DELETE');
+  assert.equal(declared?.path, '/v1/users/{id}');
+  assert.equal(declared?.evidence?.source, 'inline-code:1');
+
+  const withoutBase = endpoint(
+    `<p>PATCH /users/:id updates a user.</p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(withoutBase?.method, 'PATCH');
+  assert.equal(withoutBase?.path, '/v1/users/{id}');
+
+  const example = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(example?.method, 'PUT');
+  assert.equal(example?.path, '/v1/users/{id}');
+
+  assert.equal(
+    endpoint(
+      `<p>Endpoint: <code>https://api.example.com/v1/users/{id}</code></p>`,
+    ),
+    null,
+  );
+
+  // A placeholder-only route names no route of its own, so it lends no method (#172 review).
+  const slug = extractDocumentationPage({
+    url: 'https://api.example.com/docs/x',
+    html: `<main><h1>X</h1><p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /{slug}</code></p></main>`,
+  });
+  assert.equal(slug.endpoint?.method, 'DELETE');
+  assert.equal(slug.endpoint?.path, '/{slug}');
+
+  // An example on another origin cannot decide the method.
+  const otherOrigin = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+  );
+  assert.equal(otherOrigin?.method, 'DELETE');
+  assert.equal(
+    endpoint(
+      `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+    )?.path,
+    '/v1/users/42',
+  );
+
+  // A declaration outranks a disagreeing example, and the conflict stays visible as an alternative.
+  const conflicting = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(conflicting?.method, 'DELETE');
+  assert.deepEqual(
+    (
+      conflicting as { alternatives?: Array<{ method?: string }> }
+    )?.alternatives?.map((alternative) => alternative.method),
+    ['DELETE', 'PUT'],
+  );
+  assert.equal(
+    endpoint(
+      `<p><code>GET /v1/orders/{id}</code></p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+    )?.path,
+    '/v1/orders/{id}',
+  );
+});
+
 test('path location matches whole placeholder names only and tolerates regex characters (#174)', () => {
   const page = (path: string, names: string[]) =>
     extractDocumentationPage({
@@ -455,11 +526,13 @@ test('path placeholders in any common syntax become one {name} template', () => 
       declared,
     );
   }
-  // An inline URL template in angle brackets is a template too.
+  // An inline URL template in angle brackets is a template too. Its method comes from the page
+  // (#172): a template whose method the page never states is not an operation identity.
   const inline = extractDocumentationPage({
     url: 'https://api.example.test/docs/users',
-    html: '<html><body><main><h1>Users</h1><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
+    html: '<html><body><main><h1>Users</h1><p><code>DELETE /v1/users/[user_id]</code></p><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
   });
+  assert.equal(inline.endpoint?.method, 'DELETE');
   assert.equal(inline.endpoint?.path, '/v1/users/{user_id}');
 });
 
