@@ -432,6 +432,10 @@ test('curl options the parser does not model leave the command unparsed (#171)',
     `curl --json '{}' -d a=1 https://api.x.test/a`,
     'curl -F a=1 -d b=2 https://api.x.test/a',
     `curl -G --json '{}' https://api.x.test/a`,
+    // -I selects HEAD, which curl refuses to combine with a body.
+    'curl -I -d x=1 https://api.x.test/items',
+    `curl -I --json '{}' https://api.x.test/items`,
+    'curl -I -F a=1 https://api.x.test/items',
   ])
     assert.equal(parseCurl(source), null, source);
   assert.deepEqual(
@@ -473,4 +477,13 @@ test('-X decides the method and -G only moves data, which keeps its command-line
     'curl --data-urlencode name@payload.txt https://api.x.test/a',
   ])
     assert.equal(parseCurl(source), null, source);
+});
+
+test('-G moves data out of the body, so it combines with -I (#171)', () => {
+  assert.deepEqual(parseCurl('curl -G -I -d x=1 https://api.x.test/items'), {
+    method: 'HEAD',
+    url: 'https://api.x.test/items?x=1',
+    headers: {},
+    source: 'curl',
+  });
 });

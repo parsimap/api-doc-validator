@@ -325,11 +325,20 @@ function withQueryData(url: string, parts: string[]): string {
   return parsed.toString();
 }
 
-/** `--json`, `-F` and `-d` describe different bodies; curl itself refuses most mixtures. */
-function conflictingBodies(state: CurlState): boolean {
-  const formData = state.data.length > 0;
-  const kinds = [formData, state.json.length > 0, state.form];
-  if (kinds.filter(Boolean).length > 1) return true;
+/**
+ * curl selects one request mode per command: `-I` (HEAD), a data body (`-d`, `--data-urlencode`),
+ * a JSON body (`--json`) or a multipart form (`-F`). It refuses a command that selects two, so such
+ * an example documents no request. `-G` turns data into query parameters, so data with `-G` selects
+ * no body mode, but JSON and form bodies cannot be moved into the query.
+ */
+function conflictingModes(state: CurlState): boolean {
+  const modes = [
+    state.head,
+    state.data.length > 0 && !state.forceGet,
+    state.json.length > 0,
+    state.form,
+  ];
+  if (modes.filter(Boolean).length > 1) return true;
   return state.forceGet && (state.json.length > 0 || state.form);
 }
 
@@ -338,7 +347,7 @@ export function parseCurl(code: string): RequestInput | null {
   const args = shellSplit(code);
   if (!args?.length || args[0].toLowerCase() !== 'curl') return null;
   const state = readArguments(args);
-  if (!state || conflictingBodies(state) || !validAbsoluteHttpUrl(state.url))
+  if (!state || conflictingModes(state) || !validAbsoluteHttpUrl(state.url))
     return null;
   let url = templateShellVariables(state.url);
   const method = resolvedMethod(state);
