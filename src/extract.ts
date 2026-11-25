@@ -6,7 +6,6 @@ import { parseRequestBlock } from './request-parser.js';
 import {
   labelledAllowedValues,
   labelledDefault,
-  labelledText,
   valueList,
 } from './labelled-values.js';
 import {
@@ -312,7 +311,8 @@ function extractAllowedValues(
   description: string,
   codeValues: string[] = [],
 ): string[] {
-  // A dedicated column is authoritative; prose counts only with a label such as "One of:".
+  // A dedicated column is the only source when present. Otherwise only the clause after a label
+  // such as "One of:" counts; other inline code in the description is not a value.
   const listed =
     allowedCell !== undefined
       ? valueList(allowedCell)
@@ -529,12 +529,12 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
       if (!name || name.length > 100) continue;
       const description = get('description')?.text ?? '';
       const requiredCell = get('required');
-      const descriptionDeclaresValues =
-        labelledText(description, 'allowedValues') !== undefined;
-      const allowed = extractAllowedValues(get('allowed')?.text, description, [
-        ...(get('allowed')?.code ?? []),
-        ...(descriptionDeclaresValues ? (get('description')?.code ?? []) : []),
-      ]);
+      const allowedCell = get('allowed');
+      const allowed = extractAllowedValues(
+        allowedCell?.text,
+        description,
+        allowedCell?.code ?? [],
+      );
       params.push({
         name,
         type: normalizeType(get('type')?.text),

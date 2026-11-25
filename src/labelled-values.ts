@@ -46,7 +46,8 @@ function labelPattern(fact: LabelledFact): RegExp {
     .sort((a, b) => b.words.length - a.words.length)
     .map(
       ({ words, separatorRequired }) =>
-        `${words.split(' ').join(String.raw`\s+`)}` +
+        // The label must end on a word boundary: "Defaults today" is not "defaults to" + "day".
+        `${words.split(' ').join(String.raw`\s+`)}\\b` +
         (separatorRequired ? String.raw`\s*[:=]` : String.raw`\s*[:=]?`),
     );
   return new RegExp(

@@ -398,6 +398,8 @@ test('defaults and allowed values are read only from labelled prose (#176)', () 
     'Comma separated values: a',
     'No default value is applied',
     'Uses the enumerated defaults of the account.',
+    'Defaults today',
+    'One offset applies.',
   ])
     assert.deepEqual(facts(prose), none, prose);
 
@@ -430,4 +432,21 @@ test('a dedicated allowed-values column is read without a label (#176)', () => {
       <tr><td>mode</td><td>string</td><td>fast, slow</td><td>Multiple values allowed</td></tr></table></main>`,
   }).parameters;
   assert.deepEqual(parameter.allowedValues, ['fast', 'slow']);
+});
+
+test('a dedicated cell is the only source of allowed values, and prose reads only its labelled clause (#176)', () => {
+  const allowed = (header: string, cells: string) =>
+    extractDocumentationPage({
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th>${header}<th>Description</th></tr>
+        <tr><td>q</td><td>string</td>${cells}</tr></table></main>`,
+    }).parameters[0].allowedValues;
+  const description =
+    '<td>Allowed values: <code>a</code>. See <code>unrelated</code>.</td>';
+  assert.deepEqual(
+    allowed('<th>Allowed values</th>', `<td>b, c</td>${description}`),
+    ['b', 'c'],
+  );
+  assert.deepEqual(allowed('', description), ['a']);
 });
