@@ -111,6 +111,38 @@ function projectRow(
 }
 
 /**
+ * One row per `(location, name)`: the identity a parameter's evidence subjects and an OpenAPI
+ * operation both use. Rows can converge on one identity, as when an unknown location is settled to
+ * the location another row already states; they become one row, at the first one's position, with
+ * every row's evidence. A property takes the first stated value in document order. Sources that
+ * contradict each other stay visible as an unresolved claim group in the reconciliation basis.
+ * Rows whose location is still `unknown` are not merged, because their identity is not known.
+ */
+function oneRowPerIdentity(rows: ContractParameter[]): ContractParameter[] {
+  const merged: ContractParameter[] = [];
+  const byIdentity = new Map<string, ContractParameter>();
+  for (const row of rows) {
+    const identity =
+      row.location === 'unknown' ? undefined : `${row.location}:${row.name}`;
+    const existing = identity ? byIdentity.get(identity) : undefined;
+    if (!existing) {
+      merged.push(row);
+      if (identity) byIdentity.set(identity, row);
+      continue;
+    }
+    for (const [key, value] of Object.entries(row) as Array<
+      [keyof ContractParameter, unknown]
+    >)
+      if (existing[key] === undefined && value !== undefined)
+        (existing as unknown as Record<string, unknown>)[key] = value;
+    existing.evidenceIds = [
+      ...new Set([...existing.evidenceIds, ...row.evidenceIds]),
+    ].sort();
+  }
+  return merged;
+}
+
+/**
  * Projects documented parameters. A row whose location is unknown takes the one location that
  * every located claim for the same operation and name states (see `settleUnknownLocation`), and
  * carries those claims' other facts where its own source is silent or agrees.
@@ -143,8 +175,8 @@ export function projectParameters(
     return result.kind === 'settled' ? result.location : undefined;
   };
   return {
-    parameters: documented.map((parameter) =>
-      projectRow(parameter, context, settle),
+    parameters: oneRowPerIdentity(
+      documented.map((parameter) => projectRow(parameter, context, settle)),
     ),
     locationBasis: (subjectId, resolution) => {
       const settled = settledBasis.get(subjectId);
