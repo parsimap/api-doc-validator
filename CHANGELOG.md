@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- A page now gets an application-status criterion only when it documents a top-level status field (#177). Before, a sentence such as "HTTP status 200 OK" produced `applicationStatus { name: "status", successValues: ["OK"] }` even when the response had no status field, so a successful response was classified `status-unresolved` instead of accepted. HTTP status lines such as `200 OK` and `404 NOT FOUND` are no longer read as application status literals. A documented status field still takes `OK` from the page's prose, and the configured `acceptance.applicationStatus` policy still applies as before.
+
 - Explicit method-and-URL cards are now retained as operation identities when a page's shell example cannot be parsed (#160). A card requires an uppercase method in a whole sibling element, a URL on the configured API origin (or the page origin when no API origin is configured), and no separately parsed request example. When the page supplies no contract evidence, each identity reaches inventory with an `OPERATION_CONTRACT_UNAVAILABLE` planning block instead of being dropped; `METHOD_URL_CARDS` and `REQUEST_EXAMPLE_UNPARSED.details.commandHints` explain the extraction.
 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
