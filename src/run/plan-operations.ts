@@ -28,8 +28,14 @@ import {
   type AppliedManualOverride,
 } from '../evidence/manual-overrides.js';
 import type { EvidenceItem, OperationCandidate } from '../evidence/model.js';
+import type { ResolvedValidatorConfig } from '../configuration/model.js';
 import { uncoveredIdentityCandidates } from './uncovered-identities.js';
-import { identifyingSources, planningBlockFor } from './planning-blocks.js';
+import {
+  declaredRoutes,
+  identifyingSources,
+  planningBlockFor,
+  type PathSegmentEvidence,
+} from './planning-blocks.js';
 import {
   EMPTY_EXTENSION_REGISTRY,
   type ExtensionRegistry,
@@ -117,6 +123,26 @@ export interface PlannedOperations extends CollectedEvidence {
   contracts: DocumentationContract[];
 }
 
+/** The configured base path and concrete-segment patterns that the concrete-path rule uses. */
+function configuredPathEvidence(
+  config: ResolvedValidatorConfig,
+): Omit<PathSegmentEvidence, 'declaredRoutes'> {
+  let basePath: string | undefined;
+  try {
+    basePath = config.apiBaseUrl
+      ? new URL(config.apiBaseUrl).pathname
+      : undefined;
+  } catch {
+    basePath = undefined;
+  }
+  return {
+    basePath,
+    concreteSegmentPatterns: (
+      config.planning?.concretePathSegmentPatterns ?? []
+    ).map((pattern) => new RegExp(pattern)),
+  };
+}
+
 /**
  * The execution contract with the planning block the same rules give every operation: a concrete
  * path is never probed, and a contract projected from evidence alone must also settle its parameter
@@ -127,11 +153,16 @@ function withPlanningBlock(
   operationId: string,
   evidenceOnly: boolean,
   evidence: readonly EvidenceItem[],
+  pathEvidence: Omit<PathSegmentEvidence, 'declaredRoutes'>,
   log: RunLog,
 ): DocumentationContract {
   const planningBlock = planningBlockFor(contract, {
     evidenceOnly,
     identifiedBy: identifyingSources(operationId, evidence),
+    pathEvidence: {
+      ...pathEvidence,
+      declaredRoutes: declaredRoutes(operationId, evidence),
+    },
   });
   if (!planningBlock || planningBlock === contract.planningBlock)
     return contract;
@@ -291,6 +322,7 @@ export async function planOperations(
   const uncoveredIds = new Set(
     uncoveredCandidates.map((candidate) => candidate.id),
   );
+  const pathEvidence = configuredPathEvidence(config);
   const contracts = operationCandidates.map((candidate, index) => {
     let contract = applyAcceptancePolicy(
       executionContract(candidate.contract, planningContracts[index]),
@@ -303,6 +335,7 @@ export async function planOperations(
       candidate.id,
       uncoveredIds.has(candidate.id),
       ledgerSnapshot.evidence,
+      pathEvidence,
       log,
     );
   });
