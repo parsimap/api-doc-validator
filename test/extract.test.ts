@@ -385,10 +385,11 @@ test('path location matches whole placeholder names only and tolerates regex cha
         ${names.map((n) => `<tr><td>${n}</td><td>string</td><td>value</td></tr>`).join('')}
         </table></main>`,
     });
-  const locations = (path: string, names: string[]) =>
-    Object.fromEntries(
-      page(path, names).parameters.map((p) => [p.name, p.location]),
-    );
+  const locations = (path: string, names: string[]) => {
+    const { parameters } = page(path, names);
+    assert.ok(parameters, 'the page yields a parameter collection');
+    return Object.fromEntries(parameters.map((p) => [p.name, p.location]));
+  };
   assert.deepEqual(locations('/users/{userId}/orders', ['id', 'userId']), {
     id: 'query',
     userId: 'path',
