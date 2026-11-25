@@ -462,7 +462,7 @@ A profile is a declarative bundle of HTML settings. It cannot execute code and n
 | `generic` | Semantic HTML | Built-in defaults |
 | `docusaurus` | Static Docusaurus v2/v3 pages | Article content root; ignores navbar, sidebar, breadcrumbs, table of contents, pagination, heading anchors, copy buttons |
 | `mkdocs-material` | Material for MkDocs | `md-content` root; ignores header, tabs, sidebars, footer, heading permalinks, clipboard buttons |
-| `gitbook` | Static GitBook pages | `main` root; ignores header, sidebar, navigation, page outline, footer |
+| `gitbook` | Static GitBook pages | `main` root; ignores header, sidebar, navigation, page outline, footer; selects the `gitbook-openapi` structured-field reader |
 
 Each built-in profile is backed by sanitized fixtures under `test/fixtures/profiles/`.
 
@@ -480,6 +480,7 @@ Define your own profiles under `profiles` and build on another with `extends`; b
 | `selectors.sections.<role>` | Selector-first request, required/optional parameter, and response-schema section roles |
 | `selectors.tables.<role>` | Selector-first `parameters`, `responseFields`, and `applicationStatuses` table roles |
 | `selectors.columns.parameters.<role>`, `selectors.columns.responseFields.<role>` | Header-cell selectors that assign parameter and response-field column roles |
+| `structuredFields` | Built-in readers for a renderer's structured schema markup, in order. The only reader is `gitbook-openapi` (GitBook OpenAPI blocks), which is also the default; `[]` reads no such markup. A reader can also mark endpoint blocks and read their identity |
 | `requestExampleSelector`, `responseExampleSelector` | Restrict which code blocks count as request or response examples. A selector may match the `<pre>`, a container around it, or the `<code>` inside it |
 
 Role selectors run inside each configured endpoint container, or otherwise inside the content root. A selector that matches replaces text matching for that role; an unmatched selector emits a `*_SELECTOR_NOT_MATCHED` warning and falls back to configured aliases and built-in heuristics. If one element matches multiple roles, `HTML_ROLE_SELECTOR_OVERLAP` is emitted and that element is used for none of them. Existing `headings`, `tableColumns`, and `responseTableColumns` settings remain compatible text fallbacks.
@@ -488,7 +489,7 @@ Tables under response headings become response fields rather than request parame
 
 Request examples support cURL, explicit `METHOD URL`, and a conservative HTTPie subset. cURL options are read from one option table: short options accept attached values (`-XDELETE`, `-H'Accept: json'`) and may be grouped (`-sSL`); `--json` sets `POST`, the body, and JSON `Content-Type`/`Accept` headers unless `-H` gives them; `-F`/`--form` makes the request a `POST` without reproducing the multipart body; `-I`/`--head` sets `HEAD`. An option outside the table, such as `-T`, makes the example unparsed instead of being skipped. The HTTPie subset is: `http`/`https`, an optional method, a URL or HTTPie host shorthand, `Header:value`, `name==value` query items, and `name=value`/`name:=json` body items. Unsupported options, file uploads, shell expansion, and ambiguous tokens are rejected as unparsed examples. A code block containing only one URL or absolute path is inferred as `GET` only when it resolves to the configured `apiBaseUrl` origin (and a relative path stays under its base path); the normal placeholder, method, and origin safety gates still apply.
 
-GitBook OpenAPI blocks are split into operation-local contracts and their structured parameter and response trees are read directly. When GitBook links its source OpenAPI file, normal OpenAPI discovery registers it if the URL is on the page origin or admitted by `openapiDiscovery.allow`; otherwise the link is reported as blocked and HTML extraction remains available.
+GitBook OpenAPI blocks are split into operation-local contracts and their structured parameter and response trees are read directly by the `gitbook-openapi` structured-field reader (`src/gitbook-structured-fields.ts`), which the generic extractor and endpoint-block segmenter reach only through `html.structuredFields`. When GitBook links its source OpenAPI file, normal OpenAPI discovery registers it if the URL is on the page origin or admitted by `openapiDiscovery.allow`; otherwise the link is reported as blocked and HTML extraction remains available.
 
 A response section documents a binary body (`kind: binary`, `format: binary`, an `image/*` or `application/octet-stream` media type, and no JSON fields) when it shows an inline `Blob` or `binary` marker, or, if the page documents no JSON response fields or examples, when a sentence there names a binary representation (binary, blob, byte array, raw bytes) and says the body is that representation or is not JSON. Such a response contract is complete.
 
@@ -542,6 +543,7 @@ Documentation sources discover the specification behind supported API-reference 
 | Redoc | `<redoc spec-url>`, `Redoc.init(url or spec)`, and bundled `__redoc_state` |
 | Scalar | `#api-reference[data-url]`, `data-configuration`, `Scalar.createApiReference(...)`, legacy `initialize(...)`, `url`, `sources`, and embedded `content` |
 | Docusaurus OpenAPI Docs | “Download OpenAPI spec” links and conventional `openapi.json`/`openapi.yaml` links on plugin-rendered pages |
+| Any page (`generic`) | `<link rel="alternate">` whose `type` is an OpenAPI media type (`application/vnd.oai.openapi`, `+json` or `+yaml`, or `application/openapi+json`/`+yaml`, parameters allowed); and same-origin links to a file named `openapi` or `swagger` with a `.json`, `.yaml` or `.yml` extension. A file-name link is used only when the document maps as OpenAPI with at least one operation and no error; otherwise it is reported as `OPENAPI_DISCOVERY_CANDIDATE_REJECTED` and the page is extracted as HTML. A renderer's own candidate for the same URL takes precedence. The page only links to such a specification, so its HTML is still extracted and it records no `generated-from` lineage. |
 
 Bootstrap scripts are parsed with [acorn](https://github.com/acornjs/acorn), never executed. Values computed in the browser (such as `window.location.origin + "/openapi.json"`) produce an `OPENAPI_DISCOVERY_UNRESOLVED` diagnostic that suggests configuring an `openapi/document` source. Several specifications on one page are each registered and reported as `OPENAPI_DISCOVERY_MULTIPLE_CANDIDATES`.
 

@@ -197,3 +197,16 @@ export function documentedArrayItemType(rawType: string): string | undefined {
     return normalized;
   return 'object';
 }
+
+/** The JSON type a table's type cell names. */
+export function normalizeTableType(value?: string): string | undefined {
+  const t = normalizeWhitespace(value).toLowerCase();
+  if (!t) return undefined;
+  if (/bool/.test(t)) return 'boolean';
+  if (/int|integer|long/.test(t)) return 'integer';
+  if (/float|double|number|decimal/.test(t)) return 'number';
+  if (/array|list|\[\]/.test(t)) return 'array';
+  if (/object|json/.test(t)) return 'object';
+  if (/string|text|char/.test(t)) return 'string';
+  return t;
+}
