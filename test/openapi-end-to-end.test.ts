@@ -305,3 +305,93 @@ test('discovers a specification from documentation and runs it end to end', asyn
       );
   }
 });
+
+test('a specification that several ordinary pages link to is discovered once per page without breaking the run (#181)', async (t) => {
+  let origin = '';
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture.invalid');
+    const send = (status: number, type: string, body: string) => {
+      response.writeHead(status, { 'content-type': type });
+      response.end(body);
+    };
+    const nav = '<nav><a href="/openapi.json">OpenAPI</a></nav>';
+    if (url.pathname === '/docs/')
+      return send(
+        200,
+        'text/html',
+        `<html><body>${nav}<a href="/docs/items">Items</a></body></html>`,
+      );
+    if (url.pathname === '/docs/items')
+      return send(
+        200,
+        'text/html',
+        `<html><body>${nav}<main><h1>Items</h1><pre>GET ${origin}/api/items</pre></main></body></html>`,
+      );
+    if (url.pathname === '/openapi.json')
+      return send(
+        200,
+        'application/json',
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1' },
+          servers: [{ url: `${origin}/api` }],
+          paths: {
+            '/widgets': {
+              get: { responses: { '200': { description: 'OK' } } },
+            },
+          },
+        }),
+      );
+    send(404, 'application/json', '{}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'doc-validator-generic-'),
+  );
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const outputDir = path.join(dir, 'out');
+  const config = path.join(dir, 'config.json');
+  await fs.writeFile(
+    config,
+    JSON.stringify({
+      docsRoot: `${origin}/docs/`,
+      apiBaseUrl: `${origin}/api/`,
+      outputDir,
+      dryRun: true,
+      maxPages: 5,
+      request: { retries: 0, minIntervalMsPerHost: 0 },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', config], {
+    timeout: 60_000,
+  });
+  const inventory = await json(path.join(outputDir, 'inventory.json'));
+  assert.deepEqual(
+    inventory.operations.map((operation: any) => operation.operationId).sort(),
+    ['operation:get:/api/items', 'operation:get:/api/widgets'],
+  );
+  const sources = (await json(path.join(outputDir, 'sources.json')))
+    .sources as Array<Record<string, any>>;
+  const specs = sources.filter((source) => source.kind === 'openapi/document');
+  assert.equal(specs.length, 1);
+  assert.equal(
+    specs[0].lineage.filter(
+      (entry: any) => entry.relation === 'discovered-from',
+    ).length,
+    2,
+  );
+  assert.ok(
+    sources.every(
+      (source) =>
+        !source.lineage?.some(
+          (entry: any) => entry.relation === 'generated-from',
+        ),
+    ),
+  );
+  assert.deepEqual(await validateOutputPackageReferences(outputDir), []);
+});

@@ -88,7 +88,7 @@ async function reflectingApi(
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://api.invalid');
     if (
-      url.searchParams.get('credential') !== credentials.query ||
+      url.searchParams.get('lookup') !== credentials.query ||
       request.headers['x-private'] !== credentials.header
     ) {
       response
@@ -104,11 +104,11 @@ async function reflectingApi(
         echo: credentials.query,
         note: `issued ${credentials.header} for order ${credentials.query}`,
         nested: {
-          url: `http://127.0.0.1/echo?credential=${encodeURIComponent(credentials.query)}&private=${encodeURIComponent(credentials.header)}`,
+          url: `http://127.0.0.1/echo?lookup=${encodeURIComponent(credentials.query)}&private=${encodeURIComponent(credentials.header)}`,
         },
         // API-controlled values shaped like validator metadata are still captured content.
         issuedAt: `2026-10-2${credentials.query.slice(0, 1)}T0${credentials.query.slice(0, 1)}:11:47Z`,
-        mixedCase: `credential=${mixedCaseEncoding(credentials.query)}`,
+        mixedCase: `lookup=${mixedCaseEncoding(credentials.query)}`,
       }),
     );
   });
@@ -165,7 +165,7 @@ async function run(
       ],
       auth: {
         headers: { 'X-Private': credentials.header },
-        query: { credential: credentials.query },
+        query: { lookup: credentials.query },
       },
       acceptance: { classifier: 'http-status' },
       probe: { maxGeneratedPerEndpoint: 0 },
@@ -255,7 +255,7 @@ test('short credentials are removed from captured content while references, IDs,
   assert.deepEqual(await schemaIssues(outputDir), []);
 
   const execution = await documentedExecution(outputDir);
-  assert.match(execution.request.url, /\/widgets\?credential=\[REDACTED\]$/);
+  assert.match(execution.request.url, /\/widgets\?lookup=\[REDACTED\]$/);
   assert.equal(execution.request.headers['X-Private'], '[REDACTED]');
   const reflected = execution.response.json;
   assert.equal(reflected.echo, '[REDACTED]');
@@ -275,7 +275,7 @@ test('short credentials are removed from captured content while references, IDs,
     '2026-[REDACTED]0-2[REDACTED]T0[REDACTED]:[REDACTED][REDACTED]:47Z',
     'a timestamp the API returns is content, not validator metadata',
   );
-  assert.equal(reflected.mixedCase, 'credential=[REDACTED]');
+  assert.equal(reflected.mixedCase, 'lookup=[REDACTED]');
   assert.match(
     execution.request.url,
     /^http:\/\/127\.0\.0\.1:\d+\/widgets\?/,
@@ -330,7 +330,7 @@ test('special-character and timestamp-shaped credentials leave no raw or URL-enc
       assert.ok(!form.test(text), `${file} contains ${form}`);
   }
   const execution = await documentedExecution(outputDir);
-  assert.equal(execution.response.json.mixedCase, 'credential=[REDACTED]');
+  assert.equal(execution.response.json.mixedCase, 'lookup=[REDACTED]');
 });
 
 test('a credential saved in a Postman collection at the configured auth location leaves no copy in the package', async (t) => {
