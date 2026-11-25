@@ -80,7 +80,7 @@ export async function finalizeRun(
   const configuredSourceIds = config.sources.map((source) => source.id);
   const operationSetConflicts = findOperationSetConflicts(
     operationSupport(ledgerSnapshot, configuredSourceIds),
-    configuredSourceIds,
+    planned.examinedSourceIds,
   );
   const resolvedPolicy = configuredPolicyResolver(
     config.reconciliation,

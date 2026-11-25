@@ -255,6 +255,13 @@ function inventoryEntry(
             referenceSourceIds: policy.referenceSourceIds,
             disposition: policy.disposition,
             membership: policy.membership,
+            ...(policy.unexaminedReferenceSourceIds?.length
+              ? {
+                  unexaminedReferenceSourceIds: [
+                    ...policy.unexaminedReferenceSourceIds,
+                  ],
+                }
+              : {}),
           },
         }
       : {}),

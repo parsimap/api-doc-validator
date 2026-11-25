@@ -1,7 +1,7 @@
 import { configuredSourceIdFor } from './configured-source.js';
 import { stableId } from './identity.js';
 import type { EvidenceLedgerSnapshot } from './ledger.js';
-import type { EvidenceItem } from './model.js';
+import type { EvidenceItem, ExtractionResult } from './model.js';
 
 export const OPERATION_SET_CONFLICT_SCHEMA_VERSION = '1.0.0' as const;
 
@@ -87,7 +87,38 @@ export function operationSupport(
     .filter((support) => support.sourceIds.length > 0);
 }
 
-/** Records operations present in only a subset of the acquired configured sources. */
+/**
+ * The configured sources whose absence can mean anything: those in the run with at least one
+ * snapshot that was actually read. A source that could not be read (every snapshot `unavailable`),
+ * and a source the run does not use, such as one left out with `--source`, was not examined, so not
+ * finding an operation in it says nothing about the operation.
+ */
+export function examinedSourceIds(
+  results: ReadonlyArray<{
+    configuredSourceId: string;
+    result: Pick<ExtractionResult, 'completeness'>;
+  }>,
+  configuredSourceIds: readonly string[],
+): string[] {
+  const inRun = new Set(configuredSourceIds);
+  return [
+    ...new Set(
+      results
+        .filter(
+          (entry) =>
+            inRun.has(entry.configuredSourceId) &&
+            entry.result.completeness !== 'unavailable',
+        )
+        .map((entry) => entry.configuredSourceId),
+    ),
+  ].sort();
+}
+
+/**
+ * Records operations present in only a subset of the compared configured sources. Callers compare
+ * the examined sources (see `examinedSourceIds`), so a source that could not be read is not
+ * reported as missing an operation.
+ */
 export function findOperationSetConflicts(
   support: readonly OperationSupport[],
   configuredSourceIds: readonly string[],

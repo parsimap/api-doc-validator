@@ -12,6 +12,7 @@ import {
 } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
+  examinedSourceIds,
   findOperationSetConflicts,
   operationSupport,
   type OperationSetConflict,
@@ -111,6 +112,8 @@ export interface PlannedOperations extends CollectedEvidence {
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
   operationSetConflicts: OperationSetConflict[];
+  /** Configured sources that were read; only these can show that an operation is missing. */
+  examinedSourceIds: string[];
   operationExistencePolicies: AppliedOperationExistencePolicy[];
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
@@ -256,14 +259,14 @@ export async function planOperations(
   const sourceConflicts = findSourceConflicts(claimGroups);
   const configuredSourceIds = config.sources.map((source) => source.id);
   const support = operationSupport(ledgerSnapshot, configuredSourceIds);
-  const operationSetConflicts = findOperationSetConflicts(
-    support,
-    configuredSourceIds,
-  );
+  // Only sources that were read can show that an operation is missing from them.
+  const examined = examinedSourceIds(providerResults, configuredSourceIds);
+  const operationSetConflicts = findOperationSetConflicts(support, examined);
   const operationExistencePolicies = operationExistenceDecisions(
     config.reconciliation?.operationExistence,
     operationCandidates.map((candidate) => candidate.id),
     support,
+    examined,
   );
   const existenceByOperation = new Map(
     operationExistencePolicies.map((decision) => [
@@ -333,6 +336,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
+    examinedSourceIds: examined,
     operationExistencePolicies,
     planningContracts: publishedPlanningContracts,
     coreArtifacts,

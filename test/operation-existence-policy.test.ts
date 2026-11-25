@@ -6,7 +6,10 @@ import {
   operationExistenceFinding,
 } from '../src/reconciliation/operation-existence.js';
 import { validateReconciliationConfiguration } from '../src/reconciliation/configured.js';
-import { findOperationSetConflicts } from '../src/evidence/operation-sets.js';
+import {
+  examinedSourceIds,
+  findOperationSetConflicts,
+} from '../src/evidence/operation-sets.js';
 import { buildInventory } from '../src/output/run-artifacts.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
 import { INVENTORY_SCHEMA_PATH } from '../src/output/schemas/run.js';
@@ -163,4 +166,62 @@ test('inventory records applied policy state while no-policy output stays unchan
     }),
     [],
   );
+});
+
+test('membership is unknown when no examined reference identifies an operation but a reference was not examined (#188)', () => {
+  const decide = (examined: string[]) =>
+    operationExistenceDecisions(
+      [policy],
+      support.map((entry) => entry.operationId),
+      support,
+      examined,
+    ).map((decision) => [
+      decision.operationId,
+      decision.membership,
+      decision.unexaminedReferenceSourceIds,
+    ]);
+  // `docs` identifies the first operation, so it is inside whatever else was examined.
+  assert.deepEqual(decide(['docs', 'collection']), [
+    ['operation:get:/documented', 'inside-reference-set', undefined],
+    ['operation:post:/collection-only', 'membership-unknown', ['spec']],
+  ]);
+  assert.deepEqual(decide(['docs', 'spec', 'collection']), [
+    ['operation:get:/documented', 'inside-reference-set', undefined],
+    ['operation:post:/collection-only', 'outside-reference-set', undefined],
+  ]);
+  const [, unknown] = operationExistenceDecisions(
+    [policy],
+    support.map((entry) => entry.operationId),
+    support,
+    ['docs', 'collection'],
+  );
+  const block = applyOperationExistencePlanningPolicy(
+    { endpoint: { method: 'POST', path: '/collection-only' } },
+    unknown,
+  ).planningBlock;
+  assert.equal(block?.code, 'REFERENCE_SOURCES_UNEXAMINED');
+  assert.match(block?.reason ?? '', /spec could not be examined/);
+  // An unknown membership is not evidence of a missing operation, so it raises no finding.
+  assert.equal(
+    operationExistenceFinding({ ...unknown, disposition: 'finding' }),
+    undefined,
+  );
+});
+
+test('operation sets are compared only across examined sources (#188)', () => {
+  assert.deepEqual(
+    examinedSourceIds(
+      [
+        { configuredSourceId: 'docs', result: { completeness: 'partial' } },
+        {
+          configuredSourceId: 'reference',
+          result: { completeness: 'unavailable' },
+        },
+        { configuredSourceId: 'gone', result: { completeness: 'complete' } },
+      ],
+      ['docs', 'reference'],
+    ),
+    ['docs'],
+  );
+  assert.deepEqual(findOperationSetConflicts(support, ['docs']), []);
 });
