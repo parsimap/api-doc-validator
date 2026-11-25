@@ -465,6 +465,33 @@ test('a dedicated cell is the only source of allowed values, and prose reads onl
   assert.deepEqual(allowed('', description), ['a']);
 });
 
+test('path location matches whole placeholder names only and tolerates regex characters (#174)', () => {
+  const page = (path: string, names: string[]) =>
+    extractDocumentationPage({
+      url: 'https://docs.example.test/x',
+      html: `<main><h1>X</h1><p><code>GET ${path}</code></p>
+        <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+        ${names.map((n) => `<tr><td>${n}</td><td>string</td><td>value</td></tr>`).join('')}
+        </table></main>`,
+    });
+  const locations = (path: string, names: string[]) => {
+    const { parameters } = page(path, names);
+    assert.ok(parameters, 'the page yields a parameter collection');
+    return Object.fromEntries(parameters.map((p) => [p.name, p.location]));
+  };
+  assert.deepEqual(locations('/users/{userId}/orders', ['id', 'userId']), {
+    id: 'query',
+    userId: 'path',
+  });
+  assert.deepEqual(locations('/a/{c++}', ['c++', 'x(']), {
+    'c++': 'path',
+    'x(': 'query',
+  });
+  assert.deepEqual(locations('/files/{name}.json', ['name']), {
+    name: 'path',
+  });
+});
+
 test('an HTTP status line in prose does not create an application-status criterion', () => {
   const page = (body: string) =>
     extractDocumentationPage({
