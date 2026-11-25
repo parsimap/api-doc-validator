@@ -853,8 +853,11 @@ function templateSegments(path: string): string[] {
 }
 
 /**
- * Whether `candidate` names the same path as the template, allowing one of them to omit a
- * leading base path and a placeholder in either to stand for any one segment.
+ * Whether `candidate` names the same route as the template. One of them may omit a leading base
+ * path, and a placeholder in either stands for any one segment. A placeholder identifies no route
+ * by itself, though: the omitted prefix must be a base path of literal segments, and the aligned
+ * segments must share at least one literal word. So `/users/:id` names `/v1/users/{id}`, while
+ * `/{slug}` names no route of its own and cannot lend its method to `/v1/users/{id}`.
  */
 function samePathTemplate(template: string, candidate: string): boolean {
   const a = templateSegments(template);
@@ -862,11 +865,12 @@ function samePathTemplate(template: string, candidate: string): boolean {
   const [longer, shorter] = a.length >= b.length ? [a, b] : [b, a];
   if (!shorter.length) return false;
   const offset = longer.length - shorter.length;
-  return shorter.every(
-    (segment, i) =>
-      segment === longer[offset + i] ||
-      segment === '{}' ||
-      longer[offset + i] === '{}',
+  if (longer.slice(0, offset).includes('{}')) return false;
+  const aligned = shorter.map((segment, i) => [segment, longer[offset + i]]);
+  return (
+    aligned.every(
+      ([own, other]) => own === other || own === '{}' || other === '{}',
+    ) && aligned.some(([own, other]) => own === other && own !== '{}')
   );
 }
 

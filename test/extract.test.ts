@@ -409,6 +409,14 @@ test('an inline URL template takes the method the page declares for its path (#1
     null,
   );
 
+  // A placeholder-only route names no route of its own, so it lends no method (#172 review).
+  const slug = extractDocumentationPage({
+    url: 'https://api.example.com/docs/x',
+    html: `<main><h1>X</h1><p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /{slug}</code></p></main>`,
+  });
+  assert.equal(slug.endpoint?.method, 'DELETE');
+  assert.equal(slug.endpoint?.path, '/{slug}');
+
   // An example on another origin cannot decide the method.
   const otherOrigin = endpoint(
     `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
