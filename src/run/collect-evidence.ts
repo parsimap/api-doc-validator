@@ -54,6 +54,30 @@ export interface CollectedEvidence {
   fetchText: ReturnType<typeof createTextFetcher>;
 }
 
+/**
+ * One result per discovered specification snapshot. Several pages can link to the same document,
+ * which yields the same source ID each time; the snapshot is kept once, with a `discovered-from`
+ * lineage entry for every page that found it.
+ */
+function oneSnapshotPerSource(
+  results: ConfiguredExtractionResult[],
+): ConfiguredExtractionResult[] {
+  const bySource = new Map<string, ConfiguredExtractionResult>();
+  for (const entry of results) {
+    const existing = bySource.get(entry.result.source.id);
+    if (!existing) {
+      bySource.set(entry.result.source.id, entry);
+      continue;
+    }
+    const lineage = existing.result.source.lineage ?? [];
+    const known = new Set(lineage.map((item) => JSON.stringify(item)));
+    for (const item of entry.result.source.lineage ?? [])
+      if (!known.has(JSON.stringify(item))) lineage.push(item);
+    existing.result.source.lineage = lineage;
+  }
+  return [...bySource.values()];
+}
+
 /** Acquires documentation and extracts every pre-planning source kind. */
 // eslint-disable-next-line max-lines-per-function -- one explicit orchestration stage
 export async function collectEvidence(
@@ -108,12 +132,13 @@ export async function collectEvidence(
   const extractionResults = pageExtractions.map(
     (extraction) => extraction.page,
   );
-  const openApiResults: ConfiguredExtractionResult[] = pageExtractions.flatMap(
-    (extraction, index) =>
+  const openApiResults: ConfiguredExtractionResult[] = oneSnapshotPerSource(
+    pageExtractions.flatMap((extraction, index) =>
       extraction.specifications.map((result) => ({
         configuredSourceId: extractionInputs[index].source.id,
         result,
       })),
+    ),
   );
   for (const { result } of openApiResults)
     log(

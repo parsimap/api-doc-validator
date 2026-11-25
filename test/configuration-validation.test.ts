@@ -268,3 +268,32 @@ test('an unset ${VAR} credential blocks execution while an explicitly empty one 
   );
   assert.equal(other.unresolvedCredentials, undefined);
 });
+
+test('html.structuredFields accepts only built-in reader names (#180)', () => {
+  assert.deepEqual(
+    validateConfigurationShape({
+      sources: [
+        {
+          id: 'docs',
+          kind: 'documentation/html',
+          location: 'https://docs.example.test/',
+          html: { structuredFields: [] },
+        },
+      ],
+    }),
+    [],
+  );
+  const issues = validateConfigurationShape({
+    sources: [
+      {
+        id: 'docs',
+        kind: 'documentation/html',
+        location: 'https://docs.example.test/',
+        html: { structuredFields: ['redoc-html'] },
+      },
+    ],
+  });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].path, /structuredFields/);
+  assert.match(issues[0].message, /gitbook-openapi/);
+});

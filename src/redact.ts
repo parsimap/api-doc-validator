@@ -4,9 +4,15 @@ import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
 
 const SENSITIVE_KEY =
   /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
+/**
+ * Whole names (query parameters, headers, named parameter records) that carry credential material
+ * but are too short or too common to match as substrings of every key: signed-URL signatures and
+ * credentials (`sig`, `X-Amz-Signature`, `X-Goog-Credential`), vendor auth headers (`X-Auth-Key`),
+ * and private keys. A whole-name match cannot hit validator metadata keys such as `credentialLocations`.
+ */
 // Stryker disable next-line Regex: separator variants of api-key and access-token are also matched by SENSITIVE_KEY, which sensitiveName always checks first.
 const SENSITIVE_PARAMETER_NAME =
-  /^(?:key|api[-_]?key|access[-_]?token|token|authorization)$/i;
+  /^(?:key|api[-_]?key|access[-_]?token|token|authorization|auth|sig|signature|credentials?|private[-_]?key|passwd|pwd|x-auth(?:-[\w-]+)?|[\w-]+[-_](?:signature|credential))$/i;
 const NON_CREDENTIAL_HEADER =
   /^(?:accept|content-type|content-length|user-agent)$/i;
 const JWTISH =
@@ -401,7 +407,9 @@ export function redactHeaders(
   return Object.fromEntries(
     Object.entries(headers).map(([k, v]) => [
       k,
-      SENSITIVE_KEY.test(k) ? '[REDACTED]' : redactString(v, secrets),
+      SENSITIVE_KEY.test(k) || SENSITIVE_PARAMETER_NAME.test(k)
+        ? '[REDACTED]'
+        : redactString(v, secrets),
     ]),
   );
 }
