@@ -31,13 +31,23 @@ export function stableId(prefix: string, value: JsonValue): string {
   return `${prefix}:${sha256(canonicalJson(value)).slice(0, 24)}`;
 }
 
-/** Canonicalizes route-template syntax without changing literal colons inside a path segment. */
+/**
+ * Canonicalizes route-template syntax to `{name}`: a whole path segment written `:name` (Express),
+ * `<name>` (Flask and prose), or `[name]` (file-system routers). Literal colons, angle brackets, and
+ * brackets inside a segment, such as `/v1/items:batchGet`, are unchanged.
+ */
 export function canonicalOperationPath(path: string): string {
   return path
     .trim()
     .replace(
-      /(^|\/):([A-Za-z_][A-Za-z0-9_]*)(?=\/|$)/g,
-      (_match, prefix: string, name: string) => `${prefix}{${name}}`,
+      /(^|\/)(?::([A-Za-z_][A-Za-z0-9_]*)|<([A-Za-z_][A-Za-z0-9_-]*)>|\[([A-Za-z_][A-Za-z0-9_-]*)\])(?=\/|$)/g,
+      (
+        _match,
+        prefix: string,
+        colon?: string,
+        angle?: string,
+        bracket?: string,
+      ) => `${prefix}{${colon ?? angle ?? bracket}}`,
     );
 }
 

@@ -37,6 +37,15 @@ export const TABLE_SELECTOR_ROLES = [
   'applicationStatuses',
 ] as const;
 
+/** Built-in structured-field readers that `html.structuredFields` may name. */
+export const STRUCTURED_FIELD_READERS = ['gitbook-openapi'] as const;
+export type StructuredFieldReaderName =
+  (typeof STRUCTURED_FIELD_READERS)[number];
+/** Readers used when `html.structuredFields` is unset; `[]` turns them all off. */
+export const DEFAULT_STRUCTURED_FIELDS: readonly StructuredFieldReaderName[] = [
+  'gitbook-openapi',
+];
+
 export type HeadingRole = (typeof HEADING_ROLES)[number];
 export type ParameterColumnRole = (typeof PARAMETER_COLUMN_ROLES)[number];
 export type ResponseColumnRole = (typeof RESPONSE_COLUMN_ROLES)[number];
@@ -67,6 +76,11 @@ export interface HtmlExtractionSettings {
   requestExampleSelector?: string;
   responseExampleSelector?: string;
   attributes?: { method?: string; path?: string };
+  /**
+   * Built-in readers for renderer-specific structured markup, in order. Defaults to
+   * `DEFAULT_STRUCTURED_FIELDS`; `[]` reads no structured markup.
+   */
+  structuredFields?: StructuredFieldReaderName[];
 }
 
 export interface ProfileDefinition {
