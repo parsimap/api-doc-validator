@@ -162,3 +162,8 @@ export function documentedArrayItemType(rawType: string): string | undefined {
     return normalized;
   return 'object';
 }
+
+/** The JSON type a table's type cell names. */
+export function normalizeTableType(value?: string): string | undefined {
+  return normalizeDocumentedType(value);
+}
