@@ -5,6 +5,11 @@ import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
 import { parseRequestBlock } from './request-parser.js';
 import { canonicalJson, canonicalOperationPath } from './evidence/identity.js';
 import {
+  labelledAllowedValues,
+  labelledDefault,
+  valueList,
+} from './labelled-values.js';
+import {
   deriveSemanticAssertions,
   parseParameterTokenSection,
   parseResponseFieldTokenSection,
@@ -294,29 +299,18 @@ function parseRequired(value?: string, headerText = ''): boolean | undefined {
   return undefined;
 }
 
-function extractDefault(text: string): string | undefined {
-  const m = String(text).match(
-    /default(?:\s+value)?\s*[:=]?\s*[`"']?([^,;\s`"']+)/i,
-  );
-  // Sentence punctuation after the value ("Default: 20.") is not part of it.
-  return m?.[1].replace(/(?<=\w)[.)]+$/, '');
-}
-
 function extractAllowedValues(
-  text: string,
+  allowedCell: string | undefined,
+  description: string,
   codeValues: string[] = [],
 ): string[] {
-  const out = [...codeValues];
-  const m = String(text).match(
-    /(?:allowed values?|values?|enum)\s*[:=]?\s*([^.;\n]+)/i,
-  );
-  if (m) {
-    for (const token of m[1].split(/[,|]/)) {
-      const cleaned = normalizeWhitespace(token).replace(/^[`"']|[`"']$/g, '');
-      if (/^[\w.-]+$/u.test(cleaned)) out.push(cleaned);
-    }
-  }
-  return unique(out);
+  // A dedicated column is the only source when present. Otherwise only the clause after a label
+  // such as "One of:" counts; other inline code in the description is not a value.
+  const listed =
+    allowedCell !== undefined
+      ? valueList(allowedCell)
+      : labelledAllowedValues(description);
+  return unique([...codeValues, ...listed]);
 }
 
 /**
@@ -535,17 +529,11 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
       if (!name || name.length > 100) continue;
       const description = get('description')?.text ?? '';
       const requiredCell = get('required');
-      const descriptionDeclaresValues = /(?:allowed values?|enum|one of)/i.test(
-        description,
-      );
+      const allowedCell = get('allowed');
       const allowed = extractAllowedValues(
-        get('allowed')?.text ?? description,
-        [
-          ...(get('allowed')?.code ?? []),
-          ...(descriptionDeclaresValues
-            ? (get('description')?.code ?? [])
-            : []),
-        ],
+        allowedCell?.text,
+        description,
+        allowedCell?.code ?? [],
       );
       params.push({
         name,
@@ -559,7 +547,7 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         ),
         description,
         example: get('example')?.text || undefined,
-        default: get('default')?.text || extractDefault(description),
+        default: get('default')?.text || labelledDefault(description),
         allowedValues: allowed.length ? allowed : undefined,
         min: tableBound(get('min')),
         max: tableBound(get('max')),
@@ -839,7 +827,116 @@ function semanticResponseFields(
   return { fields, sectionPresent: Boolean(responseTokens.length) };
 }
 
-function discoverEndpoint(
+/** Path segments with every placeholder (`{id}`, `:id`, `<id>`, `[id]`) reduced to `{}`. */
+function templateSegments(path: string): string[] {
+  return path
+    .split('?')[0]
+    .split('/')
+    .filter(Boolean)
+    .map((segment) =>
+      /^(?:\{[^}]+\}|:[A-Za-z0-9_]+|<[^>]+>|\[[^\]]+\])$/.test(segment)
+        ? '{}'
+        : segment,
+    );
+}
+
+/**
+ * Whether `candidate` names the same route as the template. One of them may omit a leading base
+ * path, and a placeholder in either stands for any one segment. A placeholder identifies no route
+ * by itself, though: the omitted prefix must be a base path of literal segments, and the aligned
+ * segments must share at least one literal word. So `/users/:id` names `/v1/users/{id}`, while
+ * `/{slug}` names no route of its own and cannot lend its method to `/v1/users/{id}`.
+ */
+function samePathTemplate(template: string, candidate: string): boolean {
+  const a = templateSegments(template);
+  const b = templateSegments(candidate);
+  const [longer, shorter] = a.length >= b.length ? [a, b] : [b, a];
+  if (!shorter.length) return false;
+  const offset = longer.length - shorter.length;
+  if (longer.slice(0, offset).includes('{}')) return false;
+  const aligned = shorter.map((segment, i) => [segment, longer[offset + i]]);
+  return (
+    aligned.every(
+      ([own, other]) => own === other || own === '{}' || other === '{}',
+    ) && aligned.some(([own, other]) => own === other && own !== '{}')
+  );
+}
+
+function pathOf(raw: string): string {
+  try {
+    const pathname = new URL(raw).pathname;
+    try {
+      return decodeURIComponent(pathname);
+    } catch {
+      return pathname;
+    }
+  } catch {
+    return raw.split('?')[0];
+  }
+}
+
+/** Whether `raw` names no origin (a bare path) or the same origin as `templateUrl`. */
+function sameOriginOrRelative(raw: string, templateUrl: string): boolean {
+  try {
+    return new URL(raw).origin === new URL(templateUrl).origin;
+  } catch {
+    return true;
+  }
+}
+
+interface TemplateMethodEvidence {
+  method: string;
+  source: string;
+  raw: string;
+}
+
+/**
+ * The method evidence the page states for a URL template shown in inline code: the first
+ * `METHOD /path` declaration for the same path, and the first request example for it. Absolute URLs
+ * count only on the template's origin, so an example for another host cannot decide the method.
+ */
+function templateMethodEvidence(
+  templateUrl: string,
+  text: string,
+  codeText: Array<{ text: string; source: string }>,
+  examples: RequestExample[],
+): {
+  declaration?: TemplateMethodEvidence;
+  example?: TemplateMethodEvidence;
+} {
+  const path = pathOf(templateUrl);
+  const matches = (raw: string): boolean =>
+    sameOriginOrRelative(raw, templateUrl) &&
+    samePathTemplate(path, pathOf(raw));
+  const sources = [
+    ...codeText.map((item) => ({ value: item.text, source: item.source })),
+    ...text.split('\n').map((value) => ({ value, source: 'page-text' })),
+  ];
+  let declaration: TemplateMethodEvidence | undefined;
+  for (const { value, source } of sources) {
+    // `-X PUT https://…` inside a command is a request example, not a declaration.
+    const match = [...String(value).matchAll(METHOD_PATH_RE)].find(
+      (m) =>
+        matches(m[2]) &&
+        !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(
+          String(value).slice(0, m.index),
+        ),
+    );
+    if (match) {
+      declaration = { method: match[1].toUpperCase(), source, raw: match[2] };
+      break;
+    }
+  }
+  const request = examples.find((candidate) => matches(candidate.url));
+  const example = request && {
+    method: request.method,
+    source: request.evidence?.source ?? 'example',
+    raw: request.url,
+  };
+  return { declaration, example };
+}
+
+function inlineTemplateEndpoint(
   text: string,
   codeBlocks: CodeText[],
   inlineCode: CodeText[],
@@ -857,28 +954,71 @@ function discoverEndpoint(
           item.raw,
         ),
     );
-  if (explicitTemplate) {
-    let path = explicitTemplate.raw;
-    try {
-      path = decodeURIComponent(new URL(explicitTemplate.raw).pathname);
-    } catch {
-      path = explicitTemplate.raw.split('?')[0];
-    }
-    return {
-      method: examples[0]?.method ?? 'GET',
-      path,
-      raw: explicitTemplate.raw,
-      evidence: {
-        class: 'documented',
-        source: `inline-code:${explicitTemplate.index}`,
-      },
-      alternatives: examples.map((example) => ({
-        method: example.method,
-        raw: example.url,
-        source: example.evidence?.source ?? 'example',
+  if (!explicitTemplate) return null;
+  const path = pathOf(explicitTemplate.raw);
+  const { declaration, example } = templateMethodEvidence(
+    explicitTemplate.raw,
+    text,
+    [
+      ...codeBlocks.map((block) => ({
+        ...block,
+        source: `code:${block.index}`,
       })),
-    };
-  }
+      ...inlineCode.map((item) => ({
+        ...item,
+        source: `inline-code:${item.index}`,
+      })),
+    ],
+    examples,
+  );
+  // A template without a stated method is not an operation identity: defaulting to GET would
+  // invent one. Discovery falls back to the page's examples and declarations instead. An explicit
+  // declaration outranks an example; when they disagree, the declaration is kept and also listed
+  // as an alternative, so the conflict is reported rather than settled silently.
+  const chosen = declaration ?? example;
+  if (!chosen) return null;
+  const conflicting =
+    declaration && example && declaration.method !== example.method;
+  return {
+    method: chosen.method,
+    path,
+    raw: explicitTemplate.raw,
+    evidence: {
+      class: 'documented',
+      source: `inline-code:${explicitTemplate.index}`,
+    },
+    alternatives: [
+      ...(conflicting
+        ? [
+            {
+              method: declaration.method,
+              raw: declaration.raw,
+              source: declaration.source,
+            },
+          ]
+        : []),
+      ...examples.map((candidate) => ({
+        method: candidate.method,
+        raw: candidate.url,
+        source: candidate.evidence?.source ?? 'example',
+      })),
+    ],
+  };
+}
+
+function discoverEndpoint(
+  text: string,
+  codeBlocks: CodeText[],
+  inlineCode: CodeText[],
+  examples: RequestExample[],
+): DiscoveredEndpoint | null {
+  const template = inlineTemplateEndpoint(
+    text,
+    codeBlocks,
+    inlineCode,
+    examples,
+  );
+  if (template) return template;
 
   if (examples.length) {
     const first = examples[0];
