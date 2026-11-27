@@ -148,7 +148,7 @@ For conditional assertions, `when.notEquals` is false when the named request par
 
 ### Generic probes
 
-The baseline is the documented example. When a source has no request example (an OpenAPI operation, for instance), the baseline is synthesized from the documented method, path, and parameters, and keeps the `documented-example-1` case ID. A page that shows a request example the extractor could not parse, or that names several candidate operations, gets no synthesized baseline: its plan is blocked with the reason, and no request is sent until a manual contract with `requestExamples`, `html.endpointSelector`, or an adapter identifies the request. Additional bounded probes are generated only from normalized documented evidence:
+The baseline is the documented example. When a source has no request example (an OpenAPI operation, for instance), the baseline is synthesized from the documented method, path, and parameters, and keeps the `documented-example-1` case ID. When the operation requires a request body, the synthesized baseline sends the body's documented JSON example with its media type as `Content-Type`; if no JSON media type carries an example, the plan is blocked with a reason that names the required body, and no bodyless request is sent. A page that shows a request example the extractor could not parse, or that names several candidate operations, gets no synthesized baseline: its plan is blocked with the reason, and no request is sent until a manual contract with `requestExamples`, `html.endpointSelector`, or an adapter identifies the request. Additional bounded probes are generated only from normalized documented evidence:
 
 - optional parameter omission → expected accepted;
 - required parameter omission → expected rejected;

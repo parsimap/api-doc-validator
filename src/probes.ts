@@ -221,7 +221,54 @@ function synthesizedBaseline(
     });
   if (cookies.length && !hasHeader(base.headers, 'cookie'))
     base.headers.Cookie = cookies.join('; ');
+  const body = documentedJsonBody(contract);
+  if (body) {
+    base.body = JSON.stringify(body.example);
+    if (!hasHeader(base.headers, 'content-type'))
+      base.headers['Content-Type'] = body.mediaType;
+  }
   return base;
+}
+
+const JSON_MEDIA_TYPE = /^application\/(?:[\w.+-]+\+)?json(?:\s*;.*)?$/i;
+
+/**
+ * The documented JSON example of a required request body, with its media type, or undefined when the
+ * body is optional or no JSON media type carries an example. Only JSON is serialized; other media
+ * types are not synthesized.
+ */
+function documentedJsonBody(
+  contract: DocumentationContract,
+): { mediaType: string; example: JsonValue } | undefined {
+  if (contract.requestBody?.required !== true) return undefined;
+  const content = contract.requestBody.content.find(
+    (entry) =>
+      JSON_MEDIA_TYPE.test(entry.mediaType) && entry.example !== undefined,
+  );
+  return content
+    ? { mediaType: content.mediaType, example: content.example as JsonValue }
+    : undefined;
+}
+
+/**
+ * Why a baseline cannot be sent: the contract requires a request body and the request carries none.
+ * A documented request example is taken as documented, and a plugin materializer may supply the body;
+ * only a request that still has no body is blocked.
+ */
+function missingRequiredBody(
+  contract: DocumentationContract,
+  baseline: MaterializedRequest,
+): string | null {
+  if (contract.requestBody?.required !== true) return null;
+  if (baseline.body !== undefined && baseline.body !== null) return null;
+  if (contract.sampleRequests?.length) return null;
+  const mediaTypes = contract.requestBody.content.map(
+    (entry) => entry.mediaType,
+  );
+  const label = contract.endpoint
+    ? `${contract.endpoint.method} ${contract.endpoint.path}`
+    : 'The operation';
+  return `${label} requires a request body${mediaTypes.length ? ` (${mediaTypes.join(', ')})` : ''}, and no documented JSON example supplies one, so no request was planned. Add a JSON example to the request body, or a manual contract with a request example.`;
 }
 
 function hasHeader(headers: Record<string, string>, name: string): boolean {
@@ -575,6 +622,9 @@ function planVerificationCases(
       blockedReason:
         'Unable to construct a reproducible baseline request from documented evidence.',
     };
+  const bodyBlocked = missingRequiredBody(contract, baseline);
+  if (bodyBlocked)
+    return { baseline: null, cases: [], blockedReason: bodyBlocked };
 
   const documentedCases = (
     contract.sampleRequests?.length ? contract.sampleRequests : [null]

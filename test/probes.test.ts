@@ -869,3 +869,63 @@ test('requests outside the configured API origin are blocked by the shared safet
   assert.equal(safety.code, 'request-origin-outside-api-base');
   assert.match(safety.reason ?? '', /configured API origin/);
 });
+
+test('a required request body is sent from its JSON example or blocks the synthesized baseline', () => {
+  const body = (content: unknown[], required = true) => ({
+    endpoint: { method: 'POST', path: '/widgets' },
+    parameters: [
+      {
+        name: 'dry',
+        location: 'query',
+        type: 'boolean',
+        required: false,
+        example: true,
+      },
+    ],
+    requestBody: { required, content },
+  });
+
+  // A documented JSON example becomes the body of the baseline and of every generated probe.
+  const json = generateVerificationCases(
+    body([
+      {
+        mediaType: 'application/json',
+        schema: { type: 'object' },
+        example: { name: 'demo' },
+      },
+    ]) as never,
+    config as never,
+  );
+  assert.equal(json.blockedReason ?? undefined, undefined);
+  assert.equal(json.baseline?.body, '{"name":"demo"}');
+  assert.equal(json.baseline?.headers['Content-Type'], 'application/json');
+  assert.ok(json.cases.length > 1);
+  for (const testCase of json.cases)
+    assert.equal(testCase.request?.body, '{"name":"demo"}', testCase.id);
+
+  // No JSON example: nothing is planned, and the reason names the required body.
+  for (const content of [
+    [{ mediaType: 'application/json', schema: { type: 'object' } }],
+    [{ mediaType: 'application/xml', example: '<widget/>' }],
+    [],
+  ]) {
+    const blocked = generateVerificationCases(
+      body(content) as never,
+      config as never,
+    );
+    assert.equal(blocked.baseline, null);
+    assert.deepEqual(blocked.cases, []);
+    assert.match(blocked.blockedReason ?? '', /requires a request body/);
+  }
+
+  // An optional body is not synthesized, and the bodyless baseline stays plannable.
+  const optional = generateVerificationCases(
+    body(
+      [{ mediaType: 'application/json', example: { name: 'demo' } }],
+      false,
+    ) as never,
+    config as never,
+  );
+  assert.equal(optional.blockedReason ?? undefined, undefined);
+  assert.equal(optional.baseline?.body, undefined);
+});
