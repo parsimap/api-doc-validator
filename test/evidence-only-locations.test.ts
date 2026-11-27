@@ -50,7 +50,9 @@ export default definePlugin({
               source,
               contract: {
                 endpoint: { method: 'GET', path: '/evidence' },
-                parameters: options.parameters,
+                parameters: Array.isArray(options.parameters)
+                  ? options.parameters
+                  : options.parameters[input.configuredSource.id],
               },
             });
             return {
@@ -68,7 +70,8 @@ export default definePlugin({
 });
 `;
 
-async function run(parameters: unknown[]) {
+/** Runs the CLI with one fixture source, or one per key when given parameters by source ID. */
+async function run(parameters: unknown[] | Record<string, unknown[]>) {
   const received: string[] = [];
   const server = http.createServer((request, response) => {
     received.push(
@@ -92,9 +95,14 @@ async function run(parameters: unknown[]) {
       JSON.stringify({
         apiBaseUrl: `${origin}/`,
         outputDir,
-        sources: [
-          { id: 'fixture', kind: 'fixture/evidence-only', location: document },
-        ],
+        sources: (Array.isArray(parameters)
+          ? ['fixture']
+          : Object.keys(parameters)
+        ).map((id) => ({
+          id,
+          kind: 'fixture/evidence-only',
+          location: document,
+        })),
         plugins: [{ module: plugin, options: { parameters } }],
         probe: { maxGeneratedPerEndpoint: 0 },
         request: { retries: 0, minIntervalMsPerHost: 0 },
@@ -166,5 +174,38 @@ test('an unsettled parameter location blocks an evidence-only operation and send
     ).length,
     0,
   );
+  assert.deepEqual(received, []);
+});
+
+// #186 review: a source that states only one of the co-declared locations corroborates it.
+test('a source stating a subset of co-declared locations corroborates them', async () => {
+  const { operation, planning, received } = await run({
+    both: [
+      { name: 'selector', location: 'query', example: 'sample' },
+      { name: 'selector', location: 'header', example: 'sample' },
+    ],
+    subset: [{ name: 'selector', location: 'query', example: 'sample' }],
+  });
+  assert.equal(operation.planningBlock, undefined);
+  assert.deepEqual(
+    planning.contract.parameters
+      .map((parameter: Record<string, unknown>) =>
+        [parameter.location, parameter.name].join(':'),
+      )
+      .sort(),
+    ['header:selector', 'query:selector'],
+  );
+  assert.equal(received.length, 1, received.join(', '));
+  assert.match(received[0], /selector=sample/);
+  assert.match(received[0], /selector-header=sample$/);
+});
+
+// #186: sources that place a name in different locations leave it unsettled.
+test('sources that place a parameter differently block the operation', async () => {
+  const { operation, received } = await run({
+    query: [{ name: 'selector', location: 'query', example: 'sample' }],
+    header: [{ name: 'selector', location: 'header', example: 'sample' }],
+  });
+  assert.equal(operation.planningBlock?.code, 'PARAMETER_LOCATION_UNKNOWN');
   assert.deepEqual(received, []);
 });

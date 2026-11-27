@@ -56,9 +56,11 @@ function statedLocation(item: EvidenceItem): string | undefined {
 }
 
 /**
- * The locations a name has, when every source that locates it states the same set; undefined when
- * no source locates it or sources disagree. A source that declares `selector` in the query and in
- * a header declares two parameters. Two sources that place it differently leave it unsettled.
+ * The locations a name has, when the sources that locate it agree; undefined when no source locates
+ * it or sources disagree. A source that declares `selector` in the query and in a header declares
+ * two parameters, and a source that states only one of those locations corroborates that subset
+ * rather than contradicting it. Sources disagree when neither's set contains the other's, such as
+ * one placing `selector` only in the query and another only in a header; that leaves it unsettled.
  */
 function agreedLocations(items: readonly EvidenceItem[]): string[] | undefined {
   const bySource = new Map<string, Set<string>>();
@@ -69,11 +71,13 @@ function agreedLocations(items: readonly EvidenceItem[]): string[] | undefined {
     locations.add(location);
     bySource.set(item.source.sourceId, locations);
   }
-  const sets = [...bySource.values()].map((locations) =>
-    [...locations].sort().join('\u0000'),
+  const sets = [...bySource.values()];
+  if (!sets.length) return undefined;
+  const widest = sets.reduce((a, b) => (b.size > a.size ? b : a));
+  const nested = sets.every((locations) =>
+    [...locations].every((location) => widest.has(location)),
   );
-  if (!sets.length || new Set(sets).size !== 1) return undefined;
-  return sets[0].split('\u0000');
+  return nested ? [...widest].sort() : undefined;
 }
 
 function parameterRow(
