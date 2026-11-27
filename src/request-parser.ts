@@ -258,7 +258,11 @@ export function shellCommandSequence(input: string): ShellCommand[] | null {
       commands.push(
         ...inner.map((entry) => ({
           command: entry.command,
-          condition: condition === 'always' ? entry.condition : condition,
+          // An inner fallback stays a fallback; otherwise the outer condition applies.
+          condition:
+            entry.condition === 'on-failure' || condition === 'always'
+              ? entry.condition
+              : condition,
         })),
       );
       current += COMMAND_OUTPUT;

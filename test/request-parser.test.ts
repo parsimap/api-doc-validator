@@ -393,6 +393,19 @@ test('commands record when they run, and a fallback after || is not an executabl
     unparsedCommands: [],
     conditionalCommands: [0],
   });
+  // A fallback inside a substitution stays a fallback within an `&&` step.
+  const nested = parseRequestBlock(
+    'curl -X POST https://api.example.test/jobs && ID=$(curl -f https://api.example.test/jobs/1 || curl https://api.example.test/jobs/latest) && curl https://api.example.test/done',
+  );
+  assert.deepEqual(
+    nested.requests.map((request) => request.url),
+    [
+      'https://api.example.test/jobs',
+      'https://api.example.test/jobs/1',
+      'https://api.example.test/done',
+    ],
+  );
+  assert.deepEqual(nested.conditionalCommands, [2]);
   // `&&` steps still run in a successful workflow, so they stay requests.
   assert.equal(
     parseRequestBlock(
