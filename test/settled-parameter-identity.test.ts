@@ -14,7 +14,11 @@ const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 // #187: settling a shared page parameter's location onto a row another source already states
 // yields one parameter, in the resolved contract and in the generated OpenAPI.
-test('a settled parameter location converges on one (location, name) row', async (t) => {
+/** Runs a dry run of a page whose shared table types `id` as `pageType`, beside an OpenAPI `string`. */
+async function converge(
+  t: { after: (fn: () => Promise<void>) => void },
+  pageType: string,
+) {
   let origin = '';
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fixture.invalid');
@@ -25,7 +29,7 @@ test('a settled parameter location converges on one (location, name) row', async
         <pre>curl -X POST ${origin}/items -H 'Content-Type: application/json' -d '{}'</pre>
         <h2>Parameters</h2>
         <table><tr><th>Name</th><th>Type</th><th>Required</th><th>Description</th></tr>
-          <tr><td>id</td><td>string</td><td>yes</td><td>Item id</td></tr></table>
+          <tr><td>id</td><td>${pageType}</td><td>yes</td><td>Item id</td></tr></table>
         <h2>Response</h2>
         <table><tr><th>Field</th><th>Type</th></tr><tr><td>ok</td><td>boolean</td></tr></table>
         </main></body></html>`);
@@ -93,21 +97,45 @@ test('a settled parameter location converges on one (location, name) row', async
       'utf8',
     ),
   );
-  const identities = (
-    resolved.contract.parameters as Array<Record<string, string>>
-  ).map((parameter) => `${parameter.location}:${parameter.name}`);
-  assert.deepEqual(identities, ['query:id']);
   const generated = parseYaml(
     await fs.readFile(
       path.join(outputDir, 'openapi', 'generated.yaml'),
       'utf8',
     ),
   );
-  const parameters = generated.paths['/items'].post.parameters as Array<
-    Record<string, string>
-  >;
-  assert.deepEqual(
-    parameters.map((parameter) => `${parameter.in}:${parameter.name}`),
-    ['query:id'],
+  return { resolved, generated };
+}
+
+const identities = (parameters: Array<Record<string, unknown>>) =>
+  parameters.map(
+    (parameter) =>
+      `${String(parameter.location ?? parameter.in)}:${String(parameter.name)}`,
   );
+
+test('a settled parameter location converges on one (location, name) row', async (t) => {
+  const { resolved, generated } = await converge(t, 'string');
+  assert.deepEqual(identities(resolved.contract.parameters), ['query:id']);
+  assert.equal(resolved.contract.parameters[0].type, 'string');
+  assert.deepEqual(identities(generated.paths['/items'].post.parameters), [
+    'query:id',
+  ]);
+});
+
+// #187 review: rows that converge but disagree leave the disagreement unresolved.
+test('converging rows that disagree on a property need review', async (t) => {
+  const { resolved, generated } = await converge(t, 'integer');
+  assert.deepEqual(identities(resolved.contract.parameters), ['query:id']);
+  assert.equal(resolved.contract.parameters[0].type, undefined);
+  assert.equal(resolved.publicationCandidate, false);
+  assert.ok(resolved.contract.unresolvedClaimGroupIds.length > 0);
+  const unresolved = (
+    resolved.contract.reconciliationBasis as Array<Record<string, string>>
+  ).filter((entry) => entry.status === 'unresolved');
+  assert.ok(
+    unresolved.some((entry) => /different type values/.test(entry.reason)),
+    JSON.stringify(unresolved),
+  );
+  assert.deepEqual(identities(generated.paths['/items'].post.parameters), [
+    'query:id',
+  ]);
 });
