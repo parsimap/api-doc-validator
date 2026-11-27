@@ -55,13 +55,13 @@ test('attributes each parameter and description to the sources that state it', (
     {
       'query:key': {
         sources: [
-          'collection (collection/postman)',
+          'Postman collection (collection)',
           'page (documentation/html)',
         ],
         descriptions: [
           {
             value: 'parameter',
-            sources: ['collection (collection/postman)'],
+            sources: ['Postman collection (collection)'],
           },
         ],
       },
@@ -96,7 +96,7 @@ test('review.md labels where each displayed description came from', () => {
   assert.deepEqual(lines.slice(start + 4, start + 9), [
     '| Parameter | In | Required | Type | Default | Allowed | Description | Sources |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
-    '| key | query | ? |  |  |  | parameter (from collection (collection/postman)) | collection (collection/postman), page (documentation/html) |',
+    '| key | query | ? |  |  |  | parameter (from Postman collection (collection)) | Postman collection (collection), page (documentation/html) |',
     '| request_id | query | ? |  |  |  | شناسه درخواست (not reconciled) | page (documentation/html) |',
     '| other | header | ? |  |  |  |  | — |',
   ]);
@@ -118,9 +118,14 @@ test('sources that share a kind or a label are attributed separately by configur
       source('second', 'openapi/document'),
       source('third', 'openapi/document', 'API'),
       source('fourth', 'openapi/document', 'API'),
-      // A page snapshot counts as the configured source it is a member of.
+      // Snapshots of different kinds count as the configured source they are members of.
+      source('docs', 'documentation/html'),
       {
         ...source('page-1', 'documentation/html'),
+        lineage: [{ relation: 'member-of', sourceId: 'docs' }],
+      } as SourceDescriptor,
+      {
+        ...source('discovered-1', 'openapi/document'),
         lineage: [{ relation: 'member-of', sourceId: 'docs' }],
       } as SourceDescriptor,
     ],
@@ -130,11 +135,12 @@ test('sources that share a kind or a label are attributed separately by configur
       item('c', 'third', 'name', 'tag'),
       item('d', 'fourth', 'name', 'tag'),
       item('e', 'page-1', 'name', 'tag'),
+      item('f', 'discovered-1', 'name', 'tag'),
     ],
   };
   assert.deepEqual(
     parameterProvenance(
-      { parameters: [parameter('tag', ['a', 'b', 'c', 'd', 'e'])] },
+      { parameters: [parameter('tag', ['a', 'b', 'c', 'd', 'e', 'f'])] },
       shared,
     ),
     {
@@ -142,9 +148,9 @@ test('sources that share a kind or a label are attributed separately by configur
         sources: [
           'docs (documentation/html)',
           'first (openapi/document)',
-          'fourth (openapi/document)',
+          'API (fourth)',
           'second (openapi/document)',
-          'third (openapi/document)',
+          'API (third)',
         ],
         descriptions: [
           {
