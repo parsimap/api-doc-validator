@@ -8,7 +8,10 @@ import {
 import { isOpenApiSource, isPluginSource } from '../configuration/sources.js';
 import { EvidenceLedger } from '../evidence/ledger.js';
 import { sha256 } from '../evidence/identity.js';
-import type { ExtractionResult } from '../evidence/model.js';
+import type {
+  ExtractionDiagnostic,
+  ExtractionResult,
+} from '../evidence/model.js';
 import { serverOriginMismatch } from '../execution-safety.js';
 import { extractSpecification } from '../openapi/acquire.js';
 import { extractDocumentationPage } from '../openapi/discovered-sources.js';
@@ -76,6 +79,35 @@ function oneSnapshotPerSource(
     existing.result.source.lineage = lineage;
   }
   return [...bySource.values()];
+}
+
+/** `SERVER_ORIGIN_MISMATCH` for each operation whose declared server origin differs from `apiBaseUrl`. */
+function serverOriginDiagnostics(
+  result: ExtractionResult,
+  apiBaseUrl: string | null | undefined,
+): ExtractionDiagnostic[] {
+  return result.operationCandidates.flatMap((candidate) => {
+    const mismatch = serverOriginMismatch(
+      candidate.contract.servers,
+      apiBaseUrl,
+    );
+    if (!mismatch) return [];
+    return [
+      {
+        code: 'SERVER_ORIGIN_MISMATCH',
+        severity: 'warning' as const,
+        message: `${mismatch.reason}; probe cases will be blocked.`,
+        sourceId: result.source.id,
+        operationId: candidate.id,
+        suggestion:
+          'Validate this operation in a separate source or run whose apiBaseUrl uses the documented server origin.',
+        details: {
+          documentedOrigins: mismatch.documentedOrigins,
+          apiBaseUrl: apiBaseUrl ?? null,
+        },
+      },
+    ];
+  });
 }
 
 /** Acquires documentation and extracts every pre-planning source kind. */
@@ -220,27 +252,16 @@ export async function collectEvidence(
     }
   }
 
+  // Any source can declare an operation's server origin: an OpenAPI document, a reference card on a
+  // page, or a plugin. One diagnostic explains why such an operation's probes will be blocked.
+  for (const { result } of [
+    ...providerResults.filter((entry) => !openApiResults.includes(entry)),
+    ...openApiResults,
+  ])
+    result.diagnostics.push(
+      ...serverOriginDiagnostics(result, config.apiBaseUrl),
+    );
   for (const entry of openApiResults) {
-    for (const candidate of entry.result.operationCandidates) {
-      const mismatch = serverOriginMismatch(
-        candidate.contract.servers,
-        config.apiBaseUrl,
-      );
-      if (!mismatch) continue;
-      entry.result.diagnostics.push({
-        code: 'SERVER_ORIGIN_MISMATCH',
-        severity: 'warning',
-        message: `${mismatch.reason}; probe cases will be blocked.`,
-        sourceId: entry.result.source.id,
-        operationId: candidate.id,
-        suggestion:
-          'Validate this operation in a separate source or run whose apiBaseUrl uses the documented server origin.',
-        details: {
-          documentedOrigins: mismatch.documentedOrigins,
-          apiBaseUrl: config.apiBaseUrl,
-        },
-      });
-    }
     evidenceLedger.addProviderResult(entry.result);
     providerResults.push(entry);
   }
