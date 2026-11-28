@@ -54,11 +54,19 @@ test('attributes each parameter and description to the sources that state it', (
     ),
     {
       'query:key': {
-        sources: ['Postman collection', 'documentation/html'],
-        descriptions: [{ value: 'parameter', sources: ['Postman collection'] }],
+        sources: [
+          'Postman collection (collection)',
+          'page (documentation/html)',
+        ],
+        descriptions: [
+          {
+            value: 'parameter',
+            sources: ['Postman collection (collection)'],
+          },
+        ],
       },
       'query:request_id': {
-        sources: ['documentation/html'],
+        sources: ['page (documentation/html)'],
         descriptions: [],
       },
     },
@@ -88,8 +96,8 @@ test('review.md labels where each displayed description came from', () => {
   assert.deepEqual(lines.slice(start + 4, start + 9), [
     '| Parameter | In | Required | Type | Default | Allowed | Description | Sources |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
-    '| key | query | ? |  |  |  | parameter (from Postman collection) | Postman collection, documentation/html |',
-    '| request_id | query | ? |  |  |  | شناسه درخواست (not reconciled) | documentation/html |',
+    '| key | query | ? |  |  |  | parameter (from Postman collection (collection)) | Postman collection (collection), page (documentation/html) |',
+    '| request_id | query | ? |  |  |  | شناسه درخواست (not reconciled) | page (documentation/html) |',
     '| other | header | ? |  |  |  |  | — |',
   ]);
 
@@ -99,5 +107,58 @@ test('review.md labels where each displayed description came from', () => {
   assert.equal(
     plain[plainStart + 2],
     '| Parameter | In | Required | Type | Default | Allowed | Description |',
+  );
+});
+
+// #191: configured sources that share a kind or a label stay distinct.
+test('sources that share a kind or a label are attributed separately by configured source', () => {
+  const shared = {
+    sources: [
+      source('first', 'openapi/document'),
+      source('second', 'openapi/document'),
+      source('third', 'openapi/document', 'API'),
+      source('fourth', 'openapi/document', 'API'),
+      // Snapshots of different kinds count as the configured source they are members of.
+      source('docs', 'documentation/html'),
+      {
+        ...source('page-1', 'documentation/html'),
+        lineage: [{ relation: 'member-of', sourceId: 'docs' }],
+      } as SourceDescriptor,
+      {
+        ...source('discovered-1', 'openapi/document'),
+        lineage: [{ relation: 'member-of', sourceId: 'docs' }],
+      } as SourceDescriptor,
+    ],
+    evidence: [
+      item('a', 'first', 'description', 'Tag to filter'),
+      item('b', 'second', 'description', 'Tag to filter'),
+      item('c', 'third', 'name', 'tag'),
+      item('d', 'fourth', 'name', 'tag'),
+      item('e', 'page-1', 'name', 'tag'),
+      item('f', 'discovered-1', 'name', 'tag'),
+    ],
+  };
+  assert.deepEqual(
+    parameterProvenance(
+      { parameters: [parameter('tag', ['a', 'b', 'c', 'd', 'e', 'f'])] },
+      shared,
+    ),
+    {
+      'query:tag': {
+        sources: [
+          'docs (documentation/html)',
+          'first (openapi/document)',
+          'API (fourth)',
+          'second (openapi/document)',
+          'API (third)',
+        ],
+        descriptions: [
+          {
+            value: 'Tag to filter',
+            sources: ['first (openapi/document)', 'second (openapi/document)'],
+          },
+        ],
+      },
+    },
   );
 });
