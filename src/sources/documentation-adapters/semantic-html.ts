@@ -725,9 +725,12 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     const detectedCards = blocks.segmentation
       ? undefined
       : methodUrlCardSegmentation(prepared.page);
+    // Cards yield to request examples the page states outside them (#160). Only examples that name
+    // their own method count: a method-less URL is admitted only when `apiBaseUrl` is configured,
+    // and the operations a page declares must not depend on that run option (#189).
     const cardlessContract = detectedCards?.shared
       ? extractPreparedDocumentationPage(detectedCards.shared, settings, {
-          apiBaseUrl: context.apiBaseUrl,
+          apiBaseUrl: null,
         })
       : undefined;
     const cards = cardlessContract?.sampleRequests?.length
