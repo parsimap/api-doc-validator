@@ -153,8 +153,11 @@ test('lists configured-source operation-set conflicts', () => {
           schemaVersion: OPERATION_SET_CONFLICT_SCHEMA_VERSION,
           id: 'operation-set-conflict:post-items',
           operationId: 'operation:post:/items',
+          kind: 'method-difference',
+          requiresReview: true,
           supportingSourceIds: ['collection'],
           missingSourceIds: ['docs'],
+          relatedOperationIds: ['operation:get:/items'],
           evidenceIds: ['evidence:method', 'evidence:path'],
         },
       ],
@@ -162,7 +165,10 @@ test('lists configured-source operation-set conflicts', () => {
   );
 
   assert.match(review, /## Operation-set conflicts/);
-  assert.match(review, /\| POST \/items \| collection \| docs \|/);
+  assert.match(
+    review,
+    /\| POST \/items \| method-difference \| needed \| collection \| docs \|/,
+  );
 });
 
 test('renders explicit empty states', () => {
