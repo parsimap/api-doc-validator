@@ -516,3 +516,32 @@ test('an application-status table in the response section is not an unsupported 
   // Only the field-shaped table with an unrecognized name column is still reported.
   assert.deepEqual(unsupported?.details, { count: 1, tableIndexes: [1] });
 });
+
+test('method-and-URL card identities do not depend on apiBaseUrl; their origin is the declared server (#189)', async () => {
+  const page = {
+    url: 'https://docs.example.test/reference',
+    html: `<main><h1>Endpoint list</h1>
+      <div><span>GET</span><code>https://api.example.test/alpha</code></div>
+      <div><span>HEAD</span><code>https://api.example.test/beta</code></div>
+      <h2>Response fields</h2>
+      <table><tr><th>Path</th><th>Type</th></tr><tr><td>value</td><td>string</td></tr></table>
+    </main>`,
+  };
+  const identities = async (apiBaseUrl?: string) => {
+    const result = await semanticHtmlAdapter.extract(page, {
+      ...context(),
+      ...(apiBaseUrl ? { apiBaseUrl } : {}),
+    });
+    return result.operationCandidates.map((candidate) => [
+      candidate.id,
+      candidate.contract.servers,
+    ]);
+  };
+  const expected = [
+    ['operation:get:/alpha', ['https://api.example.test']],
+    ['operation:head:/beta', ['https://api.example.test']],
+  ];
+  assert.deepEqual(await identities(), expected);
+  assert.deepEqual(await identities('https://api.example.test/'), expected);
+  assert.deepEqual(await identities('https://other.example.test/'), expected);
+});
