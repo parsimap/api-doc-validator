@@ -211,6 +211,8 @@ export type CommandCondition = 'always' | 'on-success' | 'on-failure';
 export interface ShellCommand {
   command: string;
   condition: CommandCondition;
+  /** Whether a `|` connects the command to the previous one, so both form one pipeline. */
+  piped?: boolean;
 }
 
 /** The condition the operator at `i` puts on the next command, and how many characters it spans. */
@@ -235,10 +237,12 @@ export function shellCommandSequence(input: string): ShellCommand[] | null {
   const commands: ShellCommand[] = [];
   let current = '';
   let condition: CommandCondition = 'always';
+  let piped = false;
   let quote: string | null = null;
   const flush = (): void => {
     const command = current.trim();
-    if (command) commands.push({ command, condition });
+    if (command)
+      commands.push({ command, condition, ...(piped ? { piped } : {}) });
     current = '';
   };
   for (let i = 0; i < source.length; i++) {
@@ -281,6 +285,7 @@ export function shellCommandSequence(input: string): ShellCommand[] | null {
       const operator = operatorCondition(source, i);
       // A condition applies to the command after the operator; a bare separator resets it.
       if (hadCommand || operator.length === 2) condition = operator.condition;
+      piped = source[i] === '|' && operator.length === 1;
       i += operator.length - 1;
     } else current += ch;
   }
@@ -304,6 +309,36 @@ function withoutAssignments(command: string): string {
   return command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '');
 }
 
+/**
+ * Whether each command's condition can be represented when its requests run on their own. A
+ * command that always runs can. A command after `&&` can when its guard is a request in the same
+ * workflow, as when a submit request precedes a poll: running the requests in order follows the
+ * documented flow. A pipeline counts as one guard that is a request when any of its commands is,
+ * and an assignment such as `ID=$(curl …)` passes on the request inside it. Any other guard
+ * (`false`, `test -f x`, `grep …`) and every `||` fallback depend on something the validator does
+ * not evaluate.
+ */
+function representableConditions(sequence: readonly ShellCommand[]): boolean[] {
+  let guardIsRequest = false;
+  return sequence.map((entry) => {
+    const isRequest = REQUEST_COMMAND_RE.test(
+      withoutAssignments(entry.command),
+    );
+    const assignmentOnly = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s*)+$/.test(
+      entry.command,
+    );
+    const representable =
+      entry.condition === 'always' ||
+      (entry.condition === 'on-success' && guardIsRequest);
+    guardIsRequest = entry.piped
+      ? guardIsRequest || isRequest
+      : assignmentOnly
+        ? guardIsRequest
+        : isRequest;
+    return representable;
+  });
+}
+
 export interface RequestBlockParse {
   /** Every request recognized in the block, in order. */
   requests: RequestInput[];
@@ -313,10 +348,10 @@ export interface RequestBlockParse {
    */
   unparsedCommands: number[];
   /**
-   * Zero-based positions, among the block's request commands, of commands that run only when an
-   * earlier command fails (after `||`). They are a fallback, not a request the documentation
-   * expects to succeed, so they are not executable examples until their condition can be
-   * represented.
+   * Zero-based positions, among the block's request commands, of commands whose condition cannot
+   * be represented: a fallback after `||`, or a command after `&&` whose guard is not a request in
+   * the same workflow, such as `false && curl …` or `test -f x && curl …`. They are not executable
+   * examples until their condition can be represented.
    */
   conditionalCommands: number[];
 }
@@ -331,11 +366,17 @@ export function parseRequestBlock(
   code: string,
   options: RequestParseOptions = {},
 ): RequestBlockParse {
-  const commands = (shellCommandSequence(code) ?? [])
-    .map((entry) => ({ ...entry, command: withoutAssignments(entry.command) }))
+  const sequence = shellCommandSequence(code) ?? [];
+  const runnable = representableConditions(sequence);
+  const commands = sequence
+    .map((entry, position) => ({
+      ...entry,
+      command: withoutAssignments(entry.command),
+      runnable: runnable[position],
+    }))
     .filter((entry) => REQUEST_COMMAND_RE.test(entry.command));
   const conditionalCommands = commands.flatMap((entry, index) =>
-    entry.condition === 'on-failure' ? [index] : [],
+    entry.runnable ? [] : [index],
   );
   if (commands.length <= 1) {
     if (conditionalCommands.length)
@@ -352,7 +393,7 @@ export function parseRequestBlock(
   const requests: RequestInput[] = [];
   const unparsedCommands: number[] = [];
   commands.forEach((entry, index) => {
-    if (entry.condition === 'on-failure') return;
+    if (!entry.runnable) return;
     const request = parseRequestCode(entry.command, options);
     if (request) requests.push(request);
     else unparsedCommands.push(index);

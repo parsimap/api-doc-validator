@@ -567,3 +567,49 @@ test('-G moves data out of the body, so it combines with -I (#171)', () => {
     source: 'curl',
   });
 });
+
+// #190 review: a success guard the validator cannot evaluate leaves the request conditional.
+test('a request after && runs only when its guard is a request in the same workflow (#190)', () => {
+  const urls = (code: string) => {
+    const parsed = parseRequestBlock(code);
+    return [
+      parsed.requests.map((request) => request.url),
+      parsed.conditionalCommands,
+    ];
+  };
+  assert.deepEqual(urls('false && curl https://api.example.test/never'), [
+    [],
+    [0],
+  ]);
+  assert.deepEqual(
+    urls('test -f cache.json && curl https://api.example.test/maybe'),
+    [[], [0]],
+  );
+  // A request guard is the documented workflow: submit, then poll.
+  assert.deepEqual(
+    urls(
+      'curl -X POST https://api.example.test/jobs && curl https://api.example.test/jobs/1',
+    ),
+    [['https://api.example.test/jobs', 'https://api.example.test/jobs/1'], []],
+  );
+  // A pipeline and an assignment pass on the request inside them.
+  assert.deepEqual(
+    urls(
+      'curl https://api.example.test/a | jq .id && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a', 'https://api.example.test/b'], []],
+  );
+  assert.deepEqual(
+    urls(
+      'ID=$(curl https://api.example.test/a) && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a', 'https://api.example.test/b'], []],
+  );
+  // A guard that is not a request, even after a request, makes the next step conditional.
+  assert.deepEqual(
+    urls(
+      'curl https://api.example.test/a; grep -q ok out.txt && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a'], [1]],
+  );
+});
