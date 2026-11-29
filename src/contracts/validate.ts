@@ -3,6 +3,7 @@ import {
   ENDPOINT_CONTRACT_SCHEMA_VERSION,
   type EndpointContractProjection,
 } from './model.js';
+import { RECORDED_LOCATIONS } from './parameter-locations.js';
 
 export interface ContractValidationIssue {
   path: string;
@@ -20,14 +21,7 @@ const METHODS = new Set([
   'TRACE',
   'CONNECT',
 ]);
-const LOCATIONS = new Set([
-  'path',
-  'query',
-  'header',
-  'cookie',
-  'body',
-  'unknown',
-]);
+const LOCATIONS: ReadonlySet<string> = RECORDED_LOCATIONS;
 const PATH_CONFIDENCE = new Set([
   'explicit',
   'structural-root',

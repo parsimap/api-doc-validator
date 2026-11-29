@@ -4,15 +4,9 @@ import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { JsonValue, ParameterContract } from '../types.js';
 import { settleUnknownLocation } from './located-settlement.js';
 import type { ContractParameter, ParameterLocation } from './model.js';
+import { RECORDED_LOCATIONS } from './parameter-locations.js';
 
-const LOCATIONS = new Set<ParameterLocation>([
-  'path',
-  'query',
-  'header',
-  'cookie',
-  'body',
-  'unknown',
-]);
+const LOCATIONS = RECORDED_LOCATIONS;
 
 export interface ParameterProjectionContext {
   operation: string;
