@@ -31,6 +31,8 @@ const rowBases = new WeakMap<ContractParameter, string>();
 const RECONCILED_PROPERTIES: ReadonlyArray<[keyof ContractParameter, string]> =
   [
     ['type', 'type'],
+    // An item type comes from the same type claim, so its disagreements are reported as `type`.
+    ['itemsType', 'type'],
     ['required', 'required'],
     ['description', 'description'],
     ['example', 'example'],
@@ -169,7 +171,11 @@ function oneRowPerIdentity(
         if (base) contradicted.set(`${base}:${property}`, reason);
       target[key] = undefined;
     }
-    if (existing.itemsType === undefined) existing.itemsType = row.itemsType;
+    // The item type is part of the type: when either disagrees, neither part is applied.
+    if (contradicted.has(`${identity}:type`)) {
+      existing.type = undefined;
+      existing.itemsType = undefined;
+    }
     existing.evidenceIds = [
       ...new Set([...existing.evidenceIds, ...row.evidenceIds]),
     ].sort();

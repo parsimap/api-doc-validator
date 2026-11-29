@@ -18,6 +18,7 @@ const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 async function converge(
   t: { after: (fn: () => Promise<void>) => void },
   pageType: string,
+  specSchema: Record<string, unknown> = { type: 'string' },
 ) {
   let origin = '';
   const server = http.createServer((request, response) => {
@@ -61,7 +62,7 @@ async function converge(
                 name: 'id',
                 in: 'query',
                 required: true,
-                schema: { type: 'string' },
+                schema: specSchema,
                 example: 'fixture',
               },
             ],
@@ -138,4 +139,28 @@ test('converging rows that disagree on a property need review', async (t) => {
   assert.deepEqual(identities(generated.paths['/items'].post.parameters), [
     'query:id',
   ]);
+});
+
+// #187 review: the item type is part of the type, so arrays of different items disagree.
+test('converging array rows that disagree on the item type need review', async (t) => {
+  const { resolved } = await converge(t, 'integer[]', {
+    type: 'array',
+    items: { type: 'string' },
+  });
+  assert.deepEqual(identities(resolved.contract.parameters), ['query:id']);
+  const [parameter] = resolved.contract.parameters;
+  assert.equal(parameter.type, undefined);
+  assert.equal(parameter.itemsType, undefined);
+  assert.equal(resolved.publicationCandidate, false);
+  assert.ok(resolved.contract.unresolvedClaimGroupIds.length > 0);
+});
+
+test('converging array rows that agree on the item type keep it', async (t) => {
+  const { resolved } = await converge(t, 'string[]', {
+    type: 'array',
+    items: { type: 'string' },
+  });
+  const [parameter] = resolved.contract.parameters;
+  assert.equal(parameter.type, 'array');
+  assert.equal(parameter.itemsType, 'string');
 });
