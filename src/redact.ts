@@ -119,6 +119,15 @@ function enclosureAt(
 }
 
 /** The index of the closer that ends an enclosure, counting nested brackets, or -1. */
+/** Characters a credential token is made of; text continuing with one is still the value. */
+const TOKEN_CHARACTER = /[A-Za-z0-9\-._~%+]/;
+
+/**
+ * The index of the closer that ends an enclosure, counting nested brackets, or -1. A closer
+ * counts only with evidence that it ends the surrounding syntax: what follows it cannot continue a
+ * token. A closer directly followed by token text, as in `"…?token=ab"cd"`, is part of the value,
+ * so the search goes on; redacting too much is safer than leaving part of a credential visible.
+ */
 function enclosureEnd(
   text: string,
   start: number,
@@ -131,7 +140,8 @@ function enclosureEnd(
     if (opener && text[i] === opener) depth += 1;
     else if (text[i] === enclosure.closer) {
       if (depth > 0) depth -= 1;
-      else return enclosure.escaped && text[i - 1] === '\\' ? i - 1 : i;
+      else if (!TOKEN_CHARACTER.test(text[i + 1] ?? ''))
+        return enclosure.escaped && text[i - 1] === '\\' ? i - 1 : i;
     }
   }
   return -1;

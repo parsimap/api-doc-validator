@@ -785,3 +785,35 @@ test('a redacted value ends where the syntax around it closes (#169)', () => {
   ])
     assert.doesNotMatch(redactString(input, []), /ab|cd/, input);
 });
+
+// #169 review: a closer inside the credential must not end the value early.
+test('a closer followed by more token text is part of the redacted value (#169)', () => {
+  const cases: Array<[string, string]> = [
+    [
+      '"https://api.example.test/x?token=ab"cd"',
+      '"https://api.example.test/x?token=%5BREDACTED%5D"',
+    ],
+    [
+      '<https://api.example.test/x?token=ab>cd>',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>',
+    ],
+    [
+      '[d](https://api.example.test/x?token=ab)cd) ok',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D) ok',
+    ],
+    [
+      '`https://api.example.test/x?token=ab`cd`.',
+      '`https://api.example.test/x?token=%5BREDACTED%5D`.',
+    ],
+    // The actual closer is still kept when it is followed by structure or prose.
+    [
+      '{"url":"https://api.example.test/x?token=abc","next":1}',
+      '{"url":"https://api.example.test/x?token=%5BREDACTED%5D","next":1}',
+    ],
+  ];
+  for (const [input, expected] of cases) {
+    const output = redactString(input, []);
+    assert.equal(output, expected, input);
+    assert.doesNotMatch(output, /ab|cd/, input);
+  }
+});
