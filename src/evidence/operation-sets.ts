@@ -1,5 +1,6 @@
 import { configuredSourceIdFor } from './configured-source.js';
 import { stableId } from './identity.js';
+import { globPattern } from '../core/glob.js';
 import type { EvidenceLedgerSnapshot } from './ledger.js';
 import type { EvidenceItem, ExtractionResult } from './model.js';
 
@@ -15,9 +16,11 @@ export interface OperationSupport {
  * How an operation that some compared sources identify differs from a source that does not, after
  * both sides are normalized to a route shape (see `routeShape`):
  *
- * - `outside-coverage`: the source documents nothing on the operation's route, so it does not cover
- *   that part of the API. Sources that each document part of an API differ this way, which is not
- *   a disagreement about the operation.
+ * - `outside-coverage`: the route is outside what the source covers, so its absence there is not a
+ *   disagreement about the operation. A source's coverage is its declared `coverage.paths`, or,
+ *   when it declares none, the routes it documents.
+ * - `missing-in-coverage`: the source declares coverage that includes the route, yet documents
+ *   nothing on it, so the operation is missing from a source that should have it.
  * - `method-difference`: the source documents the same route with other methods only, so the two
  *   sources disagree about which methods the route accepts.
  * - `spelling-difference`: the source documents the same method and route under another spelling,
@@ -25,7 +28,10 @@ export interface OperationSupport {
  *   spelling's contract is built without the other source's evidence.
  */
 export type OperationSetDifferenceKind =
-  'outside-coverage' | 'method-difference' | 'spelling-difference';
+  | 'outside-coverage'
+  | 'missing-in-coverage'
+  | 'method-difference'
+  | 'spelling-difference';
 
 export interface OperationSetConflict {
   schemaVersion: typeof OPERATION_SET_CONFLICT_SCHEMA_VERSION;
@@ -153,6 +159,38 @@ export function examinedSourceIds(
   ].sort();
 }
 
+/** The coverage each configured source declares, by source ID. */
+export function declaredCoverage(
+  sources: ReadonlyArray<{ id: string; coverage?: { paths: string[] } }>,
+): Map<string, readonly string[]> {
+  return new Map(
+    sources.flatMap((source) =>
+      source.coverage?.paths.length ? [[source.id, source.coverage.paths]] : [],
+    ),
+  );
+}
+
+/**
+ * The declared coverage of each source as a route test. Patterns are globs over route shapes, with
+ * placeholder names normalized as in `routeShape`, so `/orders/{id}` and `/orders/*` both cover
+ * `/orders/{orderId}`.
+ */
+function coverageMatchers(
+  coverage: ReadonlyMap<string, readonly string[]>,
+): Map<string, (route: string) => boolean> {
+  return new Map(
+    [...coverage].map(([sourceId, paths]) => {
+      const patterns = paths.map((path) =>
+        globPattern(routeShape(`operation:any:${path}`)?.route ?? path),
+      );
+      return [
+        sourceId,
+        (route: string) => patterns.some((pattern) => pattern.test(route)),
+      ];
+    }),
+  );
+}
+
 /**
  * Records operations present in only a subset of the compared configured sources, classified by
  * how each missing source differs (see `OperationSetDifferenceKind`). Callers compare the examined
@@ -162,7 +200,9 @@ export function examinedSourceIds(
 export function findOperationSetConflicts(
   support: readonly OperationSupport[],
   configuredSourceIds: readonly string[],
+  coverage: ReadonlyMap<string, readonly string[]> = new Map(),
 ): OperationSetConflict[] {
+  const covers = coverageMatchers(coverage);
   const compared = [...new Set(configuredSourceIds)].sort();
   if (compared.length < 2) return [];
   const comparedSet = new Set(compared);
@@ -193,7 +233,14 @@ export function findOperationSetConflicts(
         kind: 'method-difference',
         related: others.map((other) => other.id),
       };
-    return { kind: 'outside-coverage', related: [] };
+    const declared = covers.get(sourceId);
+    return {
+      kind:
+        declared && shape && declared(shape.route)
+          ? 'missing-in-coverage'
+          : 'outside-coverage',
+      related: [],
+    };
   };
   return support.flatMap((operation) => {
     const supportingSourceIds = operation.sourceIds.filter((sourceId) =>

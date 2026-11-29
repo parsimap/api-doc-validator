@@ -12,6 +12,7 @@ import {
 } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
+  declaredCoverage,
   examinedSourceIds,
   findOperationSetConflicts,
   operationSupport,
@@ -292,7 +293,11 @@ export async function planOperations(
   const support = operationSupport(ledgerSnapshot, configuredSourceIds);
   // Only sources that were read can show that an operation is missing from them.
   const examined = examinedSourceIds(providerResults, configuredSourceIds);
-  const operationSetConflicts = findOperationSetConflicts(support, examined);
+  const operationSetConflicts = findOperationSetConflicts(
+    support,
+    examined,
+    declaredCoverage(config.sources),
+  );
   const operationExistencePolicies = operationExistenceDecisions(
     config.reconciliation?.operationExistence,
     operationCandidates.map((candidate) => candidate.id),

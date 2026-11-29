@@ -1,4 +1,7 @@
-import type { OperationSupport } from '../evidence/operation-sets.js';
+import {
+  routeShape,
+  type OperationSupport,
+} from '../evidence/operation-sets.js';
 import { stableId } from '../evidence/identity.js';
 import type { DocumentationContract } from '../contracts/documentation-contract.js';
 import type { Finding } from '../evaluation/model.js';
@@ -53,12 +56,23 @@ export function operationExistenceDecisions(
   const supportByOperation = new Map(
     support.map((entry) => [entry.operationId, entry] as const),
   );
+  // Membership uses the same route identity as operation-set differences, so a reference that
+  // documents `GET /orders/{id}` covers an observed `GET /orders/{orderId}`.
+  const shapeKey = (operationId: string): string => {
+    const shape = routeShape(operationId);
+    return shape ? `${shape.method} ${shape.route}` : operationId;
+  };
+  const referenceShapes = new Set(
+    support
+      .filter((entry) =>
+        entry.sourceIds.some((sourceId) => references.has(sourceId)),
+      )
+      .map((entry) => shapeKey(entry.operationId)),
+  );
   return [...new Set(operationIds)].sort().map((operationId) => {
     const operation = supportByOperation.get(operationId);
     const supportingSourceIds = [...(operation?.sourceIds ?? [])].sort();
-    const inside = supportingSourceIds.some((sourceId) =>
-      references.has(sourceId),
-    );
+    const inside = referenceShapes.has(shapeKey(operationId));
     const membership: ReferenceMembership = inside
       ? 'inside-reference-set'
       : unexamined.length

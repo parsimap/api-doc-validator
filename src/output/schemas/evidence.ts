@@ -332,6 +332,7 @@ export const sourceConflictsSchema: JsonSchema = {
           kind: {
             enum: [
               'outside-coverage',
+              'missing-in-coverage',
               'method-difference',
               'spelling-difference',
             ],

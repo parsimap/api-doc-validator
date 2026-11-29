@@ -225,3 +225,45 @@ test('operation sets are compared only across examined sources (#188)', () => {
   );
   assert.deepEqual(findOperationSetConflicts(support, ['docs']), []);
 });
+
+// #188 review: reference membership uses the same route identity as difference reporting.
+test('a reference route spelled with other placeholder names puts an operation inside the set', () => {
+  const routes = [
+    {
+      operationId: 'operation:get:/orders/{id}',
+      sourceIds: ['reference'],
+      evidenceIds: ['r'],
+    },
+    {
+      operationId: 'operation:get:/orders/{orderId}/',
+      sourceIds: ['observed'],
+      evidenceIds: ['o'],
+    },
+    {
+      operationId: 'operation:post:/orders/{orderId}',
+      sourceIds: ['observed'],
+      evidenceIds: ['p'],
+    },
+  ];
+  const decisions = operationExistenceDecisions(
+    [
+      {
+        id: 'reference',
+        referenceSources: ['reference'],
+        outsideReferenceSources: 'do-not-plan',
+      },
+    ],
+    routes.map((route) => route.operationId),
+    routes,
+    ['reference', 'observed'],
+  );
+  assert.deepEqual(
+    decisions.map((decision) => [decision.operationId, decision.membership]),
+    [
+      ['operation:get:/orders/{id}', 'inside-reference-set'],
+      ['operation:get:/orders/{orderId}/', 'inside-reference-set'],
+      // A different method is a different operation, so it stays outside.
+      ['operation:post:/orders/{orderId}', 'outside-reference-set'],
+    ],
+  );
+});

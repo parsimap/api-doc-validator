@@ -136,6 +136,12 @@ export interface SourceConfig {
   lineage?: SourceLineageConfig[];
   openapi?: OpenApiSourceSettings;
   openapiDiscovery?: OpenApiDiscoverySettings;
+  /**
+   * The routes the source is meant to document, as globs over paths (`/orders/*`). An operation
+   * on a covered route that the source lacks is a difference that needs review; without a
+   * declaration, a source covers the routes it documents.
+   */
+  coverage?: { paths: string[] };
 }
 
 export interface ResolvedSourceConfig extends SourceConfig {

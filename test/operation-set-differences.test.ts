@@ -205,3 +205,45 @@ test('specs with disjoint coverage list their differences without requiring revi
     assert.equal(gate?.outcome, 'pass', JSON.stringify(gate));
   }
 });
+
+// #188 review: declared coverage separates in-scope absence from out-of-scope differences.
+test('declared coverage makes an in-scope absence a difference that needs review', () => {
+  const operations = [
+    support('operation:get:/orders/{id}', ['orders-spec']),
+    support('operation:get:/users/{id}', ['users-spec']),
+  ];
+  const kinds = (coverage: Map<string, string[]>) =>
+    findOperationSetConflicts(
+      operations,
+      ['orders-spec', 'users-spec'],
+      coverage,
+    ).map((conflict) => [
+      conflict.operationId,
+      conflict.kind,
+      conflict.requiresReview,
+    ]);
+  // Without declarations, each spec covers the routes it documents.
+  assert.deepEqual(kinds(new Map()), [
+    ['operation:get:/orders/{id}', 'outside-coverage', false],
+    ['operation:get:/users/{id}', 'outside-coverage', false],
+  ]);
+  // users-spec declares that it covers every route, so it should have had /orders/{id}.
+  assert.deepEqual(kinds(new Map([['users-spec', ['/*']]])), [
+    ['operation:get:/orders/{id}', 'missing-in-coverage', true],
+    ['operation:get:/users/{id}', 'outside-coverage', false],
+  ]);
+  // A declaration that names only its own part of the API keeps the other part out of scope;
+  // placeholder names in a pattern do not matter.
+  assert.deepEqual(
+    kinds(
+      new Map([
+        ['users-spec', ['/users/{userId}']],
+        ['orders-spec', ['/orders/*']],
+      ]),
+    ),
+    [
+      ['operation:get:/orders/{id}', 'outside-coverage', false],
+      ['operation:get:/users/{id}', 'outside-coverage', false],
+    ],
+  );
+});

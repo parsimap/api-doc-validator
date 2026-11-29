@@ -296,9 +296,12 @@ Every operation in `inventory.json` names the configured sources that supply its
 
 When a run acquires at least two configured sources, `source-conflicts.json` records an entry in `operationSetConflicts` for an operation present in only part of that source set. Each entry names the supporting sources, the sources where the operation is absent, and the supporting identity evidence. The comparison uses configured sources, not provider snapshots, so two HTML pages from one documentation crawl do not count as two corroborating sources or disagree merely because each page documents a different endpoint. Before comparing, each operation is reduced to a route shape: its method, and its path with placeholder names erased, repeated slashes collapsed and any trailing slash removed, so `/users/{id}` and `/users/{userId}/` have the same shape. Each entry's `kind` says how the missing sources differ, judged against what they do document:
 
-- `outside-coverage`: the missing source documents nothing on that route. Sources that each document part of an API differ this way, which says nothing against the operation. `requiresReview` is `false`, and the entry does not affect readiness.
+- `outside-coverage`: the route is outside what the missing source covers. Sources that each document part of an API differ this way, which says nothing against the operation. `requiresReview` is `false`, and the entry does not affect readiness.
+- `missing-in-coverage`: the missing source declares coverage of the route (see below) but does not document the operation.
 - `method-difference`: the missing source documents the route with other methods only, so the sources disagree about the methods it accepts.
 - `spelling-difference`: the missing source documents the same method and route under another spelling. It is probably the same operation, but each spelling's contract is built without the other source's evidence.
+
+A source covers the routes it documents unless it declares `coverage.paths`: globs over paths, such as `"coverage": { "paths": ["/orders/*"] }`, where `*` matches any run of characters and placeholder names do not matter. With a declaration, an operation on a covered route that the source lacks is `missing-in-coverage`, and one on a route outside the declaration is `outside-coverage`, even when the source documents nothing else on that route.
 
 `relatedOperationIds` lists the missing source's operations on the same route. An operation that differs in more than one way gets one entry per kind. An entry with `requiresReview: true` makes that operation's `source-conflicts` readiness gate require review, and only those entries count toward `SOURCE_CONFLICTS` and the conflict counts in `discovery.json` and `manifest.json`. Disagreements about what one operation documents, such as a type or an enum the sources state differently, are claim-group conflicts in `sourceConflicts`, not operation-set conflicts.
 
@@ -617,7 +620,7 @@ reference could not be examined (its document was unavailable, or `--source` lef
 membership is `membership-unknown` and `inventory.json` lists `unexaminedReferenceSourceIds`.
 `do-not-plan` then withholds the operation with a `REFERENCE_SOURCES_UNEXAMINED` planning block that
 names those sources; `finding` raises no finding, because nothing shows the operation is missing.
-Operation-set conflicts are likewise computed across examined sources only.
+Operation-set conflicts are likewise computed across examined sources only. Reference membership uses the same route shape, so a reference that documents `GET /orders/{id}` puts an observed `GET /orders/{orderId}` inside the set.
 
 - `match` narrows by `subject` (glob over the subject ID), `operation` (glob over the operation ID), `kind`, and `property`.
 - `prefer` names configured source IDs and/or evidence modalities (`declared`, `observed`, `decided`, `derived`).
