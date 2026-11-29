@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractDocumentationPage } from '../src/extract.js';
 import { canonicalOperationPath } from '../src/evidence/identity.js';
+/** The page's first parameter, failing the test when there is none. */
+function firstParameter(contract: ReturnType<typeof extractDocumentationPage>) {
+  const parameter = contract.parameters?.[0];
+  assert.ok(parameter, 'the page yields a parameter');
+  return parameter;
+}
+
 import { buildProbePlanArtifact } from '../src/output/probe-plan.js';
 import type { ResolvedValidatorConfig } from '../src/types.js';
 
@@ -377,6 +384,77 @@ test('discovers a page-text endpoint whose method and path are split by a source
   assert.equal(contract.endpoint?.path, '/v1/users/{id}');
 });
 
+test('an inline URL template takes the method the page declares for its path (#172)', () => {
+  const endpoint = (body: string) =>
+    extractDocumentationPage({
+      url: 'https://api.example.com/docs/x',
+      html: `<main><h1>X</h1>${body}</main>`,
+    }).endpoint;
+  const declared = endpoint(
+    `<p><code>DELETE /v1/users/{id}</code></p><p>URL: <code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(declared?.method, 'DELETE');
+  assert.equal(declared?.path, '/v1/users/{id}');
+  assert.equal(declared?.evidence?.source, 'inline-code:1');
+
+  const withoutBase = endpoint(
+    `<p>PATCH /users/:id updates a user.</p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+  );
+  assert.equal(withoutBase?.method, 'PATCH');
+  assert.equal(withoutBase?.path, '/v1/users/{id}');
+
+  const example = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(example?.method, 'PUT');
+  assert.equal(example?.path, '/v1/users/{id}');
+
+  assert.equal(
+    endpoint(
+      `<p>Endpoint: <code>https://api.example.com/v1/users/{id}</code></p>`,
+    ),
+    null,
+  );
+
+  // A placeholder-only route names no route of its own, so it lends no method (#172 review).
+  const slug = extractDocumentationPage({
+    url: 'https://api.example.com/docs/x',
+    html: `<main><h1>X</h1><p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /{slug}</code></p></main>`,
+  });
+  assert.equal(slug.endpoint?.method, 'DELETE');
+  assert.equal(slug.endpoint?.path, '/{slug}');
+
+  // An example on another origin cannot decide the method.
+  const otherOrigin = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+  );
+  assert.equal(otherOrigin?.method, 'DELETE');
+  assert.equal(
+    endpoint(
+      `<p><code>https://api.example.com/v1/users/{id}</code></p><pre>curl https://other.example.test/v1/users/42</pre>`,
+    )?.path,
+    '/v1/users/42',
+  );
+
+  // A declaration outranks a disagreeing example, and the conflict stays visible as an alternative.
+  const conflicting = endpoint(
+    `<p><code>https://api.example.com/v1/users/{id}</code></p><p><code>DELETE /v1/users/{id}</code></p><pre>curl -X PUT https://api.example.com/v1/users/42 -d a=1</pre>`,
+  );
+  assert.equal(conflicting?.method, 'DELETE');
+  assert.deepEqual(
+    (
+      conflicting as { alternatives?: Array<{ method?: string }> }
+    )?.alternatives?.map((alternative) => alternative.method),
+    ['DELETE', 'PUT'],
+  );
+  assert.equal(
+    endpoint(
+      `<p><code>GET /v1/orders/{id}</code></p><p><code>https://api.example.com/v1/users/{id}</code></p>`,
+    )?.path,
+    '/v1/orders/{id}',
+  );
+});
+
 test('path location matches whole placeholder names only and tolerates regex characters (#174)', () => {
   const page = (path: string, names: string[]) =>
     extractDocumentationPage({
@@ -455,11 +533,13 @@ test('path placeholders in any common syntax become one {name} template', () => 
       declared,
     );
   }
-  // An inline URL template in angle brackets is a template too.
+  // An inline URL template in angle brackets is a template too. Its method comes from the page
+  // (#172): a template whose method the page never states is not an operation identity.
   const inline = extractDocumentationPage({
     url: 'https://api.example.test/docs/users',
-    html: '<html><body><main><h1>Users</h1><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
+    html: '<html><body><main><h1>Users</h1><p><code>DELETE /v1/users/[user_id]</code></p><p>URL: <code>https://api.example.test/v1/users/&lt;user_id&gt;</code></p></main></body></html>',
   });
+  assert.equal(inline.endpoint?.method, 'DELETE');
   assert.equal(inline.endpoint?.path, '/v1/users/{user_id}');
 });
 
@@ -472,5 +552,106 @@ test('canonical operation paths keep literal colons and brackets inside a segmen
   assert.equal(
     canonicalOperationPath('/orgs/<org-id>/teams/[team]/:member'),
     '/orgs/{org-id}/teams/{team}/{member}',
+  );
+});
+test('defaults and allowed values are read only from labelled prose (#176)', () => {
+  const facts = (description: string) => {
+    const parameter = firstParameter(
+      extractDocumentationPage({
+        url: 'https://docs.example.test/items',
+        html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+        <tr><td>q</td><td>string</td><td>${description}</td></tr></table></main>`,
+      }),
+    );
+    return {
+      default: parameter.default,
+      allowedValues: parameter.allowedValues,
+    };
+  };
+  const none: Record<string, unknown> = {
+    default: undefined,
+    allowedValues: undefined,
+  };
+  for (const prose of [
+    'Multiple values allowed',
+    'Comma separated values: a',
+    'No default value is applied',
+    'Uses the enumerated defaults of the account.',
+    'Defaults today',
+    'One offset applies.',
+  ])
+    assert.deepEqual(facts(prose), none, prose);
+
+  assert.deepEqual(facts('Sort order. Default: asc. One of: asc, desc'), {
+    default: 'asc',
+    allowedValues: ['asc', 'desc'],
+  });
+  assert.deepEqual(facts('Defaults to `20`.'), {
+    default: '20',
+    allowedValues: undefined,
+  });
+  assert.deepEqual(
+    facts('The default is 10; allowed values are 10, 20 or 50'),
+    {
+      default: '10',
+      allowedValues: ['10', '20', '50'],
+    },
+  );
+  assert.deepEqual(facts('Version. Enum: v1.0, v2.0.'), {
+    default: undefined,
+    allowedValues: ['v1.0', 'v2.0'],
+  });
+});
+
+test('a dedicated allowed-values column is read without a label (#176)', () => {
+  const parameter = firstParameter(
+    extractDocumentationPage({
+      url: 'https://docs.example.test/items',
+      html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+      <table><tr><th>Parameter</th><th>Type</th><th>Allowed values</th><th>Description</th></tr>
+      <tr><td>mode</td><td>string</td><td>fast, slow</td><td>Multiple values allowed</td></tr></table></main>`,
+    }),
+  );
+  assert.deepEqual(parameter.allowedValues, ['fast', 'slow']);
+});
+
+test('a dedicated cell is the only source of allowed values, and prose reads only its labelled clause (#176)', () => {
+  const allowed = (header: string, cells: string) =>
+    firstParameter(
+      extractDocumentationPage({
+        url: 'https://docs.example.test/items',
+        html: `<main><h1>Items</h1><p><code>GET /items</code></p>
+        <table><tr><th>Parameter</th><th>Type</th>${header}<th>Description</th></tr>
+        <tr><td>q</td><td>string</td>${cells}</tr></table></main>`,
+      }),
+    ).allowedValues;
+  const description =
+    '<td>Allowed values: <code>a</code>. See <code>unrelated</code>.</td>';
+  assert.deepEqual(
+    allowed('<th>Allowed values</th>', `<td>b, c</td>${description}`),
+    ['b', 'c'],
+  );
+  assert.deepEqual(allowed('', description), ['a']);
+});
+
+test('a label and its value in separate tokens of a semantic list item are read together (#176)', () => {
+  const contract = extractDocumentationPage({
+    url: 'https://docs.example.test/items',
+    html: `<main><h1>Items</h1><pre>GET https://api.example.test/items</pre>
+      <h2>Required parameters</h2><ul>
+        <li><code>limit</code> <code>integer</code> Default: <code>5</code></li>
+        <li><code>sort</code> <code>string</code> Sort order. Defaults to <code>asc</code></li>
+        <li><code>q</code> <code>string</code> No default value is applied</li>
+      </ul></main>`,
+  });
+  assert.deepEqual(
+    Object.fromEntries(
+      (contract.parameters ?? []).map((parameter) => [
+        parameter.name,
+        parameter.default,
+      ]),
+    ),
+    { limit: 5, sort: 'asc', q: undefined },
   );
 });
