@@ -1484,7 +1484,17 @@ export function extractDocumentationPage(
 
 export interface ExtractionHints {
   /** Explicit endpoint identity declared by the page structure, such as endpoint-block attributes. */
-  endpoint?: { method: string; path: string; source: string };
+  endpoint?: {
+    method: string;
+    path: string;
+    source: string;
+    /**
+     * Server origins the page declares with the identity, as an absolute URL on a reference card
+     * does. They play the role of OpenAPI `servers`: the identity does not depend on the run's
+     * `apiBaseUrl`, and probe planning blocks requests when the origins differ from it.
+     */
+    servers?: string[];
+  };
   /** Configured API root used to admit method-less request examples. */
   apiBaseUrl?: string | null;
   /**
@@ -1755,6 +1765,9 @@ export function extractPreparedDocumentationPage(
     documentationUrl: page.url,
     isEndpointPage,
     endpoint,
+    ...(hints.endpoint?.servers?.length
+      ? { servers: [...hints.endpoint.servers] }
+      : {}),
     authentication: authText,
     parameters,
     sampleRequests: examples.requests,
