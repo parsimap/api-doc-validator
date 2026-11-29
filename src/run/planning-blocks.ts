@@ -4,6 +4,10 @@ import type {
   DocumentationContract,
   PlanningBlock,
 } from '../contracts/documentation-contract.js';
+import {
+  BODY_LOCATIONS,
+  isSettledLocation,
+} from '../contracts/parameter-locations.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -90,7 +94,6 @@ export function declaredRoutes(
   ];
 }
 
-const BODY_LOCATIONS = new Set(['body', 'formData']);
 const TEMPLATE = /\{([^{}/]+)\}/g;
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -151,7 +154,10 @@ export function planningBlockFor(
     );
   if (!options.evidenceOnly) return undefined;
   const parameters = contract.parameters ?? [];
-  const unlocated = parameters.filter((parameter) => !parameter.location);
+  // `unknown`, or any value a request cannot carry, is as unsettled as no location at all.
+  const unlocated = parameters.filter(
+    (parameter) => !isSettledLocation(parameter.location),
+  );
   if (unlocated.length)
     return block(
       'PARAMETER_LOCATION_UNKNOWN',

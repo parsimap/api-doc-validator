@@ -32,6 +32,7 @@ export {
   OPENAPI_PROVENANCE_SCHEMA_VERSION,
   OPENAPI_UNRESOLVED_SCHEMA_VERSION,
 } from './artifact-schemas.js';
+import { REQUEST_LOCATIONS } from '../contracts/parameter-locations.js';
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -377,7 +378,7 @@ export function buildOpenApiCandidate(
 
     const parameters: JsonValue[] = [];
     for (const parameter of contract.parameters) {
-      if (!['path', 'query', 'header', 'cookie'].includes(parameter.location)) {
+      if (!REQUEST_LOCATIONS.has(parameter.location)) {
         flag(
           contract,
           'body-parameter-not-projected',
