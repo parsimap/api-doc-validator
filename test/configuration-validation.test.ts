@@ -297,3 +297,25 @@ test('html.structuredFields accepts only built-in reader names (#180)', () => {
   assert.match(issues[0].path, /structuredFields/);
   assert.match(issues[0].message, /gitbook-openapi/);
 });
+
+test('sources may declare coverage as absolute path globs (#188)', () => {
+  const source = (coverage: unknown) => ({
+    sources: [
+      {
+        id: 'spec',
+        kind: 'openapi/document',
+        location: 'openapi.json',
+        coverage,
+      },
+    ],
+  });
+  assert.deepEqual(
+    validateConfigurationShape(source({ paths: ['/orders/*'] })),
+    [],
+  );
+  for (const invalid of [{ paths: [] }, { paths: ['orders'] }, {}])
+    assert.ok(
+      validateConfigurationShape(source(invalid)).length > 0,
+      JSON.stringify(invalid),
+    );
+});

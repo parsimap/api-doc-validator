@@ -1,4 +1,5 @@
 import { normalizeWhitespace } from './util.js';
+import { labelledDefault } from './labelled-values.js';
 import {
   arrayContainerPath,
   arrayItemPath,
@@ -87,9 +88,9 @@ function valueAfterLabel(
 function extractDefaultFromSegment(
   tokens: SemanticToken[],
 ): string | undefined {
-  const joined = segmentText(tokens);
-  const match = joined.match(/default\s*:\s*(["'`]?[A-Za-z0-9_.-]+["'`]?)/i);
-  return match?.[1]?.replace(/^["'`]|["'`]$/g, '');
+  // Each token starts a clause, so the tokens are read as clauses of one text: a label may open any
+  // of them, and its value may be the next token, as in `Default:` followed by <code>5</code>.
+  return labelledDefault(tokens.map((token) => token.text).join('\n'));
 }
 
 function extractExampleFromSegment(

@@ -889,6 +889,41 @@ test("a tab's own parameter table still wins over the shared table", async () =>
   );
 });
 
+test('a shared header and a tab query parameter with the same name stay separate', async () => {
+  const html = tabbedPage()
+    .replace(
+      '<th>Type</th><th>Required</th>',
+      '<th>Location</th><th>Type</th><th>Required</th>',
+    )
+    .replace(
+      '<td>color</td><td>string</td>',
+      '<td>color</td><td>header</td><td>string</td>',
+    );
+  for (const settings of [undefined, { endpointSelector: '[role=tabpanel]' }]) {
+    const result = await extractItemsPage(html, settings);
+    assert.equal(result.operationCandidates.length, 2);
+    for (const { id, contract } of result.operationCandidates) {
+      assert.deepEqual(
+        contract.parameters
+          ?.map(({ name, location, required, example }) => [
+            name,
+            location,
+            required,
+            example,
+          ])
+          .sort((left, right) =>
+            String(left[1]).localeCompare(String(right[1])),
+          ),
+        [
+          ['color', 'header', true, undefined],
+          ['color', 'query', undefined, 'red'],
+        ],
+        id,
+      );
+    }
+  }
+});
+
 test('request examples that are plain siblings keep the whole page shared', async () => {
   const result = await extractItemsPage(`<main><h1>Widgets</h1>
     <pre>GET https://api.example.test/widgets?color=red</pre>

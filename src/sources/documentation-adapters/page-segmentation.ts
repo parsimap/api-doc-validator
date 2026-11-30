@@ -6,6 +6,7 @@ import {
   type ExtractionHints,
 } from '../../extract.js';
 import type { HtmlExtractionSettings } from '../../configuration/model.js';
+import { isSettledLocation } from '../../contracts/parameter-locations.js';
 import { operationId } from '../../evidence/identity.js';
 import {
   requestMatchesEndpoint,
@@ -72,7 +73,7 @@ export function endpointHint(
 /**
  * The precedence between an operation's own section and the shared sections it reads:
  *
- * - parameters: an owned parameter wins over a shared one with the same name, except that a
+ * - parameters: an owned parameter wins over a shared one with the same identity, except that a
  *   parameter the owned section shows only in its request example takes the shared section's
  *   documented parameter, with the example's location and value filled in, as a table parameter on
  *   a single page absorbs its request example;
@@ -86,25 +87,35 @@ export function mergeSharedSections(
   owned: PageContract,
   shared: PageContract,
 ): PageContract {
-  const sharedByName = new Map(
-    (shared.parameters ?? []).map((parameter) => [parameter.name, parameter]),
-  );
+  const sharedParameters = shared.parameters ?? [];
+  const matchedShared = new Set<(typeof sharedParameters)[number]>();
   const ownedParameters = (owned.parameters ?? []).map((parameter) => {
-    const documented = sharedByName.get(parameter.name);
-    if (
-      !documented ||
-      parameter.evidence?.note !== REQUEST_EXAMPLE_PARAMETER_NOTE
-    )
+    const sameName = sharedParameters.filter(
+      (candidate) =>
+        candidate.name === parameter.name && !matchedShared.has(candidate),
+    );
+    const exact = sameName.find(
+      (candidate) => candidate.location === parameter.location,
+    );
+    const compatible = sameName.filter(
+      (candidate) =>
+        !isSettledLocation(candidate.location) ||
+        !isSettledLocation(parameter.location),
+    );
+    const documented =
+      exact ?? (compatible.length === 1 ? compatible[0] : undefined);
+    if (!documented) return parameter;
+    matchedShared.add(documented);
+    if (parameter.evidence?.note !== REQUEST_EXAMPLE_PARAMETER_NOTE)
       return parameter;
     return {
       ...documented,
-      location: documented.location ?? parameter.location,
+      location: isSettledLocation(documented.location)
+        ? documented.location
+        : parameter.location,
       example: documented.example ?? parameter.example,
     };
   });
-  const parameterNames = new Set(
-    ownedParameters.map((parameter) => parameter.name),
-  );
   const fieldPaths = new Set(
     (owned.documentedResponseFields ?? []).map(
       (field) => field.path ?? field.name,
@@ -112,9 +123,7 @@ export function mergeSharedSections(
   );
   const parameters = [
     ...ownedParameters,
-    ...(shared.parameters ?? []).filter(
-      (parameter) => !parameterNames.has(parameter.name),
-    ),
+    ...sharedParameters.filter((parameter) => !matchedShared.has(parameter)),
   ];
   const documentedResponseFields = [
     ...(owned.documentedResponseFields ?? []),

@@ -4,6 +4,7 @@ import {
 } from '../evidence/claim-groups.js';
 import { operationId } from '../evidence/identity.js';
 import {
+  declaredCoverage,
   findOperationSetConflicts,
   operationSupport,
 } from '../evidence/operation-sets.js';
@@ -80,7 +81,8 @@ export async function finalizeRun(
   const configuredSourceIds = config.sources.map((source) => source.id);
   const operationSetConflicts = findOperationSetConflicts(
     operationSupport(ledgerSnapshot, configuredSourceIds),
-    configuredSourceIds,
+    planned.fullyExaminedSourceIds,
+    declaredCoverage(config.sources),
   );
   const resolvedPolicy = configuredPolicyResolver(
     config.reconciliation,

@@ -1,3 +1,4 @@
+import { reviewedSetConflicts } from '../evidence/operation-sets.js';
 import path from 'node:path';
 import { operationId } from '../evidence/identity.js';
 import type { SourceConflict } from '../evidence/claim-groups.js';
@@ -255,6 +256,13 @@ function inventoryEntry(
             referenceSourceIds: policy.referenceSourceIds,
             disposition: policy.disposition,
             membership: policy.membership,
+            ...(policy.unexaminedReferenceSourceIds?.length
+              ? {
+                  unexaminedReferenceSourceIds: [
+                    ...policy.unexaminedReferenceSourceIds,
+                  ],
+                }
+              : {}),
           },
         }
       : {}),
@@ -368,11 +376,13 @@ function manifestWarnings(
           count: input.unreachableOrigins.length,
         }
       : null,
-    input.sourceConflicts.length + input.operationSetConflicts.length
+    input.sourceConflicts.length +
+    reviewedSetConflicts(input.operationSetConflicts)
       ? {
           code: 'SOURCE_CONFLICTS',
           count:
-            input.sourceConflicts.length + input.operationSetConflicts.length,
+            input.sourceConflicts.length +
+            reviewedSetConflicts(input.operationSetConflicts),
         }
       : null,
     input.coreArtifacts.planningContracts.some(
@@ -528,7 +538,8 @@ function manifest(
       evidenceItems: input.ledger.evidence.length,
       operations: inventory.operations.length,
       sourceConflicts:
-        input.sourceConflicts.length + input.operationSetConflicts.length,
+        input.sourceConflicts.length +
+        reviewedSetConflicts(input.operationSetConflicts),
       findings: inventory.operations.reduce(
         (total, operation) => total + operation.findingCount,
         0,

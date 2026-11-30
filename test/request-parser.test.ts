@@ -5,6 +5,7 @@ import {
   parseHttpie,
   parseRequestBlock,
   parseRequestCode,
+  shellCommandSequence,
   splitShellCommands,
 } from '../src/request-parser.js';
 
@@ -296,10 +297,11 @@ test('a block with one request command parses as a whole', () => {
   assert.deepEqual(parseRequestBlock('{"ok": true}'), {
     requests: [],
     unparsedCommands: [],
+    conditionalCommands: [],
   });
   assert.deepEqual(
     parseRequestBlock('curl --bogus\ncurl -H nope https://x.test'),
-    { requests: [], unparsedCommands: [] },
+    { requests: [], unparsedCommands: [], conditionalCommands: [] },
   );
 });
 
@@ -332,5 +334,294 @@ test('turns shell variables in a request URL into template segments', () => {
   assert.equal(
     parseCurl('curl "https://api.example.test?id=$ID"')?.url,
     'https://api.example.test?id={ID}',
+  );
+});
+
+test('a single-quoted $name stays literal; unquoted and double-quoted variables become templates (#190)', () => {
+  assert.equal(
+    parseCurl("curl 'https://api.example.test/products?$top=2'")?.url,
+    'https://api.example.test/products?$top=2',
+  );
+  assert.equal(
+    parseCurl('curl "https://api.example.test/products?$top=2"')?.url,
+    'https://api.example.test/products?{top}=2',
+  );
+  assert.equal(
+    parseCurl('curl https://api.example.test/jobs/$JOB_ID')?.url,
+    'https://api.example.test/jobs/{JOB_ID}',
+  );
+  assert.equal(
+    parseCurl('curl "https://api.example.test/x?q=\\$literal"')?.url,
+    'https://api.example.test/x?q=$literal',
+  );
+  assert.equal(
+    parseCurl("curl --url 'https://api.example.test/products?$top=2'")?.url,
+    'https://api.example.test/products?$top=2',
+  );
+  assert.equal(
+    parseCurl('curl --url=https://api.example.test/jobs/$JOB_ID')?.url,
+    'https://api.example.test/jobs/{JOB_ID}',
+  );
+});
+
+test('commands record when they run, and a fallback after || is not an executable request (#190)', () => {
+  assert.deepEqual(
+    (
+      shellCommandSequence('curl a || curl b && curl c; curl d | jq .') ?? []
+    ).map((entry) => [entry.command, entry.condition]),
+    [
+      ['curl a', 'always'],
+      ['curl b', 'on-failure'],
+      ['curl c', 'on-success'],
+      ['curl d', 'always'],
+      ['jq .', 'always'],
+    ],
+  );
+  const fallback = parseRequestBlock(
+    "curl -f https://api.example.test/widgets || curl 'https://api.example.test/widgets?fallback=1'",
+  );
+  assert.deepEqual(
+    fallback.requests.map((request) => request.url),
+    ['https://api.example.test/widgets'],
+  );
+  assert.deepEqual(fallback.conditionalCommands, [1]);
+  const only = parseRequestBlock(
+    'test -f cached.json || curl https://api.example.test/widgets',
+  );
+  assert.deepEqual(only, {
+    requests: [],
+    unparsedCommands: [],
+    conditionalCommands: [0],
+  });
+  // A fallback inside a substitution stays a fallback within an `&&` step.
+  const nested = parseRequestBlock(
+    'curl -X POST https://api.example.test/jobs && ID=$(curl -f https://api.example.test/jobs/1 || curl https://api.example.test/jobs/latest) && curl https://api.example.test/done',
+  );
+  assert.deepEqual(
+    nested.requests.map((request) => request.url),
+    [
+      'https://api.example.test/jobs',
+      'https://api.example.test/jobs/1',
+      'https://api.example.test/done',
+    ],
+  );
+  assert.deepEqual(nested.conditionalCommands, [2]);
+  // `&&` steps still run in a successful workflow, so they stay requests.
+  assert.equal(
+    parseRequestBlock(
+      'curl -X POST https://api.example.test/jobs && curl https://api.example.test/jobs/1',
+    ).requests.length,
+    2,
+  );
+});
+
+test('curl option grammar: attached values, --json, forms, --head and --data-ascii (#171)', () => {
+  const cases: Array<[string, Record<string, unknown>]> = [
+    [
+      'curl -XDELETE https://api.x.test/a/1',
+      { method: 'DELETE', url: 'https://api.x.test/a/1', headers: {} },
+    ],
+    [
+      `curl --json '{"a":1}' https://api.x.test/a`,
+      {
+        method: 'POST',
+        url: 'https://api.x.test/a',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: '{"a":1}',
+      },
+    ],
+    [
+      'curl -F file=@a.png https://api.x.test/upload',
+      { method: 'POST', url: 'https://api.x.test/upload', headers: {} },
+    ],
+    [
+      'curl -I https://api.x.test/a',
+      { method: 'HEAD', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      'curl --head https://api.x.test/a',
+      { method: 'HEAD', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      `curl -H'Accept: json' https://api.x.test/a`,
+      {
+        method: 'GET',
+        url: 'https://api.x.test/a',
+        headers: { Accept: 'json' },
+      },
+    ],
+    [
+      'curl https://api.x.test/a -X PUT --data-ascii x=1',
+      { method: 'PUT', url: 'https://api.x.test/a', headers: {}, body: 'x=1' },
+    ],
+    [
+      'curl -sSL -dx=1 https://api.x.test/a',
+      { method: 'POST', url: 'https://api.x.test/a', headers: {}, body: 'x=1' },
+    ],
+    [
+      'curl -sXPATCH https://api.x.test/a',
+      { method: 'PATCH', url: 'https://api.x.test/a', headers: {} },
+    ],
+    [
+      `curl --json '{"a":1}' -H 'content-type: application/merge-patch+json' -X PATCH https://api.x.test/a`,
+      {
+        method: 'PATCH',
+        url: 'https://api.x.test/a',
+        headers: {
+          'content-type': 'application/merge-patch+json',
+          Accept: 'application/json',
+        },
+        body: '{"a":1}',
+      },
+    ],
+    [
+      'curl -A probe/1 -b session=abc --oauth2-bearer tkn https://api.x.test/a',
+      {
+        method: 'GET',
+        url: 'https://api.x.test/a',
+        headers: {
+          'User-Agent': 'probe/1',
+          Cookie: 'session=abc',
+          Authorization: 'Bearer tkn',
+        },
+      },
+    ],
+    [
+      'curl -o out.json -u user:pass -- https://api.x.test/a',
+      { method: 'GET', url: 'https://api.x.test/a', headers: {} },
+    ],
+  ];
+  for (const [source, expected] of cases)
+    assert.deepEqual(
+      parseCurl(source),
+      { ...expected, source: 'curl' },
+      source,
+    );
+});
+
+test('curl options the parser does not model leave the command unparsed (#171)', () => {
+  for (const source of [
+    'curl --frobnicate https://api.x.test/a',
+    'curl -T payload.bin https://api.x.test/a',
+    'curl -sZ https://api.x.test/a',
+    'curl --silent=yes https://api.x.test/a',
+    'curl -X',
+    `curl --json '{}' -d a=1 https://api.x.test/a`,
+    'curl -F a=1 -d b=2 https://api.x.test/a',
+    `curl -G --json '{}' https://api.x.test/a`,
+    // -I selects HEAD, which curl refuses to combine with a body.
+    'curl -I -d x=1 https://api.x.test/items',
+    `curl -I --json '{}' https://api.x.test/items`,
+    'curl -I -F a=1 https://api.x.test/items',
+  ])
+    assert.equal(parseCurl(source), null, source);
+  assert.deepEqual(
+    parseRequestBlock(
+      'curl https://api.x.test/a\ncurl --frobnicate https://api.x.test/b',
+    ).unparsedCommands,
+    [1],
+  );
+});
+
+test('-X decides the method and -G only moves data, which keeps its command-line order (#171)', () => {
+  assert.deepEqual(
+    parseCurl('curl -G -X DELETE -d x=1 https://api.x.test/items'),
+    {
+      method: 'DELETE',
+      url: 'https://api.x.test/items?x=1',
+      headers: {},
+      source: 'curl',
+    },
+  );
+  assert.equal(
+    parseCurl(
+      "curl -d a=1 --data-urlencode 'b=x y' -d c=2 https://api.x.test/a",
+    )?.body,
+    'a=1&b=x+y&c=2',
+  );
+  assert.equal(
+    parseCurl(
+      "curl -G -d a=1 --data-urlencode 'q=x y&z' https://api.x.test/a?k=v",
+    )?.url,
+    'https://api.x.test/a?k=v&a=1&q=x+y%26z',
+  );
+  assert.equal(
+    parseCurl("curl --data-urlencode '=x y' https://api.x.test/a")?.body,
+    'x+y',
+  );
+  for (const source of [
+    'curl --data-urlencode @payload.txt https://api.x.test/a',
+    'curl --data-urlencode name@payload.txt https://api.x.test/a',
+  ])
+    assert.equal(parseCurl(source), null, source);
+});
+
+test('-G moves data out of the body, so it combines with -I (#171)', () => {
+  assert.deepEqual(parseCurl('curl -G -I -d x=1 https://api.x.test/items'), {
+    method: 'HEAD',
+    url: 'https://api.x.test/items?x=1',
+    headers: {},
+    source: 'curl',
+  });
+});
+
+// #190 review: a success guard the validator cannot evaluate leaves the request conditional.
+test('a request after && runs only when its guard is a request in the same workflow (#190)', () => {
+  const urls = (code: string) => {
+    const parsed = parseRequestBlock(code);
+    return [
+      parsed.requests.map((request) => request.url),
+      parsed.conditionalCommands,
+    ];
+  };
+  assert.deepEqual(urls('false && curl https://api.example.test/never'), [
+    [],
+    [0],
+  ]);
+  assert.deepEqual(
+    urls(
+      'false && curl https://api.example.test/first && curl https://api.example.test/second; curl https://api.example.test/independent',
+    ),
+    [['https://api.example.test/independent'], [0, 1]],
+  );
+  assert.deepEqual(
+    urls(
+      'false && curl https://api.example.test/first | curl https://api.example.test/piped && curl https://api.example.test/second',
+    ),
+    [[], [0, 1, 2]],
+  );
+  assert.deepEqual(
+    urls('test -f cache.json && curl https://api.example.test/maybe'),
+    [[], [0]],
+  );
+  // A request guard is the documented workflow: submit, then poll.
+  assert.deepEqual(
+    urls(
+      'curl -X POST https://api.example.test/jobs && curl https://api.example.test/jobs/1',
+    ),
+    [['https://api.example.test/jobs', 'https://api.example.test/jobs/1'], []],
+  );
+  // A pipeline and an assignment pass on the request inside them.
+  assert.deepEqual(
+    urls(
+      'curl https://api.example.test/a | jq .id && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a', 'https://api.example.test/b'], []],
+  );
+  assert.deepEqual(
+    urls(
+      'ID=$(curl https://api.example.test/a) && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a', 'https://api.example.test/b'], []],
+  );
+  // A guard that is not a request, even after a request, makes the next step conditional.
+  assert.deepEqual(
+    urls(
+      'curl https://api.example.test/a; grep -q ok out.txt && curl https://api.example.test/b',
+    ),
+    [['https://api.example.test/a'], [1]],
   );
 });

@@ -171,3 +171,33 @@ test('counts every unparsed request command toward the detected examples', () =>
     { detected: 1, parsed: 0 },
   );
 });
+
+test('a fallback after || is reported as conditional, not unparsed, and is not an example (#190)', async () => {
+  const { result, codes } = await extract(
+    "curl -f https://api.example.test/jobs || curl 'https://api.example.test/jobs?fallback=1'",
+  );
+  assert.ok(codes.includes('REQUEST_EXAMPLE_CONDITIONAL'), codes.join(', '));
+  assert.ok(!codes.includes('REQUEST_EXAMPLE_UNPARSED'), codes.join(', '));
+  const requests = result.operationCandidates.flatMap(
+    (candidate) => candidate.contract.sampleRequests ?? [],
+  );
+  assert.deepEqual(
+    requests.map((request) => request.url),
+    ['https://api.example.test/jobs'],
+  );
+});
+
+test('examples that differ only in a header are distinct requests (#190)', () => {
+  const contract = extractPreparedDocumentationPage({
+    url: 'https://docs.example.test/jobs',
+    html: page(
+      "curl https://api.example.test/jobs -H 'X-Format: summary'\ncurl https://api.example.test/jobs -H 'X-Format: full'",
+    ),
+  });
+  assert.deepEqual(
+    (contract.sampleRequests ?? []).map(
+      (request) => request.headers?.['X-Format'],
+    ),
+    ['summary', 'full'],
+  );
+});

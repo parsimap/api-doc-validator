@@ -245,6 +245,7 @@ interface ExtractionSourceSummary {
     heading?: string;
     text?: string;
     requestCandidate?: boolean;
+    conditionalRequestCommands?: number[];
   }>;
   staticContentLikelyIncomplete?: boolean;
   configuredStructure?: {
@@ -374,19 +375,15 @@ function endpointBlockSegmentation(
 /**
  * Segments the common reference-card shape that declares a method beside an absolute URL. These
  * cards are identity declarations, not request examples: shell variables in another section are
- * deliberately not expanded to manufacture a contract for them.
+ * deliberately not expanded to manufacture a contract for them. The URL's origin is recorded as the
+ * operation's server, as an OpenAPI server would be, so the identity is the same with or without
+ * `apiBaseUrl`; whether a request may be sent to it is decided at planning by the same origin rule
+ * as for any declared server.
  */
 function methodUrlCardSegmentation(
   input: DocumentationPage,
-  apiBaseUrl: string | null | undefined,
 ): PageSegmentation | undefined {
   const $ = cheerio.load(input.html);
-  let allowedOrigin: string;
-  try {
-    allowedOrigin = new URL(apiBaseUrl ?? input.url).origin;
-  } catch {
-    return undefined;
-  }
   const codeElements = $('code').toArray();
   const cardIndexes = new Set<number>();
   const operations = codeElements.flatMap((element, index) => {
@@ -394,26 +391,26 @@ function methodUrlCardSegmentation(
     if (!/^https?:\/\/\S+$/i.test(raw)) return [];
     const method = $(element).prev().text().trim();
     if (!HTTP_METHODS.has(method)) return [];
-    let path: string;
+    let url: URL;
     try {
-      const url = new URL(raw);
-      if (url.origin !== allowedOrigin) return [];
-      path = url.pathname;
+      url = new URL(raw);
     } catch {
       return [];
     }
+    const path = url.pathname;
     if (!path.startsWith('/') || /[<>]/.test(path)) return [];
     const endpoint = {
       method,
       path,
       source: 'html:method-url-card',
+      servers: [url.origin],
     };
     cardIndexes.add(index);
     return [
       {
         endpoint,
         ownsRequest: (request: RequestInput) =>
-          requestMatchesEndpoint(request, endpoint, undefined),
+          requestMatchesEndpoint(request, endpoint, endpoint.servers),
       },
     ];
   });
@@ -574,6 +571,25 @@ function structuredDiagnostics(
     });
   }
 
+  const conditionalBlocks = (source.codeBlocks ?? []).filter(
+    (block) => block.conditionalRequestCommands?.length,
+  );
+  if (conditionalBlocks.length)
+    diagnostics.push({
+      code: 'REQUEST_EXAMPLE_CONDITIONAL',
+      severity: 'info',
+      message: `${conditionalBlocks.length} code block(s) contain request commands that run only after an earlier command fails (after \`||\`); they were not used as executable examples.`,
+      sourceId,
+      suggestion:
+        'Document the fallback request as its own example if it should be validated independently.',
+      details: {
+        conditionalRequestCommands: conditionalBlocks.map((block) => ({
+          codeBlockIndex: block.index ?? -1,
+          commandIndexes: block.conditionalRequestCommands ?? [],
+        })),
+      },
+    });
+
   const unsupportedParameterTables = (source.tables ?? [])
     .map((table, index) => ({ table, index }))
     .filter(
@@ -728,10 +744,13 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
     const blocks = endpointBlockSegmentation(prepared.page, settings);
     const detectedCards = blocks.segmentation
       ? undefined
-      : methodUrlCardSegmentation(prepared.page, context.apiBaseUrl);
+      : methodUrlCardSegmentation(prepared.page);
+    // Cards yield to request examples the page states outside them (#160). Only examples that name
+    // their own method count: a method-less URL is admitted only when `apiBaseUrl` is configured,
+    // and the operations a page declares must not depend on that run option (#189).
     const cardlessContract = detectedCards?.shared
       ? extractPreparedDocumentationPage(detectedCards.shared, settings, {
-          apiBaseUrl: context.apiBaseUrl,
+          apiBaseUrl: null,
         })
       : undefined;
     const cards = cardlessContract?.sampleRequests?.length
@@ -903,6 +922,17 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
             String(contract.endpoint.evidence?.source ?? 'endpoint'),
           ),
         );
+        // A declared server origin is identity-level evidence, like an OpenAPI `servers` entry.
+        if (contract.servers?.length)
+          evidence.push(
+            evidenceItem(
+              source,
+              semanticHtmlAdapter,
+              subject('servers', 'operation-servers', operation, 'servers'),
+              [...contract.servers],
+              String(contract.endpoint.evidence?.source ?? 'endpoint'),
+            ),
+          );
         if (!contract.isEndpointPage) {
           diagnostics.push({
             code: 'INSUFFICIENT_ENDPOINT_EVIDENCE',

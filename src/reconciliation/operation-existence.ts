@@ -1,4 +1,7 @@
-import type { OperationSupport } from '../evidence/operation-sets.js';
+import {
+  routeShape,
+  type OperationSupport,
+} from '../evidence/operation-sets.js';
 import { stableId } from '../evidence/identity.js';
 import type { DocumentationContract } from '../contracts/documentation-contract.js';
 import type { Finding } from '../evaluation/model.js';
@@ -16,39 +19,73 @@ export interface AppliedOperationExistencePolicy {
   ruleId: `config:${string}`;
   referenceSourceIds: string[];
   disposition: OperationExistenceDisposition;
-  membership: 'inside-reference-set' | 'outside-reference-set';
+  membership: ReferenceMembership;
+  /** Reference sources that could not be fully examined, when membership is unknown. */
+  unexaminedReferenceSourceIds?: string[];
   supportingSourceIds: string[];
   evidenceIds: string[];
 }
 
 /**
+ * An operation is inside the reference set when any reference identifies it. Absence is conclusive
+ * only once every reference was fully examined.
+ */
+export type ReferenceMembership =
+  'inside-reference-set' | 'outside-reference-set' | 'membership-unknown';
+
+/**
  * Applies the single configured operation-existence policy. Several reference sources form a
- * union: support from any one of them puts an operation inside the reference set.
+ * union: support from any one of them puts an operation inside the reference set. Absence counts
+ * only for fully examined references. `fullyExamined` defaults to every reference source.
  */
 export function operationExistenceDecisions(
   policies: readonly ConfiguredOperationExistencePolicy[] | undefined,
   operationIds: readonly string[],
   support: readonly OperationSupport[],
+  fullyExamined?: readonly string[],
 ): AppliedOperationExistencePolicy[] {
   const policy = policies?.[0];
   if (!policy) return [];
   const referenceSourceIds = [...new Set(policy.referenceSources)].sort();
   const references = new Set(referenceSourceIds);
+  const examinedSet = new Set(fullyExamined ?? referenceSourceIds);
+  const unexamined = referenceSourceIds.filter(
+    (sourceId) => !examinedSet.has(sourceId),
+  );
   const supportByOperation = new Map(
     support.map((entry) => [entry.operationId, entry] as const),
+  );
+  // Membership uses the same route identity as operation-set differences, so a reference that
+  // documents `GET /orders/{id}` covers an observed `GET /orders/{orderId}`.
+  const shapeKey = (operationId: string): string => {
+    const shape = routeShape(operationId);
+    return shape ? `${shape.method} ${shape.route}` : operationId;
+  };
+  const referenceShapes = new Set(
+    support
+      .filter((entry) =>
+        entry.sourceIds.some((sourceId) => references.has(sourceId)),
+      )
+      .map((entry) => shapeKey(entry.operationId)),
   );
   return [...new Set(operationIds)].sort().map((operationId) => {
     const operation = supportByOperation.get(operationId);
     const supportingSourceIds = [...(operation?.sourceIds ?? [])].sort();
-    const inside = supportingSourceIds.some((sourceId) =>
-      references.has(sourceId),
-    );
+    const inside = referenceShapes.has(shapeKey(operationId));
+    const membership: ReferenceMembership = inside
+      ? 'inside-reference-set'
+      : unexamined.length
+        ? 'membership-unknown'
+        : 'outside-reference-set';
     return {
       operationId,
       ruleId: `config:${policy.id}`,
       referenceSourceIds,
       disposition: policy.outsideReferenceSources,
-      membership: inside ? 'inside-reference-set' : 'outside-reference-set',
+      membership,
+      ...(membership === 'membership-unknown'
+        ? { unexaminedReferenceSourceIds: unexamined }
+        : {}),
       supportingSourceIds,
       evidenceIds: [...(operation?.evidenceIds ?? [])].sort(),
     };
@@ -61,17 +98,26 @@ export function applyOperationExistencePlanningPolicy(
   decision: AppliedOperationExistencePolicy | undefined,
 ): DocumentationContract {
   if (
-    decision?.membership !== 'outside-reference-set' ||
+    !decision ||
+    decision.membership === 'inside-reference-set' ||
     decision.disposition !== 'do-not-plan'
   )
     return contract;
+  // A strict policy also withholds an operation whose membership is unknown, and says why.
   return {
     ...contract,
-    planningBlock: {
-      code: 'OUTSIDE_REFERENCE_SOURCES',
-      reason: `${decision.operationId} is not identified by any reference source configured by ${decision.ruleId}; it remains listed, but no request was planned.`,
-      identifiedBy: decision.supportingSourceIds,
-    },
+    planningBlock:
+      decision.membership === 'membership-unknown'
+        ? {
+            code: 'REFERENCE_SOURCES_UNEXAMINED',
+            reason: `No reference source configured by ${decision.ruleId} identifies ${decision.operationId}. Operation discovery was incomplete for ${(decision.unexaminedReferenceSourceIds ?? []).join(', ')}, so its membership is unknown; it remains listed, but no request was planned.`,
+            identifiedBy: decision.supportingSourceIds,
+          }
+        : {
+            code: 'OUTSIDE_REFERENCE_SOURCES',
+            reason: `${decision.operationId} is not identified by any reference source configured by ${decision.ruleId}; it remains listed, but no request was planned.`,
+            identifiedBy: decision.supportingSourceIds,
+          },
   };
 }
 

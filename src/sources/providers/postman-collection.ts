@@ -244,6 +244,11 @@ export const postmanCollectionProvider: EvidenceProvider = {
         })),
       ],
       completeness: evidence.length ? 'partial' : 'unavailable',
+      operationSetComplete:
+        ambiguousRequests.length === 0 &&
+        collection.requests.every((request) =>
+          Boolean(request.method && request.path && request.rawUrl),
+        ),
     };
   },
 };
