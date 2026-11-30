@@ -9,6 +9,8 @@ export interface RecordedCodeBlock {
   requestCandidate?: boolean;
   /** Request commands in a multi-request block that could not be parsed while others were. */
   unparsedRequestCommands?: number[];
+  /** Request commands that run only after an earlier command fails, such as after `||`. */
+  conditionalRequestCommands?: number[];
 }
 
 type ContractEvidenceView = Pick<
@@ -200,6 +202,8 @@ export function unparsedRequestCodeBlocks(
       /^\s*https?\s+/i.test(block.text ?? '') ||
       /^\s*https?:\/\//i.test(block.text ?? '');
     if (block.unparsedRequestCommands?.length) return true;
+    // A block whose only requests are conditional fallbacks was read; it is reported as conditional.
+    if (block.conditionalRequestCommands?.length) return false;
     return looksLikeRequest && !parsedRequestBlocks.has(reference);
   });
 }

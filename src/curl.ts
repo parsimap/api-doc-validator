@@ -1,7 +1,7 @@
 import type { RequestInput } from './types.js';
 import {
-  shellSplit,
-  templateShellVariables,
+  type ShellWord,
+  shellWords,
   validAbsoluteHttpUrl,
 } from './shell-words.js';
 
@@ -20,6 +20,8 @@ interface CurlState {
   forceGet: boolean;
   head: boolean;
   url?: string;
+  /** The URL with the shell's own expansion applied; see `ShellWord`. */
+  templatedUrl?: string;
   headers: Record<string, string>;
   data: string[];
   json: string[];
@@ -271,7 +273,8 @@ function applyShortOptions(
   return index;
 }
 
-function readArguments(args: string[]): CurlState | null {
+function readArguments(words: ShellWord[]): CurlState | null {
+  const args = words.map((word) => word.text);
   const state: CurlState = {
     forceGet: false,
     head: false,
@@ -289,14 +292,24 @@ function readArguments(args: string[]): CurlState | null {
       continue;
     }
     if (!optionsEnded && arg.length > 1 && arg.startsWith('-')) {
+      const urlBefore = state.url;
       const next = arg.startsWith('--')
         ? applyLongOption(state, args, i)
         : applyShortOptions(state, args, i);
       if (next == null) return null;
+      // `--url value` or `--url=value`: take the templated form of the word that held the value.
+      if (state.url !== urlBefore) {
+        const templated = words[next].templated;
+        state.templatedUrl =
+          next === i ? templated.slice(templated.indexOf('=') + 1) : templated;
+      }
       i = next;
       continue;
     }
-    if (/^https?:\/\//i.test(arg) && !state.url) state.url = arg;
+    if (/^https?:\/\//i.test(arg) && !state.url) {
+      state.url = arg;
+      state.templatedUrl = words[i].templated;
+    }
   }
   return state.malformed ? null : state;
 }
@@ -344,12 +357,13 @@ function conflictingModes(state: CurlState): boolean {
 
 export function parseCurl(code: string): RequestInput | null {
   if (!/^\s*curl\b/i.test(String(code))) return null;
-  const args = shellSplit(code);
-  if (!args?.length || args[0].toLowerCase() !== 'curl') return null;
-  const state = readArguments(args);
+  const words = shellWords(code);
+  if (!words?.length || words[0].text.toLowerCase() !== 'curl') return null;
+  const state = readArguments(words);
   if (!state || conflictingModes(state) || !validAbsoluteHttpUrl(state.url))
     return null;
-  let url = templateShellVariables(state.url);
+  let url = state.templatedUrl ?? state.url;
+  if (!validAbsoluteHttpUrl(url)) return null;
   const method = resolvedMethod(state);
   if (!METHODS.includes(method)) return null;
   const { headers } = state;
