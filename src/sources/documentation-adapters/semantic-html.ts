@@ -763,6 +763,7 @@ export const semanticHtmlAdapter: DocumentationAdapter = {
         prepared.page,
         wholeContract,
         context.apiBaseUrl,
+        settings,
       );
     const contracts = segmentation
       ? assembleOperationContracts(segmentation, settings, context.apiBaseUrl)
