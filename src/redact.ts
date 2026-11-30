@@ -111,28 +111,32 @@ const TRAILING_PUNCTUATION = /[.,:!?*_~'"`\\]/;
 function enclosureAt(
   text: string,
   index: number,
-): { closer: string; escaped: boolean } | undefined {
+): { closer: string; escaped: boolean; htmlAttribute: boolean } | undefined {
   let i = index - 1;
   while (i >= 0 && !/[\s"'`(<[]/.test(text[i])) i -= 1;
   const closer = i >= 0 ? ENCLOSURES[text[i]] : undefined;
-  return closer ? { closer, escaped: text[i - 1] === '\\' } : undefined;
+  if (!closer) return undefined;
+  const tagStart = text.lastIndexOf('<', i);
+  const htmlAttribute =
+    (closer === '"' || closer === "'") &&
+    tagStart > text.lastIndexOf('>', i) &&
+    /^<[A-Za-z][^<>]*\s[\w:-]+\s*=\s*$/.test(text.slice(tagStart, i));
+  return { closer, escaped: text[i - 1] === '\\', htmlAttribute };
 }
 
-/** The index of the closer that ends an enclosure, counting nested brackets, or -1. */
-/** Characters a credential token is made of; text continuing with one is still the value. */
-const TOKEN_CHARACTER = /[A-Za-z0-9\-._~%+]/;
+/** Punctuation and outer closers may follow the URL before the next hard boundary. */
+const ENCLOSURE_TAIL = /^[.,:!?)\]}>"'`]*$/;
+const NEXT_JSON_PROPERTY = /^,\s*\\?"(?:[^"\\]|\\.)*?\\?"\s*:/;
 
 /**
  * The index of the closer that ends an enclosure, counting nested brackets, or -1. A closer
- * counts only with evidence that it ends the surrounding syntax: what follows it cannot continue a
- * token. A closer directly followed by token text, as in `"…?token=ab"cd"`, is part of the value,
- * so the search goes on; redacting too much is safer than leaving part of a credential visible.
+ * counts only when followed by closing syntax or sentence punctuation at a hard boundary.
  */
 function enclosureEnd(
   text: string,
   start: number,
   limit: number,
-  enclosure: { closer: string; escaped: boolean },
+  enclosure: NonNullable<ReturnType<typeof enclosureAt>>,
 ): number {
   const opener = CLOSING_BRACKETS[enclosure.closer];
   let depth = 0;
@@ -140,7 +144,11 @@ function enclosureEnd(
     if (opener && text[i] === opener) depth += 1;
     else if (text[i] === enclosure.closer) {
       if (depth > 0) depth -= 1;
-      else if (!TOKEN_CHARACTER.test(text[i + 1] ?? ''))
+      else if (
+        ENCLOSURE_TAIL.test(text.slice(i + 1, limit)) ||
+        (enclosure.htmlAttribute && /^\/?>/.test(text.slice(i + 1))) ||
+        (enclosure.closer === '"' && NEXT_JSON_PROPERTY.test(text.slice(i + 1)))
+      )
         return enclosure.escaped && text[i - 1] === '\\' ? i - 1 : i;
     }
   }

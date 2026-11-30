@@ -802,6 +802,14 @@ test('a closer followed by more token text is part of the redacted value (#169)'
       '[d](https://api.example.test/x?token=%5BREDACTED%5D) ok',
     ],
     [
+      '[d](https://api.example.test/x?token=ab)/cd). Next',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D). Next',
+    ],
+    [
+      '<https://api.example.test/x?token=ab>=cd>. Next',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>. Next',
+    ],
+    [
       '`https://api.example.test/x?token=ab`cd`.',
       '`https://api.example.test/x?token=%5BREDACTED%5D`.',
     ],
