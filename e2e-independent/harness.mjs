@@ -712,14 +712,24 @@ async function universal(context) {
           SOURCE.matrix,
         );
     }
-  if (d.mode === 'dry')
+  // A case with `blockedPlan` expects every plan to be blocked before any request is built, so the
+  // nonempty-plan checks below do not apply to it; the case checks the blocked reason itself.
+  if (d.mode === 'dry' && d.blockedPlan)
+    for (const plan of context.plans)
+      a.equal(
+        'blocked plan has no planned request',
+        (plan.cases ?? []).length,
+        0,
+        SOURCE.output,
+      );
+  if (d.mode === 'dry' && !d.blockedPlan)
     a.truth(
       'dry scenario has a nonempty operation plan',
       context.plans.some((p) => (p.cases ?? []).length > 0),
       SOURCE.output,
     );
   for (const plan of context.plans)
-    if (d.mode === 'dry') {
+    if (d.mode === 'dry' && !d.blockedPlan) {
       a.truth(
         'dry run plans at least one request',
         (plan.cases ?? []).length > 0,

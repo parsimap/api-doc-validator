@@ -246,7 +246,16 @@ for (const medium of [
         mode: 'dry',
         traffic: { api: 0 },
         config: { dryRun: true },
+        // Only a JSON example is serialized into a synthesized baseline, so a required body in any
+        // other media type blocks the plan instead of sending a request without it (#208).
+        blockedPlan: medium !== 'application/json',
         verify: (c) => {
+          if (medium !== 'application/json')
+            c.assert.truth(
+              'required non-JSON body blocks the plan',
+              /requires a request body/.test(c.plans?.[0]?.blockedReason ?? ''),
+              SOURCE.openapi,
+            );
           const body = contracts(c)[0]?.requestBody;
           c.assert.equal('body required', body?.required, true, SOURCE.openapi);
           c.assert.equal(
