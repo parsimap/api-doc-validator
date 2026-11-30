@@ -167,7 +167,8 @@ test('publishes reconciliation and contract projections with independent version
   assert.equal(
     (sourceConflictsSchema.properties as Record<string, { const?: string }>)
       .schemaVersion.const,
-    '1.1.0',
+    // 1.2.0 classifies operation-set conflicts by kind (#188).
+    '1.2.0',
   );
   assert.equal(
     (endpointContractSchema.properties as Record<string, { const?: string }>)

@@ -104,4 +104,6 @@ export interface ExtractionResult {
   evidence: EvidenceItem[];
   diagnostics: ExtractionDiagnostic[];
   completeness: ExtractionCompleteness;
+  /** Whether every operation was discovered, when that differs from contract completeness. */
+  operationSetComplete?: boolean;
 }

@@ -1,3 +1,4 @@
+import { reviewedSetConflicts } from '../evidence/operation-sets.js';
 import path from 'node:path';
 import type { DocumentationAcquisition } from '../acquisition.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
@@ -186,7 +187,8 @@ export function buildDiscoveryArtifact(input: DiscoveryArtifactInput) {
       sources: ledgerSnapshot.sources.length,
       evidenceItems: ledgerSnapshot.evidence.length,
       claimGroups: claimGroups.length,
-      conflicts: sourceConflicts.length + operationSetConflicts.length,
+      conflicts:
+        sourceConflicts.length + reviewedSetConflicts(operationSetConflicts),
       artifacts: coreArtifacts,
       planningContracts: planningContracts.map((projection) => ({
         schemaVersion: projection.schemaVersion,

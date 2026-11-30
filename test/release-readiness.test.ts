@@ -188,6 +188,33 @@ test('keeps reconciled conflicts visible without preventing candidate readiness'
   );
 });
 
+test('a source that does not cover an operation route needs no review', () => {
+  const readiness = buildReleaseReadiness(
+    inventory(operation()),
+    [resolved()],
+    [],
+    {
+      operationSetConflicts: [
+        {
+          schemaVersion: OPERATION_SET_CONFLICT_SCHEMA_VERSION,
+          id: 'operation-set-conflict:items',
+          operationId: 'operation:get:/items',
+          kind: 'outside-coverage',
+          requiresReview: false,
+          supportingSourceIds: ['docs'],
+          missingSourceIds: ['collection'],
+          relatedOperationIds: [],
+          evidenceIds: ['evidence:method', 'evidence:path'],
+        },
+      ],
+    },
+  );
+  const gate = readiness.operations[0].gates.find(
+    (candidate) => candidate.id === 'source-conflicts',
+  );
+  assert.notEqual(gate?.outcome, 'review-required');
+});
+
 test('requires review when configured sources disagree on operation existence', () => {
   const readiness = buildReleaseReadiness(
     inventory(operation()),
@@ -199,8 +226,11 @@ test('requires review when configured sources disagree on operation existence', 
           schemaVersion: OPERATION_SET_CONFLICT_SCHEMA_VERSION,
           id: 'operation-set-conflict:items',
           operationId: 'operation:get:/items',
+          kind: 'method-difference',
+          requiresReview: true,
           supportingSourceIds: ['docs'],
           missingSourceIds: ['collection'],
+          relatedOperationIds: ['operation:post:/items'],
           evidenceIds: ['evidence:method', 'evidence:path'],
         },
       ],

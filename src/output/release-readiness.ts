@@ -138,8 +138,10 @@ function evaluateGates(
   const conflicts = sourceConflicts.filter((conflict) =>
     conflict.subjectId.startsWith(`${operation.operationId}#`),
   );
+  // A source that does not cover an operation's route is not a disagreement about it.
   const setConflicts = operationSetConflicts.filter(
-    (conflict) => conflict.operationId === operation.operationId,
+    (conflict) =>
+      conflict.operationId === operation.operationId && conflict.requiresReview,
   );
   const selectedClaimGroups = new Set(
     resolved.flatMap((candidate) =>
