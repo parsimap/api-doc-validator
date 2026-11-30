@@ -160,6 +160,7 @@ export const manualContractProvider: EvidenceProvider = {
       evidence,
       diagnostics,
       completeness: 'partial',
+      operationSetComplete: true,
     };
     assertValidExtractionBoundary(result.source, result.evidence);
     return result;

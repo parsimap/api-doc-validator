@@ -6,7 +6,10 @@ import {
   operationExistenceFinding,
 } from '../src/reconciliation/operation-existence.js';
 import { validateReconciliationConfiguration } from '../src/reconciliation/configured.js';
-import { findOperationSetConflicts } from '../src/evidence/operation-sets.js';
+import {
+  fullyExaminedSourceIds,
+  findOperationSetConflicts,
+} from '../src/evidence/operation-sets.js';
 import { buildInventory } from '../src/output/run-artifacts.js';
 import { validateArtifact } from '../src/output/artifact-validation.js';
 import { INVENTORY_SCHEMA_PATH } from '../src/output/schemas/run.js';
@@ -162,5 +165,123 @@ test('inventory records applied policy state while no-policy output stays unchan
       schemaVersion: '1.3.0',
     }),
     [],
+  );
+});
+
+test('membership is unknown when no examined reference identifies an operation but a reference was not examined (#188)', () => {
+  const decide = (examined: string[]) =>
+    operationExistenceDecisions(
+      [policy],
+      support.map((entry) => entry.operationId),
+      support,
+      examined,
+    ).map((decision) => [
+      decision.operationId,
+      decision.membership,
+      decision.unexaminedReferenceSourceIds,
+    ]);
+  // `docs` identifies the first operation, so it is inside whatever else was examined.
+  assert.deepEqual(decide(['docs', 'collection']), [
+    ['operation:get:/documented', 'inside-reference-set', undefined],
+    ['operation:post:/collection-only', 'membership-unknown', ['spec']],
+  ]);
+  assert.deepEqual(decide(['docs', 'spec', 'collection']), [
+    ['operation:get:/documented', 'inside-reference-set', undefined],
+    ['operation:post:/collection-only', 'outside-reference-set', undefined],
+  ]);
+  const [, unknown] = operationExistenceDecisions(
+    [policy],
+    support.map((entry) => entry.operationId),
+    support,
+    ['docs', 'collection'],
+  );
+  const block = applyOperationExistencePlanningPolicy(
+    { endpoint: { method: 'POST', path: '/collection-only' } },
+    unknown,
+  ).planningBlock;
+  assert.equal(block?.code, 'REFERENCE_SOURCES_UNEXAMINED');
+  assert.match(
+    block?.reason ?? '',
+    /Operation discovery was incomplete for spec/,
+  );
+  // An unknown membership is not evidence of a missing operation, so it raises no finding.
+  assert.equal(
+    operationExistenceFinding({ ...unknown, disposition: 'finding' }),
+    undefined,
+  );
+});
+
+test('only fully examined sources can establish missing operations (#188)', () => {
+  assert.deepEqual(
+    fullyExaminedSourceIds(
+      [
+        { configuredSourceId: 'docs', result: { completeness: 'complete' } },
+        {
+          configuredSourceId: 'collection',
+          result: { completeness: 'complete' },
+        },
+        {
+          configuredSourceId: 'collection',
+          result: { completeness: 'partial' },
+        },
+        {
+          configuredSourceId: 'reference',
+          result: { completeness: 'unavailable' },
+        },
+        { configuredSourceId: 'gone', result: { completeness: 'complete' } },
+      ],
+      ['docs', 'collection', 'reference'],
+    ),
+    ['docs'],
+  );
+  assert.deepEqual(
+    findOperationSetConflicts(support, ['docs']).map((entry) => [
+      entry.operationId,
+      entry.supportingSourceIds,
+      entry.missingSourceIds,
+    ]),
+    [['operation:post:/collection-only', ['collection'], ['docs']]],
+  );
+});
+
+// #188 review: reference membership uses the same route identity as difference reporting.
+test('a reference route spelled with other placeholder names puts an operation inside the set', () => {
+  const routes = [
+    {
+      operationId: 'operation:get:/orders/{id}',
+      sourceIds: ['reference'],
+      evidenceIds: ['r'],
+    },
+    {
+      operationId: 'operation:get:/orders/{orderId}/',
+      sourceIds: ['observed'],
+      evidenceIds: ['o'],
+    },
+    {
+      operationId: 'operation:post:/orders/{orderId}',
+      sourceIds: ['observed'],
+      evidenceIds: ['p'],
+    },
+  ];
+  const decisions = operationExistenceDecisions(
+    [
+      {
+        id: 'reference',
+        referenceSources: ['reference'],
+        outsideReferenceSources: 'do-not-plan',
+      },
+    ],
+    routes.map((route) => route.operationId),
+    routes,
+    ['reference', 'observed'],
+  );
+  assert.deepEqual(
+    decisions.map((decision) => [decision.operationId, decision.membership]),
+    [
+      ['operation:get:/orders/{id}', 'inside-reference-set'],
+      ['operation:get:/orders/{orderId}/', 'inside-reference-set'],
+      // A different method is a different operation, so it stays outside.
+      ['operation:post:/orders/{orderId}', 'outside-reference-set'],
+    ],
   );
 });

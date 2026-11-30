@@ -129,6 +129,18 @@ test('an evidence-only contract needs a value for every path template and requir
     options,
   );
   assert.equal(required?.code, 'PARAMETER_VALUE_UNKNOWN');
+  // `unknown`, or any location a request cannot carry, is unsettled like a missing one (#186).
+  for (const location of [undefined, 'unknown', 'somewhere'])
+    assert.equal(
+      planningBlockFor(
+        contract('GET', '/search', [
+          { name: 'q', location, example: 'x' } as never,
+        ]),
+        options,
+      )?.code,
+      'PARAMETER_LOCATION_UNKNOWN',
+      String(location),
+    );
   assert.match(required?.reason ?? '', /no value for "q"/);
   for (const parameters of [
     [{ name: 'id', location: 'path', example: '7' }],
@@ -245,6 +257,43 @@ test('an evidence-only operation is seeded with the parameters its evidence desc
   assert.deepEqual(identifyingSources(operation, evidence), [
     'source:collection',
   ]);
+});
+
+test('one source placing a name in two locations seeds two parameters; sources that disagree seed one unsettled row (#186)', () => {
+  const operation = 'operation:get:/evidence';
+  const located = (id: string, location: string, sourceId?: string) =>
+    item(
+      id,
+      operation,
+      'operation-parameter',
+      'location',
+      location,
+      [location, 'selector'],
+      sourceId,
+    );
+  const identity = [
+    item('e1', operation, 'operation', 'method', 'GET'),
+    item('e2', operation, 'operation', 'path', '/evidence'),
+  ];
+  const rows = (evidence: EvidenceItem[]) =>
+    uncoveredIdentityCandidates(evidence, [], [])[0].contract.parameters?.map(
+      (parameter) => [parameter.name, parameter.location],
+    );
+  assert.deepEqual(
+    rows([...identity, located('e3', 'query'), located('e4', 'header')]),
+    [
+      ['selector', 'header'],
+      ['selector', 'query'],
+    ],
+  );
+  assert.deepEqual(
+    rows([
+      ...identity,
+      located('e3', 'query'),
+      located('e4', 'header', 'source:other'),
+    ]),
+    [['selector', undefined]],
+  );
 });
 
 test('only the base path, a declared route, or a configured pattern changes the concrete-path rule (#179)', () => {

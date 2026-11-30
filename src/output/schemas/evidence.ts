@@ -13,7 +13,7 @@ type JsonSchema = Readonly<Record<string, unknown>>;
 
 export const SOURCE_REGISTRY_ARTIFACT_VERSION = '1.0.0' as const;
 export const CLAIM_GROUPS_ARTIFACT_VERSION = '1.0.0' as const;
-export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.1.0' as const;
+export const SOURCE_CONFLICTS_ARTIFACT_VERSION = '1.2.0' as const;
 
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
 const sourceScope = {
@@ -318,14 +318,31 @@ export const sourceConflictsSchema: JsonSchema = {
           'schemaVersion',
           'id',
           'operationId',
+          'kind',
+          'requiresReview',
           'supportingSourceIds',
           'missingSourceIds',
+          'relatedOperationIds',
           'evidenceIds',
         ],
         properties: {
           schemaVersion: { const: OPERATION_SET_CONFLICT_SCHEMA_VERSION },
           id: nonEmptyString,
           operationId: nonEmptyString,
+          kind: {
+            enum: [
+              'outside-coverage',
+              'missing-in-coverage',
+              'method-difference',
+              'spelling-difference',
+            ],
+          },
+          requiresReview: { type: 'boolean' },
+          relatedOperationIds: {
+            type: 'array',
+            uniqueItems: true,
+            items: nonEmptyString,
+          },
           supportingSourceIds: {
             type: 'array',
             minItems: 1,

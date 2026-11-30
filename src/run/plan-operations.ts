@@ -12,6 +12,8 @@ import {
 } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
+  declaredCoverage,
+  fullyExaminedSourceIds,
   findOperationSetConflicts,
   operationSupport,
   type OperationSetConflict,
@@ -117,6 +119,8 @@ export interface PlannedOperations extends CollectedEvidence {
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
   operationSetConflicts: OperationSetConflict[];
+  /** Configured sources that can establish that an operation is missing. */
+  fullyExaminedSourceIds: string[];
   operationExistencePolicies: AppliedOperationExistencePolicy[];
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
@@ -178,6 +182,7 @@ export async function planOperations(
 ): Promise<PlannedOperations> {
   const {
     config,
+    acquisitions,
     extractionCapturedAt,
     extractionResults,
     manualContractResults,
@@ -287,14 +292,25 @@ export async function planOperations(
   const sourceConflicts = findSourceConflicts(claimGroups);
   const configuredSourceIds = config.sources.map((source) => source.id);
   const support = operationSupport(ledgerSnapshot, configuredSourceIds);
+  const incompleteCrawls = new Set(
+    acquisitions
+      .filter(({ crawl }) => crawl.truncated || crawl.failures.length > 0)
+      .map(({ source }) => source.id),
+  );
+  const examined = fullyExaminedSourceIds(
+    providerResults,
+    configuredSourceIds.filter((id) => !incompleteCrawls.has(id)),
+  );
   const operationSetConflicts = findOperationSetConflicts(
     support,
-    configuredSourceIds,
+    examined,
+    declaredCoverage(config.sources),
   );
   const operationExistencePolicies = operationExistenceDecisions(
     config.reconciliation?.operationExistence,
     operationCandidates.map((candidate) => candidate.id),
     support,
+    examined,
   );
   const existenceByOperation = new Map(
     operationExistencePolicies.map((decision) => [
@@ -366,6 +382,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
+    fullyExaminedSourceIds: examined,
     operationExistencePolicies,
     planningContracts: publishedPlanningContracts,
     coreArtifacts,

@@ -929,3 +929,61 @@ test('a required request body is sent from its JSON example or blocks the synthe
   assert.equal(optional.blockedReason ?? undefined, undefined);
   assert.equal(optional.baseline?.body, undefined);
 });
+
+test('a required body applies to documented request examples and respects their media type', () => {
+  const sample = {
+    method: 'POST',
+    url: 'https://api.example.test/widgets',
+  };
+  const contract = {
+    endpoint: { method: 'POST', path: '/widgets' },
+    sampleRequests: [sample],
+    requestBody: {
+      required: true,
+      content: [
+        { mediaType: 'application/json', example: { name: 'standard' } },
+        {
+          mediaType: 'application/vnd.widget+json',
+          example: { name: 'vendor' },
+        },
+      ],
+    },
+  };
+  const filled = generateVerificationCases(contract, config);
+  assert.equal(filled.baseline?.body, '{"name":"standard"}');
+  assert.equal(filled.cases[0]?.request?.body, '{"name":"standard"}');
+  assert.equal(filled.baseline?.headers['Content-Type'], 'application/json');
+
+  const incompatible = {
+    ...sample,
+    headers: { 'Content-Type': 'application/xml' },
+  };
+  const blocked = generateVerificationCases(
+    { ...contract, sampleRequests: [incompatible] },
+    config,
+  );
+  assert.equal(blocked.baseline, null);
+  assert.deepEqual(blocked.cases, []);
+  assert.match(blocked.blockedReason ?? '', /requires a request body/);
+
+  const usable = generateVerificationCases(
+    {
+      ...contract,
+      sampleRequests: [
+        incompatible,
+        {
+          ...sample,
+          headers: {
+            'content-type': 'application/vnd.widget+json; charset=utf-8',
+          },
+        },
+      ],
+    },
+    config,
+  );
+  assert.equal(usable.baseline?.body, '{"name":"vendor"}');
+  assert.deepEqual(
+    usable.cases.map(({ id }) => id),
+    ['documented-example-2'],
+  );
+});

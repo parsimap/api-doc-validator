@@ -153,14 +153,16 @@ export function buildRunReview(input: RunReviewInput): ReportText {
       '',
       prose`## Operation-set conflicts`,
       '',
-      prose`These operations are present in only part of the configured source set.`,
+      prose`These operations are present in only part of the configured source set. \`outside-coverage\` means the route is outside what the missing source covers (its declared \`coverage.paths\`, or the routes it documents) and needs no review; \`missing-in-coverage\` means the source declares coverage of the route but lacks the operation; \`method-difference\` and \`spelling-difference\` mean it documents the route with other methods or under another spelling. These three need review.`,
       '',
       ...table(
-        ['Endpoint', 'Present in', 'Missing from'],
+        ['Endpoint', 'Difference', 'Review', 'Present in', 'Missing from'],
         input.operationSetConflicts.map((conflict) => {
           const operation = byId.get(conflict.operationId);
           return [
             operation ? operationLabel(operation) : conflict.operationId,
+            conflict.kind,
+            conflict.requiresReview ? 'needed' : 'not needed',
             conflict.supportingSourceIds.join(', '),
             conflict.missingSourceIds.join(', '),
           ];

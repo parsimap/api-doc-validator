@@ -92,7 +92,7 @@ test('writes versioned core artifacts through the shared redaction boundary', as
     ['sources.json', '1.0.0'],
     ['evidence-ledger.json', '1.0.0'],
     ['claim-groups.json', '1.0.0'],
-    ['source-conflicts.json', '1.1.0'],
+    ['source-conflicts.json', '1.2.0'],
   ]) {
     const contents = await fs.readFile(
       path.join(outputDir, ...file.split('/')),

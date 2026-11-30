@@ -31,6 +31,7 @@ import type {
   ValidatorConfig,
   VerificationCase,
 } from './types.js';
+import { REQUEST_LOCATIONS } from './contracts/parameter-locations.js';
 
 type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
   request: Pick<RequestSettings, 'userAgent'>;
@@ -164,10 +165,19 @@ export function selectedParameterValues(
 export function defaultRequestMaterializer(
   config: ProbeConfig,
 ): RequestMaterializer {
-  return (contract, example) =>
-    example
+  return (contract, example) => {
+    const request = example
       ? materializeRequest(example, contract.endpoint, config)
       : synthesizedBaseline(contract, config);
+    if (!request || requestHasBody(request)) return request;
+    const body = documentedJsonBody(contract, request.headers);
+    if (body) {
+      request.body = JSON.stringify(body.example);
+      if (!hasHeader(request.headers, 'content-type'))
+        request.headers['Content-Type'] = body.mediaType;
+    }
+    return request;
+  };
 }
 
 function synthesizedBaseline(
@@ -221,16 +231,20 @@ function synthesizedBaseline(
     });
   if (cookies.length && !hasHeader(base.headers, 'cookie'))
     base.headers.Cookie = cookies.join('; ');
-  const body = documentedJsonBody(contract);
-  if (body) {
-    base.body = JSON.stringify(body.example);
-    if (!hasHeader(base.headers, 'content-type'))
-      base.headers['Content-Type'] = body.mediaType;
-  }
   return base;
 }
 
 const JSON_MEDIA_TYPE = /^application\/(?:[\w.+-]+\+)?json(?:\s*;.*)?$/i;
+
+function mediaTypeEssence(mediaType: string): string {
+  return mediaType.split(';', 1)[0].trim().toLowerCase();
+}
+
+function requestHasBody(request: MaterializedRequest | null): boolean {
+  return (
+    request?.body !== undefined && request.body !== null && request.body !== ''
+  );
+}
 
 /**
  * The documented JSON example of a required request body, with its media type, or undefined when the
@@ -239,36 +253,33 @@ const JSON_MEDIA_TYPE = /^application\/(?:[\w.+-]+\+)?json(?:\s*;.*)?$/i;
  */
 function documentedJsonBody(
   contract: DocumentationContract,
+  headers: Record<string, string>,
 ): { mediaType: string; example: JsonValue } | undefined {
   if (contract.requestBody?.required !== true) return undefined;
+  const requestedTypes = Object.entries(headers)
+    .filter(([name]) => name.toLowerCase() === 'content-type')
+    .map(([, value]) => mediaTypeEssence(value));
   const content = contract.requestBody.content.find(
     (entry) =>
-      JSON_MEDIA_TYPE.test(entry.mediaType) && entry.example !== undefined,
+      JSON_MEDIA_TYPE.test(entry.mediaType) &&
+      entry.example !== undefined &&
+      requestedTypes.every(
+        (type) => type === mediaTypeEssence(entry.mediaType),
+      ),
   );
   return content
     ? { mediaType: content.mediaType, example: content.example as JsonValue }
     : undefined;
 }
 
-/**
- * Why a baseline cannot be sent: the contract requires a request body and the request carries none.
- * A documented request example is taken as documented, and a plugin materializer may supply the body;
- * only a request that still has no body is blocked.
- */
-function missingRequiredBody(
-  contract: DocumentationContract,
-  baseline: MaterializedRequest,
-): string | null {
-  if (contract.requestBody?.required !== true) return null;
-  if (baseline.body !== undefined && baseline.body !== null) return null;
-  if (contract.sampleRequests?.length) return null;
-  const mediaTypes = contract.requestBody.content.map(
+function missingRequiredBody(contract: DocumentationContract): string {
+  const mediaTypes = (contract.requestBody?.content ?? []).map(
     (entry) => entry.mediaType,
   );
   const label = contract.endpoint
     ? `${contract.endpoint.method} ${contract.endpoint.path}`
     : 'The operation';
-  return `${label} requires a request body${mediaTypes.length ? ` (${mediaTypes.join(', ')})` : ''}, and no documented JSON example supplies one, so no request was planned. Add a JSON example to the request body, or a manual contract with a request example.`;
+  return `${label} requires a request body${mediaTypes.length ? ` (${mediaTypes.join(', ')})` : ''}, and no request example or compatible documented JSON body supplies one, so no request was planned. Add a compatible JSON example or a request example that includes its body.`;
 }
 
 function hasHeader(headers: Record<string, string>, name: string): boolean {
@@ -287,10 +298,7 @@ function synthesizedParameterValues(
       if (parameter.required) return null;
       continue;
     }
-    if (
-      parameter.required &&
-      !['path', 'query', 'header', 'cookie'].includes(parameter.location ?? '')
-    )
+    if (parameter.required && !REQUEST_LOCATIONS.has(parameter.location ?? ''))
       return null;
     selected.set(parameter, value);
   }
@@ -614,19 +622,8 @@ function planVerificationCases(
   const synthesisBlocked = synthesizedBaselineBlocker(contract);
   if (synthesisBlocked)
     return { baseline: null, cases: [], blockedReason: synthesisBlocked };
-  const baseline = materialize(contract, contract.sampleRequests?.[0] ?? null);
-  if (!baseline)
-    return {
-      baseline: null,
-      cases: [],
-      blockedReason:
-        'Unable to construct a reproducible baseline request from documented evidence.',
-    };
-  const bodyBlocked = missingRequiredBody(contract, baseline);
-  if (bodyBlocked)
-    return { baseline: null, cases: [], blockedReason: bodyBlocked };
-
-  const documentedCases = (
+  const requiredBody = contract.requestBody?.required === true;
+  const candidates = (
     contract.sampleRequests?.length ? contract.sampleRequests : [null]
   ).map((sample, index) => ({
     id: `documented-example-${index + 1}`,
@@ -639,8 +636,20 @@ function planVerificationCases(
       description:
         'Published example should execute successfully and satisfy the documented generic success contract.',
     },
-    request: sample ? materialize(contract, sample) : baseline,
+    request: materialize(contract, sample),
   }));
+  const documentedCases = requiredBody
+    ? candidates.filter(({ request }) => requestHasBody(request))
+    : candidates;
+  const baseline = documentedCases[0]?.request;
+  if (!baseline)
+    return {
+      baseline: null,
+      cases: [],
+      blockedReason: requiredBody
+        ? missingRequiredBody(contract)
+        : 'Unable to construct a reproducible baseline request from documented evidence.',
+    };
 
   if (security?.status === 'negative-probe') {
     return {

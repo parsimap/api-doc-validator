@@ -165,6 +165,7 @@ export const inventorySchema: JsonSchema = {
                   'NO_REQUEST_BODY_EVIDENCE',
                   'PARAMETER_VALUE_UNKNOWN',
                   'OUTSIDE_REFERENCE_SOURCES',
+                  'REFERENCE_SOURCES_UNEXAMINED',
                 ],
               },
               reason: nonEmptyString,
@@ -195,7 +196,17 @@ export const inventorySchema: JsonSchema = {
               },
               disposition: { enum: ['list', 'do-not-plan', 'finding'] },
               membership: {
-                enum: ['inside-reference-set', 'outside-reference-set'],
+                enum: [
+                  'inside-reference-set',
+                  'outside-reference-set',
+                  'membership-unknown',
+                ],
+              },
+              unexaminedReferenceSourceIds: {
+                type: 'array',
+                minItems: 1,
+                uniqueItems: true,
+                items: nonEmptyString,
               },
             },
             additionalProperties: false,

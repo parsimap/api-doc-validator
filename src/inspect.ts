@@ -141,6 +141,8 @@ export const SUGGESTED_ACTIONS: Readonly<Record<string, string>> = {
     'Configure heading or table-column aliases so parameters and responses are recognized, or add an explicit contract file.',
   REQUEST_EXAMPLE_UNPARSED:
     'Provide a supported cURL, HTTPie, METHOD URL, or origin-bounded URL example; restrict html.requestExampleSelector; or create an adapter.',
+  REQUEST_EXAMPLE_CONDITIONAL:
+    'Document a fallback request as its own example if it should be validated on its own.',
   UNSUPPORTED_PARAMETER_TABLE_HEADERS:
     'Configure html.tableColumns aliases for the parameter table headers.',
   UNSUPPORTED_RESPONSE_TABLE_HEADERS:

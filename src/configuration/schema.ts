@@ -109,6 +109,18 @@ const sourceSchema = {
     maxPages: { type: 'integer', minimum: 1 },
     allow: stringList,
     deny: stringList,
+    coverage: {
+      type: 'object',
+      required: ['paths'],
+      properties: {
+        paths: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'string', pattern: '^/' },
+        },
+      },
+      additionalProperties: false,
+    },
     lineage: {
       type: 'array',
       items: {

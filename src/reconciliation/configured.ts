@@ -12,6 +12,7 @@ import { configuredSourceIdFor } from '../sources/configured.js';
 import type { ConfigurationIssue } from '../configuration/model.js';
 import type { ReconciliationResolution } from './planning.js';
 import type { ConfiguredOperationExistencePolicy } from './operation-existence.js';
+import { globPattern } from '../core/glob.js';
 
 export type ReconciliationStage = 'planning' | 'resolved';
 
@@ -40,14 +41,6 @@ export interface ReconciliationConfiguration {
 export const CONFIGURED_RULE_PREFIX = 'config:' as const;
 export const AMBIGUOUS_CONFIGURED_POLICY_RULE =
   'config:ambiguous-policy' as const;
-
-function globPattern(glob: string): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '.*')
-    .replace(/\?/g, '.');
-  return new RegExp(`^${escaped}$`);
-}
 
 function matches(
   policy: ConfiguredReconciliationPolicy,
