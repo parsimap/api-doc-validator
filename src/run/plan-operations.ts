@@ -13,7 +13,7 @@ import {
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
 import {
   declaredCoverage,
-  examinedSourceIds,
+  fullyExaminedSourceIds,
   findOperationSetConflicts,
   operationSupport,
   type OperationSetConflict,
@@ -119,8 +119,8 @@ export interface PlannedOperations extends CollectedEvidence {
   claimGroups: ClaimGroup[];
   sourceConflicts: SourceConflict[];
   operationSetConflicts: OperationSetConflict[];
-  /** Configured sources that were read; only these can show that an operation is missing. */
-  examinedSourceIds: string[];
+  /** Configured sources that can establish that an operation is missing. */
+  fullyExaminedSourceIds: string[];
   operationExistencePolicies: AppliedOperationExistencePolicy[];
   planningContracts: PlanningContractProjection[];
   coreArtifacts: CoreArtifactReferences;
@@ -182,6 +182,7 @@ export async function planOperations(
 ): Promise<PlannedOperations> {
   const {
     config,
+    acquisitions,
     extractionCapturedAt,
     extractionResults,
     manualContractResults,
@@ -291,8 +292,15 @@ export async function planOperations(
   const sourceConflicts = findSourceConflicts(claimGroups);
   const configuredSourceIds = config.sources.map((source) => source.id);
   const support = operationSupport(ledgerSnapshot, configuredSourceIds);
-  // Only sources that were read can show that an operation is missing from them.
-  const examined = examinedSourceIds(providerResults, configuredSourceIds);
+  const incompleteCrawls = new Set(
+    acquisitions
+      .filter(({ crawl }) => crawl.truncated || crawl.failures.length > 0)
+      .map(({ source }) => source.id),
+  );
+  const examined = fullyExaminedSourceIds(
+    providerResults,
+    configuredSourceIds.filter((id) => !incompleteCrawls.has(id)),
+  );
   const operationSetConflicts = findOperationSetConflicts(
     support,
     examined,
@@ -374,7 +382,7 @@ export async function planOperations(
     claimGroups,
     sourceConflicts,
     operationSetConflicts,
-    examinedSourceIds: examined,
+    fullyExaminedSourceIds: examined,
     operationExistencePolicies,
     planningContracts: publishedPlanningContracts,
     coreArtifacts,

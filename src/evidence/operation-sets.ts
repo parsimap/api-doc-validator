@@ -133,30 +133,28 @@ export function operationSupport(
 }
 
 /**
- * The configured sources whose absence can mean anything: those in the run with at least one
- * snapshot that was actually read. A source that could not be read (every snapshot `unavailable`),
- * and a source the run does not use, such as one left out with `--source`, was not examined, so not
- * finding an operation in it says nothing about the operation.
+ * The configured sources that can establish absence. Every snapshot must have complete operation
+ * discovery. Partial snapshots still contribute positive operation evidence through `operationSupport`.
  */
-export function examinedSourceIds(
+export function fullyExaminedSourceIds(
   results: ReadonlyArray<{
     configuredSourceId: string;
-    result: Pick<ExtractionResult, 'completeness'>;
+    result: Pick<ExtractionResult, 'completeness' | 'operationSetComplete'>;
   }>,
   configuredSourceIds: readonly string[],
 ): string[] {
-  const inRun = new Set(configuredSourceIds);
-  return [
-    ...new Set(
-      results
-        .filter(
-          (entry) =>
-            inRun.has(entry.configuredSourceId) &&
-            entry.result.completeness !== 'unavailable',
-        )
-        .map((entry) => entry.configuredSourceId),
-    ),
-  ].sort();
+  const completeness = new Map<string, boolean>();
+  for (const { configuredSourceId, result } of results) {
+    const complete =
+      result.operationSetComplete ?? result.completeness === 'complete';
+    completeness.set(
+      configuredSourceId,
+      completeness.get(configuredSourceId) !== false && complete,
+    );
+  }
+  return [...new Set(configuredSourceIds)]
+    .filter((id) => completeness.get(id) === true)
+    .sort();
 }
 
 /** The coverage each configured source declares, by source ID. */
@@ -193,19 +191,17 @@ function coverageMatchers(
 
 /**
  * Records operations present in only a subset of the compared configured sources, classified by
- * how each missing source differs (see `OperationSetDifferenceKind`). Callers compare the examined
- * sources (see `examinedSourceIds`), so a source that could not be read is not reported as missing
- * an operation. One entry is recorded per operation and kind.
+ * how each missing source differs (see `OperationSetDifferenceKind`). Supporting sources may have
+ * partial results. Only fully examined sources can be reported as missing an operation.
  */
 export function findOperationSetConflicts(
   support: readonly OperationSupport[],
-  configuredSourceIds: readonly string[],
+  fullyExaminedIds: readonly string[],
   coverage: ReadonlyMap<string, readonly string[]> = new Map(),
 ): OperationSetConflict[] {
   const covers = coverageMatchers(coverage);
-  const compared = [...new Set(configuredSourceIds)].sort();
-  if (compared.length < 2) return [];
-  const comparedSet = new Set(compared);
+  const compared = [...new Set(fullyExaminedIds)].sort();
+  if (!compared.length) return [];
   // The operations each compared source identifies.
   const bySource = new Map(compared.map((id) => [id, [] as string[]]));
   for (const operation of support)
@@ -243,14 +239,8 @@ export function findOperationSetConflicts(
     };
   };
   return support.flatMap((operation) => {
-    const supportingSourceIds = operation.sourceIds.filter((sourceId) =>
-      comparedSet.has(sourceId),
-    );
-    if (
-      supportingSourceIds.length === 0 ||
-      supportingSourceIds.length === compared.length
-    )
-      return [];
+    const supportingSourceIds = operation.sourceIds;
+    if (!supportingSourceIds.length) return [];
     const supporting = new Set(supportingSourceIds);
     const byKind = new Map<
       OperationSetDifferenceKind,

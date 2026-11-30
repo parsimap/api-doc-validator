@@ -614,13 +614,13 @@ block it. A configured manual-contract source can put an operation inside the un
 manual override is not a configured source, so an operation identified only by that override is
 outside every reference union.
 
-Absence counts only in a reference source that was examined: one that is part of the run and has at
-least one snapshot that was read. When no examined reference identifies an operation but some
-reference could not be examined (its document was unavailable, or `--source` left it out), the
-membership is `membership-unknown` and `inventory.json` lists `unexaminedReferenceSourceIds`.
+Absence counts only after complete operation discovery. Partial results still identify operations
+they contain. When no reference identifies an operation and discovery was incomplete for any
+reference, including unavailable or deselected references, its membership is `membership-unknown`
+and `inventory.json` lists `unexaminedReferenceSourceIds`.
 `do-not-plan` then withholds the operation with a `REFERENCE_SOURCES_UNEXAMINED` planning block that
 names those sources; `finding` raises no finding, because nothing shows the operation is missing.
-Operation-set conflicts are likewise computed across examined sources only. Reference membership uses the same route shape, so a reference that documents `GET /orders/{id}` puts an observed `GET /orders/{orderId}` inside the set.
+Operation-set conflicts likewise report absence only for fully examined sources. Reference membership uses the same route shape, so a reference that documents `GET /orders/{id}` puts an observed `GET /orders/{orderId}` inside the set.
 
 - `match` narrows by `subject` (glob over the subject ID), `operation` (glob over the operation ID), `kind`, and `property`.
 - `prefer` names configured source IDs and/or evidence modalities (`declared`, `observed`, `decided`, `derived`).

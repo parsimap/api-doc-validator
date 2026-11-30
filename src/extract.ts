@@ -3,7 +3,7 @@ import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace, safeJsonParse, unique } from './util.js';
 import { parseRequestBlock } from './request-parser.js';
-import { canonicalOperationPath } from './evidence/identity.js';
+import { canonicalJson, canonicalOperationPath } from './evidence/identity.js';
 import {
   labelledAllowedValues,
   labelledDefault,
@@ -16,6 +16,7 @@ import {
 } from './html-sections.js';
 import {
   normalizeDocumentedValue,
+  documentedArrayItemType,
   normalizeTableType,
 } from './value-normalization.js';
 import { structuredFieldReaders } from './structured-fields.js';
@@ -535,9 +536,16 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         description,
         allowedCell?.code ?? [],
       );
+      const type = normalizeTableType(get('type')?.text);
+      // Tables read item types with the same vocabulary as semantic sections (`integer[]`).
+      const itemsType =
+        type === 'array'
+          ? documentedArrayItemType(normalizeWhitespace(get('type')?.text))
+          : undefined;
       params.push({
         name,
-        type: normalizeTableType(get('type')?.text),
+        type,
+        ...(itemsType ? { itemsType } : {}),
         required: parseRequired(
           requiredCell?.text,
           (() => {
@@ -1166,15 +1174,22 @@ function extractExamples(
   requests: RequestExample[];
   responses: ResponseExample[];
   unparsedRequestCommands: Map<number, number[]>;
+  conditionalRequestCommands: Map<number, number[]>;
 } {
   const requests: RequestExample[] = [];
   const responses: ResponseExample[] = [];
   const unparsedRequestCommands = new Map<number, number[]>();
+  const conditionalRequestCommands = new Map<number, number[]>();
   for (const block of codeBlocks) {
     const parsedBlock =
       block.requestCandidate === false
-        ? { requests: [], unparsedCommands: [] }
+        ? { requests: [], unparsedCommands: [], conditionalCommands: [] }
         : parseRequestBlock(block.text, { apiBaseUrl });
+    if (parsedBlock.conditionalCommands.length)
+      conditionalRequestCommands.set(
+        block.index,
+        parsedBlock.conditionalCommands,
+      );
     if (parsedBlock.requests.length) {
       if (parsedBlock.unparsedCommands.length)
         unparsedRequestCommands.set(block.index, parsedBlock.unparsedCommands);
@@ -1206,9 +1221,24 @@ function extractExamples(
     }
   }
   return {
-    requests: uniqueBy(requests, (r) => `${r.method} ${r.url}`),
+    // A request's identity is the whole request: examples that differ only in a header or the
+    // body document different requests.
+    requests: uniqueBy(requests, (r) =>
+      canonicalJson({
+        method: r.method,
+        url: r.url,
+        headers: Object.fromEntries(
+          Object.entries(r.headers ?? {}).map(([name, value]) => [
+            name.toLowerCase(),
+            value,
+          ]),
+        ),
+        body: r.body ?? null,
+      }),
+    ),
     responses,
     unparsedRequestCommands,
+    conditionalRequestCommands,
   };
 }
 
@@ -1803,6 +1833,12 @@ export function extractPreparedDocumentationPage(
               unparsedRequestCommands: examples.unparsedRequestCommands.get(
                 b.index,
               ),
+            }
+          : {}),
+        ...(examples.conditionalRequestCommands.has(b.index)
+          ? {
+              conditionalRequestCommands:
+                examples.conditionalRequestCommands.get(b.index),
             }
           : {}),
       })),

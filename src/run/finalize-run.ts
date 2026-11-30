@@ -81,7 +81,7 @@ export async function finalizeRun(
   const configuredSourceIds = config.sources.map((source) => source.id);
   const operationSetConflicts = findOperationSetConflicts(
     operationSupport(ledgerSnapshot, configuredSourceIds),
-    planned.examinedSourceIds,
+    planned.fullyExaminedSourceIds,
     declaredCoverage(config.sources),
   );
   const resolvedPolicy = configuredPolicyResolver(

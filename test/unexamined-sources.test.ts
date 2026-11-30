@@ -15,14 +15,15 @@ const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 // an operation is missing from it.
 test('unavailable or excluded reference sources make membership unknown rather than absent', async (t) => {
   let referenceStatus = 200;
+  let referenceMode: 'same' | 'partial' | 'different' = 'same';
   let origin = '';
-  const spec = () =>
+  const spec = (mode: typeof referenceMode) =>
     JSON.stringify({
       openapi: '3.0.3',
       info: { title: 'Existing', version: '1' },
       servers: [{ url: origin }],
       paths: {
-        '/existing': {
+        [mode === 'same' ? '/existing' : '/known']: {
           get: {
             parameters: [
               {
@@ -32,7 +33,18 @@ test('unavailable or excluded reference sources make membership unknown rather t
                 example: 'x',
               },
             ],
-            responses: { '200': { description: 'ok' } },
+            responses: {
+              '200': {
+                description: 'ok',
+                ...(mode === 'partial'
+                  ? {}
+                  : {
+                      content: {
+                        'application/json': { schema: { type: 'object' } },
+                      },
+                    }),
+              },
+            },
           },
         },
       },
@@ -44,12 +56,12 @@ test('unavailable or excluded reference sources make membership unknown rather t
       response.writeHead(referenceStatus, {
         'content-type': 'application/json',
       });
-      response.end(referenceStatus === 200 ? spec() : '{}');
+      response.end(referenceStatus === 200 ? spec(referenceMode) : '{}');
       return;
     }
     if (url.pathname === '/specs/observed.json') {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(spec());
+      response.end(spec('same'));
       return;
     }
     apiRequests.push(url.pathname);
@@ -77,6 +89,7 @@ test('unavailable or excluded reference sources make membership unknown rather t
             id: 'reference',
             kind: 'openapi/document',
             location: `${origin}/specs/reference.json`,
+            coverage: { paths: ['/*'] },
           },
           {
             id: 'observed',
@@ -113,6 +126,10 @@ test('unavailable or excluded reference sources make membership unknown rather t
     const conflicts = await read('source-conflicts.json');
     return {
       operation,
+      known: inventory.operations.find(
+        (entry: Record<string, unknown>) =>
+          entry.operationId === 'operation:get:/known',
+      ),
       operationSetConflicts: conflicts.operationSetConflicts,
       requests: [...apiRequests],
     };
@@ -154,4 +171,44 @@ test('unavailable or excluded reference sources make membership unknown rather t
     'REFERENCE_SOURCES_UNEXAMINED',
   );
   assert.deepEqual(excluded.requests, []);
+
+  referenceMode = 'partial';
+  const partial = await run('partial');
+  assert.equal(
+    partial.operation.operationExistencePolicy.membership,
+    'membership-unknown',
+  );
+  assert.equal(
+    partial.operation.planningBlock?.code,
+    'REFERENCE_SOURCES_UNEXAMINED',
+  );
+  assert.equal(
+    partial.known.operationExistencePolicy.membership,
+    'inside-reference-set',
+  );
+  assert.ok(!partial.requests.includes('/existing'));
+  assert.ok(
+    !partial.operationSetConflicts.some(
+      (entry: { missingSourceIds: string[] }) =>
+        entry.missingSourceIds.includes('reference'),
+    ),
+  );
+
+  referenceMode = 'different';
+  const complete = await run('complete-absence');
+  assert.equal(
+    complete.operation.operationExistencePolicy.membership,
+    'outside-reference-set',
+  );
+  assert.equal(
+    complete.operation.planningBlock?.code,
+    'OUTSIDE_REFERENCE_SOURCES',
+  );
+  assert.ok(
+    complete.operationSetConflicts.some(
+      (entry: { kind: string; missingSourceIds: string[] }) =>
+        entry.kind === 'missing-in-coverage' &&
+        entry.missingSourceIds.includes('reference'),
+    ),
+  );
 });

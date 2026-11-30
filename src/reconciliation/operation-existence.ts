@@ -20,16 +20,15 @@ export interface AppliedOperationExistencePolicy {
   referenceSourceIds: string[];
   disposition: OperationExistenceDisposition;
   membership: ReferenceMembership;
-  /** Reference sources that could not be examined, when membership is unknown. */
+  /** Reference sources that could not be fully examined, when membership is unknown. */
   unexaminedReferenceSourceIds?: string[];
   supportingSourceIds: string[];
   evidenceIds: string[];
 }
 
 /**
- * Whether an operation is in the reference set. It is inside when an examined reference identifies
- * it, outside when every reference was examined and none does, and unknown when no examined reference
- * identifies it but some reference could not be examined.
+ * An operation is inside the reference set when any reference identifies it. Absence is conclusive
+ * only once every reference was fully examined.
  */
 export type ReferenceMembership =
   'inside-reference-set' | 'outside-reference-set' | 'membership-unknown';
@@ -37,19 +36,19 @@ export type ReferenceMembership =
 /**
  * Applies the single configured operation-existence policy. Several reference sources form a
  * union: support from any one of them puts an operation inside the reference set. Absence counts
- * only for references that were examined; `examined` defaults to every reference source.
+ * only for fully examined references. `fullyExamined` defaults to every reference source.
  */
 export function operationExistenceDecisions(
   policies: readonly ConfiguredOperationExistencePolicy[] | undefined,
   operationIds: readonly string[],
   support: readonly OperationSupport[],
-  examined?: readonly string[],
+  fullyExamined?: readonly string[],
 ): AppliedOperationExistencePolicy[] {
   const policy = policies?.[0];
   if (!policy) return [];
   const referenceSourceIds = [...new Set(policy.referenceSources)].sort();
   const references = new Set(referenceSourceIds);
-  const examinedSet = new Set(examined ?? referenceSourceIds);
+  const examinedSet = new Set(fullyExamined ?? referenceSourceIds);
   const unexamined = referenceSourceIds.filter(
     (sourceId) => !examinedSet.has(sourceId),
   );
@@ -111,7 +110,7 @@ export function applyOperationExistencePlanningPolicy(
       decision.membership === 'membership-unknown'
         ? {
             code: 'REFERENCE_SOURCES_UNEXAMINED',
-            reason: `No examined reference source configured by ${decision.ruleId} identifies ${decision.operationId}, and ${(decision.unexaminedReferenceSourceIds ?? []).join(', ')} could not be examined in this run, so its membership is unknown; it remains listed, but no request was planned.`,
+            reason: `No reference source configured by ${decision.ruleId} identifies ${decision.operationId}. Operation discovery was incomplete for ${(decision.unexaminedReferenceSourceIds ?? []).join(', ')}, so its membership is unknown; it remains listed, but no request was planned.`,
             identifiedBy: decision.supportingSourceIds,
           }
         : {

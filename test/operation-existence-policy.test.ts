@@ -7,7 +7,7 @@ import {
 } from '../src/reconciliation/operation-existence.js';
 import { validateReconciliationConfiguration } from '../src/reconciliation/configured.js';
 import {
-  examinedSourceIds,
+  fullyExaminedSourceIds,
   findOperationSetConflicts,
 } from '../src/evidence/operation-sets.js';
 import { buildInventory } from '../src/output/run-artifacts.js';
@@ -200,7 +200,10 @@ test('membership is unknown when no examined reference identifies an operation b
     unknown,
   ).planningBlock;
   assert.equal(block?.code, 'REFERENCE_SOURCES_UNEXAMINED');
-  assert.match(block?.reason ?? '', /spec could not be examined/);
+  assert.match(
+    block?.reason ?? '',
+    /Operation discovery was incomplete for spec/,
+  );
   // An unknown membership is not evidence of a missing operation, so it raises no finding.
   assert.equal(
     operationExistenceFinding({ ...unknown, disposition: 'finding' }),
@@ -208,22 +211,37 @@ test('membership is unknown when no examined reference identifies an operation b
   );
 });
 
-test('operation sets are compared only across examined sources (#188)', () => {
+test('only fully examined sources can establish missing operations (#188)', () => {
   assert.deepEqual(
-    examinedSourceIds(
+    fullyExaminedSourceIds(
       [
-        { configuredSourceId: 'docs', result: { completeness: 'partial' } },
+        { configuredSourceId: 'docs', result: { completeness: 'complete' } },
+        {
+          configuredSourceId: 'collection',
+          result: { completeness: 'complete' },
+        },
+        {
+          configuredSourceId: 'collection',
+          result: { completeness: 'partial' },
+        },
         {
           configuredSourceId: 'reference',
           result: { completeness: 'unavailable' },
         },
         { configuredSourceId: 'gone', result: { completeness: 'complete' } },
       ],
-      ['docs', 'reference'],
+      ['docs', 'collection', 'reference'],
     ),
     ['docs'],
   );
-  assert.deepEqual(findOperationSetConflicts(support, ['docs']), []);
+  assert.deepEqual(
+    findOperationSetConflicts(support, ['docs']).map((entry) => [
+      entry.operationId,
+      entry.supportingSourceIds,
+      entry.missingSourceIds,
+    ]),
+    [['operation:post:/collection-only', ['collection'], ['docs']]],
+  );
 });
 
 // #188 review: reference membership uses the same route identity as difference reporting.
