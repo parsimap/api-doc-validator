@@ -742,3 +742,86 @@ test('sensitive parameter value-field matching is exact and covers every support
     prefixExample: 'visible-prefix',
   });
 });
+
+test('a redacted value ends where the syntax around it closes (#169)', () => {
+  const cases: Array<[string, string]> = [
+    [
+      'See [docs](https://api.example.test/x?token=abc). Next',
+      'See [docs](https://api.example.test/x?token=%5BREDACTED%5D). Next',
+    ],
+    [
+      'See [docs](https://api.example.test/x?token=abc), then',
+      'See [docs](https://api.example.test/x?token=%5BREDACTED%5D), then',
+    ],
+    [
+      '(see https://api.example.test/x?token=abc).',
+      '(see https://api.example.test/x?token=%5BREDACTED%5D).',
+    ],
+    [
+      '(see https://api.example.test/x?token=abc)!',
+      '(see https://api.example.test/x?token=%5BREDACTED%5D)!',
+    ],
+    // The same rule for every enclosure: the value ends at the matching closer, nested brackets included.
+    [
+      '[d](https://api.example.test/x?token=a(b)c) ok',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D) ok',
+    ],
+    [
+      '<https://api.example.test/x?token=abc>.',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>.',
+    ],
+    [
+      '`https://api.example.test/x?token=abc`.',
+      '`https://api.example.test/x?token=%5BREDACTED%5D`.',
+    ],
+    ['token=abc.', 'token=%5BREDACTED%5D.'],
+  ];
+  for (const [input, expected] of cases)
+    assert.equal(redactString(input, []), expected, input);
+  // `)` followed by more value text is still part of the value.
+  for (const input of [
+    'https://api.example.test/x?token=ab).cd for',
+    'https://api.example.test/x?token=ab).cd',
+  ])
+    assert.doesNotMatch(redactString(input, []), /ab|cd/, input);
+});
+
+// #169 review: a closer inside the credential must not end the value early.
+test('a closer followed by more token text is part of the redacted value (#169)', () => {
+  const cases: Array<[string, string]> = [
+    [
+      '"https://api.example.test/x?token=ab"cd"',
+      '"https://api.example.test/x?token=%5BREDACTED%5D"',
+    ],
+    [
+      '<https://api.example.test/x?token=ab>cd>',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>',
+    ],
+    [
+      '[d](https://api.example.test/x?token=ab)cd) ok',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D) ok',
+    ],
+    [
+      '[d](https://api.example.test/x?token=ab)/cd). Next',
+      '[d](https://api.example.test/x?token=%5BREDACTED%5D). Next',
+    ],
+    [
+      '<https://api.example.test/x?token=ab>=cd>. Next',
+      '<https://api.example.test/x?token=%5BREDACTED%5D>. Next',
+    ],
+    [
+      '`https://api.example.test/x?token=ab`cd`.',
+      '`https://api.example.test/x?token=%5BREDACTED%5D`.',
+    ],
+    // The actual closer is still kept when it is followed by structure or prose.
+    [
+      '{"url":"https://api.example.test/x?token=abc","next":1}',
+      '{"url":"https://api.example.test/x?token=%5BREDACTED%5D","next":1}',
+    ],
+  ];
+  for (const [input, expected] of cases) {
+    const output = redactString(input, []);
+    assert.equal(output, expected, input);
+    assert.doesNotMatch(output, /ab|cd/, input);
+  }
+});
