@@ -16,6 +16,7 @@ import {
 } from './html-sections.js';
 import {
   normalizeDocumentedValue,
+  documentedArrayItemType,
   normalizeTableType,
 } from './value-normalization.js';
 import { structuredFieldReaders } from './structured-fields.js';
@@ -535,9 +536,16 @@ function tableParameters(tables: ParsedTable[]): ParameterContract[] {
         description,
         allowedCell?.code ?? [],
       );
+      const type = normalizeTableType(get('type')?.text);
+      // Tables read item types with the same vocabulary as semantic sections (`integer[]`).
+      const itemsType =
+        type === 'array'
+          ? documentedArrayItemType(normalizeWhitespace(get('type')?.text))
+          : undefined;
       params.push({
         name,
-        type: normalizeTableType(get('type')?.text),
+        type,
+        ...(itemsType ? { itemsType } : {}),
         required: parseRequired(
           requiredCell?.text,
           (() => {

@@ -320,6 +320,7 @@ function withoutAssignments(command: string): string {
  */
 function representableConditions(sequence: readonly ShellCommand[]): boolean[] {
   let guardIsRequest = false;
+  let previousRunnable = false;
   return sequence.map((entry) => {
     const isRequest = REQUEST_COMMAND_RE.test(
       withoutAssignments(entry.command),
@@ -327,14 +328,18 @@ function representableConditions(sequence: readonly ShellCommand[]): boolean[] {
     const assignmentOnly = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s*)+$/.test(
       entry.command,
     );
-    const representable =
-      entry.condition === 'always' ||
-      (entry.condition === 'on-success' && guardIsRequest);
-    guardIsRequest = entry.piped
-      ? guardIsRequest || isRequest
-      : assignmentOnly
-        ? guardIsRequest
-        : isRequest;
+    const representable = entry.piped
+      ? previousRunnable
+      : entry.condition === 'always' ||
+        (entry.condition === 'on-success' && guardIsRequest);
+    previousRunnable = representable;
+    if (representable) {
+      guardIsRequest =
+        isRequest || (guardIsRequest && Boolean(entry.piped || assignmentOnly));
+    } else if (entry.condition === 'on-success' && !entry.piped) {
+      guardIsRequest = false;
+    }
+    // A fallback does not replace the guard on the successful path through an OR-list.
     return representable;
   });
 }

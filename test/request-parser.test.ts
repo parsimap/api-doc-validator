@@ -582,6 +582,18 @@ test('a request after && runs only when its guard is a request in the same workf
     [0],
   ]);
   assert.deepEqual(
+    urls(
+      'false && curl https://api.example.test/first && curl https://api.example.test/second; curl https://api.example.test/independent',
+    ),
+    [['https://api.example.test/independent'], [0, 1]],
+  );
+  assert.deepEqual(
+    urls(
+      'false && curl https://api.example.test/first | curl https://api.example.test/piped && curl https://api.example.test/second',
+    ),
+    [[], [0, 1, 2]],
+  );
+  assert.deepEqual(
     urls('test -f cache.json && curl https://api.example.test/maybe'),
     [[], [0]],
   );
