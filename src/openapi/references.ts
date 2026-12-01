@@ -2,14 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import $RefParser, {
-  JSONParserErrorGroup,
-  ResolverError,
   type $Refs,
   type FileInfo,
 } from '@apidevtools/json-schema-ref-parser';
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import type { OpenApiDocumentSet } from '../sources/contracts.js';
 import { parseDocumentText } from './document.js';
+import { reportRefErrors } from './reference-errors.js';
 
 export type ExternalReferenceMode = 'none' | 'same-location' | 'allow-list';
 
@@ -390,25 +389,7 @@ export async function loadDocumentSet(
         },
       } as never,
     )
-    .catch((error: unknown) => {
-      if (!(error instanceof JSONParserErrorGroup)) throw error;
-      // The parser rejects these references before the guard resolver receives them.
-      for (const failure of error.errors) {
-        if (
-          !(failure instanceof ResolverError) ||
-          !isUrl(failure.source) ||
-          !failure.message.startsWith('Cannot resolve local file "')
-        )
-          continue;
-        const reference = locator(failure.source);
-        diagnostic(
-          'OPENAPI_EXTERNAL_REFERENCE_BLOCKED',
-          `External reference in ${reference} was not loaded: a remote specification cannot reference local files.`,
-          reference,
-          'Inline the referenced definitions or use a permitted remote location.',
-        );
-      }
-    });
+    .catch((error: unknown) => reportRefErrors(error, diagnostic, locator));
 
   if (policy.external === 'none') {
     for (const reference of collectExternalReferences(rootValue)) {
