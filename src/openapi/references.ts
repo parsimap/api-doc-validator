@@ -8,6 +8,7 @@ import $RefParser, {
 import type { ExtractionDiagnostic } from '../evidence/model.js';
 import type { OpenApiDocumentSet } from '../sources/contracts.js';
 import { parseDocumentText } from './document.js';
+import { reportRefErrors } from './reference-errors.js';
 
 export type ExternalReferenceMode = 'none' | 'same-location' | 'allow-list';
 
@@ -388,10 +389,7 @@ export async function loadDocumentSet(
         },
       } as never,
     )
-    .catch((error: unknown) => {
-      // continueOnError collects per-document failures; they are already diagnosed by the guard.
-      if (!(error instanceof Error && 'errors' in error)) throw error;
-    });
+    .catch((error: unknown) => reportRefErrors(error, diagnostic, locator));
 
   if (policy.external === 'none') {
     for (const reference of collectExternalReferences(rootValue)) {
