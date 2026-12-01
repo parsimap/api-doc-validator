@@ -1,13 +1,8 @@
 import type { ErrorObject } from 'ajv/dist/2020.js';
 import { compileSchema } from '../core/schema-validator.js';
-import {
-  HEADING_ROLES,
-  STRUCTURED_FIELD_READERS,
-  PARAMETER_COLUMN_ROLES,
-  RESPONSE_COLUMN_ROLES,
-  TABLE_SELECTOR_ROLES,
-  type ConfigurationIssue,
-} from './model.js';
+import type { ConfigurationIssue } from './model.js';
+import { htmlSettingsSchema } from './html-schema.js';
+export { htmlSettingsSchema } from './html-schema.js';
 import { readinessConfigurationSchema } from './readiness.js';
 import { reconciliationSchema } from './reconciliation-schema.js';
 export { reconciliationSchema } from './reconciliation-schema.js';
@@ -17,63 +12,6 @@ const stringList = {
   items: { type: 'string', minLength: 1 },
 } as const;
 const nonEmptyString = { type: 'string', minLength: 1 } as const;
-
-function aliasMap(roles: readonly string[]) {
-  return {
-    type: 'object',
-    properties: Object.fromEntries(roles.map((role) => [role, stringList])),
-    additionalProperties: false,
-  } as const;
-}
-
-function selectorMap(roles: readonly string[]) {
-  return {
-    type: 'object',
-    properties: Object.fromEntries(roles.map((role) => [role, nonEmptyString])),
-    additionalProperties: false,
-  } as const;
-}
-
-export const htmlSettingsSchema = {
-  type: 'object',
-  properties: {
-    contentSelector: nonEmptyString,
-    endpointSelector: nonEmptyString,
-    ignoreSelectors: stringList,
-    headings: aliasMap(HEADING_ROLES),
-    tableColumns: aliasMap(PARAMETER_COLUMN_ROLES),
-    responseTableColumns: aliasMap(RESPONSE_COLUMN_ROLES),
-    selectors: {
-      type: 'object',
-      properties: {
-        sections: selectorMap(HEADING_ROLES),
-        tables: selectorMap(TABLE_SELECTOR_ROLES),
-        columns: {
-          type: 'object',
-          properties: {
-            parameters: selectorMap(PARAMETER_COLUMN_ROLES),
-            responseFields: selectorMap(RESPONSE_COLUMN_ROLES),
-          },
-          additionalProperties: false,
-        },
-      },
-      additionalProperties: false,
-    },
-    requestExampleSelector: nonEmptyString,
-    responseExampleSelector: nonEmptyString,
-    attributes: {
-      type: 'object',
-      properties: { method: nonEmptyString, path: nonEmptyString },
-      additionalProperties: false,
-    },
-    structuredFields: {
-      type: 'array',
-      items: { enum: [...STRUCTURED_FIELD_READERS] },
-      uniqueItems: true,
-    },
-  },
-  additionalProperties: false,
-} as const;
 
 export const profileSchema = {
   type: 'object',
@@ -301,6 +239,11 @@ export const configurationFileSchema = {
           },
         },
       },
+      additionalProperties: false,
+    },
+    redaction: {
+      type: 'object',
+      properties: { sensitiveNames: stringList },
       additionalProperties: false,
     },
     manualOverrides: {

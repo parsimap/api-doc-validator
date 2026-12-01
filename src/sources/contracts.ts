@@ -7,7 +7,11 @@ import type {
   ExtractionDiagnostic,
   ExtractionResult,
 } from '../evidence/model.js';
-import type { HtmlExtractionSettings } from '../configuration/model.js';
+import type {
+  HtmlExtractionSettings,
+  ResolvedSourceConfig,
+} from '../configuration/model.js';
+import type { CredentialLocations } from '../evidence/credentials.js';
 import type { ConfiguredSourceReference } from './configured.js';
 import type { ManualContractDocument } from '../contracts/manual-contract.js';
 import type { OpenApiVersion } from '../openapi/document.js';
@@ -112,14 +116,30 @@ export interface EvidenceProviderContext {
   capturedAt: string;
 }
 
+export interface EvidenceProviderResult extends ExtractionResult {
+  /** Literal credentials acquired by an operation-target provider, for redaction only. */
+  runtimeSecrets?: string[];
+}
+
 export interface EvidenceProvider {
   name: string;
   version: string;
+  /** Wait for merged operation targets and contribute evidence to those operations. */
+  requiresOperationTargets?: true;
   canHandle(input: SourceInput): boolean | Confidence;
   extract(
     input: SourceInput,
     context: EvidenceProviderContext,
-  ): Promise<ExtractionResult>;
+  ): Promise<EvidenceProviderResult>;
+}
+
+/** Built-in sources that need format-specific acquisition before matching operations. */
+export interface ConfiguredOperationProvider extends EvidenceProvider {
+  requiresOperationTargets: true;
+  prepareOperationSource(
+    source: ResolvedSourceConfig,
+    credentialLocations: CredentialLocations,
+  ): Promise<SourceInput>;
 }
 
 export interface SelectedHandler<T> {

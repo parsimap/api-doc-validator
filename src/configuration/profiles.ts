@@ -227,6 +227,13 @@ export function mergeHtmlSettings(
         ? { ...(base.attributes ?? {}), ...(override.attributes ?? {}) }
         : undefined,
     structuredFields: override.structuredFields ?? base.structuredFields,
+    structuredFieldSelectors:
+      base.structuredFieldSelectors || override.structuredFieldSelectors
+        ? {
+            ...base.structuredFieldSelectors,
+            ...override.structuredFieldSelectors,
+          }
+        : undefined,
   };
   return Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined),
@@ -339,6 +346,26 @@ function validateRoleSelectors(
   );
 }
 
+function validateStructuredSelectors(
+  settings: HtmlExtractionSettings,
+  path: string,
+): ConfigurationIssue[] {
+  const issues: ConfigurationIssue[] = [];
+  for (const [group, selectors] of Object.entries(
+    settings.structuredFieldSelectors ?? {},
+  )) {
+    for (const [role, selector] of Object.entries(selectors)) {
+      if (typeof selector !== 'string') continue;
+      const issue = selectorIssue(
+        selector,
+        `${path}.structuredFieldSelectors.${group}.${role}`,
+      );
+      if (issue) issues.push(issue);
+    }
+  }
+  return issues;
+}
+
 export function validateHtmlSettings(
   settings: HtmlExtractionSettings | undefined,
   path: string,
@@ -362,6 +389,7 @@ export function validateHtmlSettings(
     if (issue) issues.push(issue);
   }
   issues.push(...validateRoleSelectors(settings, path));
+  issues.push(...validateStructuredSelectors(settings, path));
   for (const [key, attribute] of Object.entries(settings.attributes ?? {})) {
     if (!/^[A-Za-z_][\w.:-]*$/.test(attribute))
       issues.push({

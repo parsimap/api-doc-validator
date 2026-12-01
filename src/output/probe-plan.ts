@@ -1,9 +1,10 @@
+import type { RedactionPolicy } from '../redact.js';
 import path from 'node:path';
 import {
   verificationCaseSafety,
   type ExecutionBlockCode,
 } from '../execution-safety.js';
-import { collectSecrets, redactUrl } from '../redact.js';
+import { collectRedactionPolicy, redactUrl } from '../redact.js';
 import type {
   JsonValue,
   MaterializedRequest,
@@ -101,7 +102,7 @@ export interface ProbePlanArtifact {
 
 function plannedRequest(
   request: MaterializedRequest,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): PlannedRequest {
   return {
     method: request.method,
@@ -114,7 +115,7 @@ function plannedRequest(
 function plannedCase(
   testCase: VerificationCase,
   config: ResolvedValidatorConfig,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): PlannedCase {
   const safety = verificationCaseSafety(testCase, config);
   const parameter =
@@ -178,7 +179,7 @@ export function buildProbePlanArtifact(
   plan: ProbePlan,
   config: ResolvedValidatorConfig,
 ): ProbePlanArtifact {
-  const secrets = collectSecrets(config);
+  const secrets = collectRedactionPolicy(config);
   const cases = plan.cases.map((testCase) =>
     plannedCase(testCase, config, secrets),
   );
@@ -241,7 +242,7 @@ export async function writeProbePlan(
   await writeJson(
     path.join(config.outputDir, ...reference.split('/')),
     artifact,
-    collectSecrets(config),
+    collectRedactionPolicy(config),
   );
   return reference;
 }

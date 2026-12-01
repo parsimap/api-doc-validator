@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { EndpointContractProjection } from '../contracts/model.js';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import type {
   Execution,
   JsonValue,
@@ -339,7 +339,7 @@ export async function writeResponseCatalog(
   await writeJson(
     path.join(config.outputDir, ...reference.split('/')),
     artifact,
-    collectSecrets(config),
+    collectRedactionPolicy(config),
   );
   return reference;
 }

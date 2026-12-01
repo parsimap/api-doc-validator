@@ -10,10 +10,14 @@ import {
   defineEvidenceProvider,
   type DocumentationAdapterDefinition,
   type EvidenceProviderDefinition,
+  type Endpoint,
   type ExtractionResult,
   type PluginContributions,
 } from '../src/index.js';
 import { registerConfiguredSources } from '../src/acquisition.js';
+import { loadConfig } from '../src/config.js';
+import { collectEvidence } from '../src/run/collect-evidence.js';
+import { planOperations } from '../src/run/plan-operations.js';
 import type { ResolvedSourceConfig } from '../src/configuration/model.js';
 import { EvidenceLedger } from '../src/evidence/ledger.js';
 import { PluginDiagnostics } from '../src/plugins/diagnostics.js';
@@ -438,6 +442,69 @@ async function catalogSource(text: string): Promise<ResolvedSourceConfig> {
     provider: 'acme-catalog',
   };
 }
+
+test('a configured plugin consumes merged operation targets and returns secrets separately (#182)', async (t) => {
+  const pluginSource = await catalogSource('request collection');
+  const dir = path.dirname(pluginSource.location);
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const manual = path.join(dir, 'manual.json');
+  const configPath = path.join(dir, 'config.json');
+  const outputDir = path.join(dir, 'out');
+  await fs.writeFile(
+    manual,
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [{ endpoint: { method: 'GET', path: '/items/{id}' } }],
+    }),
+  );
+  await fs.writeFile(
+    configPath,
+    JSON.stringify({
+      sources: [{ id: 'manual', kind: 'manual/contract', location: manual }],
+      apiBaseUrl: 'https://api.example.test',
+      outputDir,
+      dryRun: true,
+    }),
+  );
+  const config = await loadConfig(configPath);
+  config.sources.push(pluginSource);
+  const calls: Endpoint[][] = [];
+  const secret = 'fixture-collection-secret';
+  const provider = catalogProvider({
+    requiresOperationTargets: true,
+    async extract(input, context) {
+      assert.ok(input.document && input.operationTargets);
+      calls.push(input.operationTargets);
+      assert.equal(input.document.text, 'request collection');
+      const { method, path } = input.operationTargets[0];
+      const result = await catalogProvider().extract(
+        {
+          ...input,
+          document: { ...input.document, text: `${method} ${path}` },
+        },
+        context,
+      );
+      return { ...result, operationCandidates: [], runtimeSecrets: [secret] };
+    },
+  });
+  const { extensions } = registryWith({ evidenceProviders: [provider] });
+  config.extensions = extensions;
+  const collected = await collectEvidence(config, extensions, () => {});
+  assert.equal(calls.length, 0);
+  const planned = await planOperations(collected, () => {});
+  assert.deepEqual(calls, [[{ method: 'GET', path: '/items/{id}' }]]);
+  const entry = planned.providerResults.find(
+    (result) => result.configuredSourceId === pluginSource.id,
+  );
+  assert.ok(entry?.result.evidence.length);
+  assert.ok(
+    entry.result.evidence.every(
+      (item) => item.subject.operationId === 'operation:get:/items/{id}',
+    ),
+  );
+  assert.equal(Object.hasOwn(entry.result, 'runtimeSecrets'), false);
+  assert.ok(config.runtimeSecrets?.has(secret));
+});
 
 test('plugin evidence providers map core-read documents into attributed declared evidence', async () => {
   const { registry } = registryWith({ evidenceProviders: [catalogProvider()] });

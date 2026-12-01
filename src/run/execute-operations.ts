@@ -35,7 +35,7 @@ import { matchPostman } from '../postman.js';
 import { generateVerificationCases } from '../probes.js';
 import { resolveOperationSecurity } from '../security-requirements.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
-import { collectSecrets, redactHeaders, redactUrl } from '../redact.js';
+import { collectRedactionPolicy, redactHeaders, redactUrl } from '../redact.js';
 import { compareResponseJson, responseSnapshot } from '../response-diff.js';
 import { nowIso } from '../util.js';
 import { writeEndpointReport } from '../report.js';
@@ -83,7 +83,7 @@ export function skippedExecution(
   config: ResolvedValidatorConfig,
   reason: string,
 ): Execution {
-  const secrets = collectSecrets(config);
+  const secrets = collectRedactionPolicy(config);
   return {
     id: testCase.id,
     rule: testCase.rule,

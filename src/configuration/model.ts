@@ -60,6 +60,22 @@ export interface HtmlRoleSelectors {
   };
 }
 
+export interface StructuredFieldSelectors {
+  row: string;
+  name: string;
+  type?: string;
+  required?: string;
+  optional?: string;
+  description?: string;
+  example?: string;
+}
+
+export interface StructuredMarkupSelectors {
+  endpoint?: { container: string; method: string; path: string };
+  parameters?: StructuredFieldSelectors & { location?: string };
+  responseFields?: StructuredFieldSelectors;
+}
+
 /**
  * Declarative HTML structure hints. Aliases extend the built-in vocabulary; selectors narrow
  * where extraction looks. None of these settings can execute code.
@@ -78,9 +94,10 @@ export interface HtmlExtractionSettings {
   attributes?: { method?: string; path?: string };
   /**
    * Built-in readers for renderer-specific structured markup, in order. Defaults to
-   * `DEFAULT_STRUCTURED_FIELDS`; `[]` reads no structured markup.
+   * `DEFAULT_STRUCTURED_FIELDS`; `[]` disables the built-in readers.
    */
   structuredFields?: StructuredFieldReaderName[];
+  structuredFieldSelectors?: StructuredMarkupSelectors;
 }
 
 export interface ProfileDefinition {
@@ -221,6 +238,7 @@ export interface ValidatorConfig {
     booleanField?: { path: string; acceptedValue?: boolean };
   };
   auth: AuthenticationConfig;
+  redaction?: { sensitiveNames?: string[] };
   manualOverrides?: Record<string, unknown>;
   sources?: SourceConfig[];
   profiles?: Record<string, ProfileDefinition>;

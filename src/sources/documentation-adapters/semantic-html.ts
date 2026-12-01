@@ -309,12 +309,15 @@ function endpointBlockSegmentation(
   const $ = cheerio.load(input.html);
   const methodAttribute = settings.attributes?.method ?? 'data-method';
   const pathAttribute = settings.attributes?.path ?? 'data-path';
-  const configured = Boolean(settings.endpointSelector);
+  const endpointSelector =
+    settings.endpointSelector ??
+    settings.structuredFieldSelectors?.endpoint?.container;
+  const configured = Boolean(endpointSelector);
   const blockReaders = structuredFieldReaders(settings).flatMap((reader) =>
     reader.endpointBlocks ? [reader.endpointBlocks] : [],
   );
   const matched = $(
-    settings.endpointSelector ??
+    endpointSelector ??
       [
         `[${methodAttribute}][${pathAttribute}]`,
         ...blockReaders.map((blocks) => blocks.selector),

@@ -655,3 +655,38 @@ test('a label and its value in separate tokens of a semantic list item are read 
     { limit: 5, sort: 'asc', q: undefined },
   );
 });
+test('page-text endpoints stop before prose punctuation and keep explicit literal dots (#82)', () => {
+  for (const [declaration, path] of [
+    ['Returns the list with GET /user/followers.', '/user/followers'],
+    [
+      'Returns the list with <code>GET /user/followers</code>.',
+      '/user/followers',
+    ],
+    [
+      'Call <span>GET</span> <code>/feeds/latest.json.</code>.',
+      '/feeds/latest.json.',
+    ],
+    [
+      'First call GET https://api.example.test/v2/{id}, then follow the link.',
+      '/v2/{id}',
+    ],
+    ['Call GET /feeds/latest.json.', '/feeds/latest.json'],
+  ]) {
+    const contract = extractDocumentationPage({
+      url: 'https://docs.example.test/operations',
+      html: `<main><p>${declaration}</p><div>{"count":1}</div></main>`,
+    });
+    assert.equal(contract.endpoint?.path, path, declaration);
+    const endpoint = contract.endpoint as {
+      alternatives?: Array<{ raw: string }>;
+    } | null;
+    assert.deepEqual(
+      endpoint?.alternatives?.map((candidate) => candidate.raw),
+      [
+        declaration.includes('https:')
+          ? `https://api.example.test${path}`
+          : path,
+      ],
+    );
+  }
+});

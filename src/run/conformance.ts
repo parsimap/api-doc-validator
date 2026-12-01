@@ -28,7 +28,7 @@ import {
   generateVerificationCases,
 } from '../probes.js';
 import { projectPlanningContract } from '../reconciliation/planning.js';
-import { collectSecrets, redactHeaders, redactUrl } from '../redact.js';
+import { collectRedactionPolicy, redactHeaders, redactUrl } from '../redact.js';
 import type { SourceInput } from '../sources/contracts.js';
 import { isLikelyWriteMethod } from '../util.js';
 import type {
@@ -610,7 +610,7 @@ export async function checkRequestBuilderConformance(
         'placeholders-resolved',
         `${label}: the request still contains a placeholder`,
       );
-    const secrets = collectSecrets(config);
+    const secrets = collectRedactionPolicy(config);
     const persisted = JSON.stringify({
       url: redactUrl(first.url, secrets),
       headers: redactHeaders(first.headers, secrets),

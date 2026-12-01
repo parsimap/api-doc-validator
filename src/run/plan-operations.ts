@@ -42,7 +42,6 @@ import {
   EMPTY_EXTENSION_REGISTRY,
   type ExtensionRegistry,
 } from '../plugins/registry.js';
-import { loadPostmanCollection } from '../postman.js';
 import {
   configuredOverridePolicy,
   executionContract,
@@ -50,13 +49,13 @@ import {
   type PlanningContractProjection,
 } from '../reconciliation/planning.js';
 import { configuredPolicyResolver } from '../reconciliation/configured.js';
+import { collectSensitiveParameterValues } from '../redact.js';
 import {
   applyOperationExistencePlanningPolicy,
   operationExistenceDecisions,
   type AppliedOperationExistencePolicy,
 } from '../reconciliation/operation-existence.js';
-import { postmanCollectionSource } from '../sources/default-registry.js';
-import { configuredSourceReference } from '../sources/configured.js';
+import { extractConfiguredOperationSource } from './configured-operation-source.js';
 import type {
   DocumentationContract,
   PostmanCollectionEvidence,
@@ -78,6 +77,14 @@ function runCredentialLocations(
   extensions: ExtensionRegistry,
 ): CredentialLocations {
   const locations: CredentialLocations[] = [
+    {
+      headers: (config.redaction?.sensitiveNames ?? []).map((name) =>
+        name.toLowerCase(),
+      ),
+      query: (config.redaction?.sensitiveNames ?? []).map((name) =>
+        name.toLowerCase(),
+      ),
+    },
     configuredCredentialLocations(
       config.auth,
       config.auth.type === 'plugin'
@@ -240,32 +247,29 @@ export async function planOperations(
   );
   const documentedCandidates = merged.candidates;
 
-  // Postman matching depends on the merged operation identities, so it is intentionally
-  // collected only after the merge rather than in the pre-planning source pass.
   const postmanCollections: PostmanCollectionEvidence[] = [];
-  const operationTargets = documentedCandidates.flatMap((candidate) =>
-    candidate.contract.endpoint ? [candidate.contract.endpoint] : [],
-  );
+  const operationTargets = documentedCandidates.flatMap(({ contract }) => {
+    if (!contract.endpoint) return [];
+    const { method, path } = contract.endpoint;
+    return [{ method, path }];
+  });
   const credentialLocations = runCredentialLocations(config, extensions);
-  for (const source of config.sources.filter(
-    (candidate) => candidate.kind === 'collection/postman',
-  )) {
-    const collection = await loadPostmanCollection(
-      source.location,
-      credentialLocations,
-    );
-    for (const literal of collection.credentialLiterals ?? [])
-      config.runtimeSecrets?.add(literal);
+  const runtimeSecrets = (config.runtimeSecrets ??= new Set());
+  for (const source of config.sources) {
+    if (!providerRegistry.requiresOperationTargets(source.provider)) continue;
+    const { result, postmanCollection } =
+      await extractConfiguredOperationSource(source, {
+        registry: providerRegistry,
+        fetchText: collected.fetchText,
+        capturedAt: extractionCapturedAt,
+        pluginDiagnostics: collected.pluginDiagnostics,
+        credentialLocations,
+        operationTargets,
+        runtimeSecrets,
+      });
+    if (postmanCollection) postmanCollections.push(postmanCollection);
     log(
-      `[postman] source=${source.id} loaded ${collection.requests.length} requests from ${collection.name}`,
-    );
-    postmanCollections.push(collection);
-    const result = await providerRegistry.extract(
-      {
-        ...postmanCollectionSource(collection, operationTargets),
-        configuredSource: configuredSourceReference(source),
-      },
-      extractionCapturedAt,
+      `[evidence] source=${source.id} provider=${source.provider} contributed ${result.evidence.length} facts`,
     );
     evidenceLedger.addProviderResult(result);
     providerResults.push({ configuredSourceId: source.id, result });
@@ -277,6 +281,7 @@ export async function planOperations(
     extractionCapturedAt,
   );
   const ledgerSnapshot = evidenceLedger.snapshot();
+  collectSensitiveParameterValues(ledgerSnapshot.evidence, config);
   // Any source can identify an operation without supplying its contract; list it rather than drop it.
   const uncoveredCandidates = uncoveredIdentityCandidates(
     ledgerSnapshot.evidence,

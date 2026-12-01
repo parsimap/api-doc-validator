@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { ensureDir, escapeMarkdown, nowIso } from './util.js';
 import { writeCompactJson, writeJson, writeText } from './output/write.js';
-import { collectSecrets, redactDeep } from './redact.js';
+import { collectRedactionPolicy, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import type { ParameterProvenanceMap } from './output/parameter-provenance.js';
@@ -411,7 +411,7 @@ export async function writeEndpointReport({
   probeSummary,
   parameterProvenance,
 }: WriteEndpointReportInput): Promise<ReportEntry> {
-  const secrets = collectSecrets(config);
+  const secrets = collectRedactionPolicy(config);
   const slug = endpointArtifactSlug(contract);
   const dir = path.join(config.outputDir, 'endpoints', slug);
   await ensureDir(path.join(dir, 'evidence'));

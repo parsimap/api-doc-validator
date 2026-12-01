@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { nowIso, safeJsonParse } from './util.js';
 import {
-  collectSecrets,
+  collectRedactionPolicy,
   redactDeep,
   redactHeaders,
   redactUrl,
@@ -319,7 +319,7 @@ export function createHttpExecutor(
     meta: Partial<VerificationCase> = {},
   ): Promise<Execution> {
     // Read per request: credentials acquired during the run join the redaction set as they appear.
-    const secrets = collectSecrets(config);
+    const secrets = collectRedactionPolicy(config);
     const method = String(request.method ?? 'GET').toUpperCase();
     const origin = new URL(request.url).origin;
     const health = healthFor(origin);

@@ -1,3 +1,4 @@
+import type { RedactionPolicy } from '../redact.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { redactDeep, redactString } from '../redact.js';
@@ -8,7 +9,7 @@ import { ensureDir } from '../util.js';
 export async function writeJson<T>(
   file: string,
   value: T,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(
@@ -21,7 +22,7 @@ export async function writeJson<T>(
 export async function writeCompactJson<T>(
   file: string,
   value: T,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(
@@ -34,7 +35,7 @@ export async function writeCompactJson<T>(
 export async function writeText<T>(
   file: string,
   value: T,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): Promise<void> {
   await ensureDir(path.dirname(file));
   await fs.writeFile(
