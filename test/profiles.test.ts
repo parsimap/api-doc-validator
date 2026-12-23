@@ -268,7 +268,7 @@ test('GitBook OpenAPI blocks yield block-local structured operation contracts', 
     },
   ]);
   assert.deepEqual(fieldSummary(list), [
-    ['items[]', 'explicit', 'array'],
+    ['items', 'explicit', 'array'],
     ['items[].id', 'explicit', 'string'],
   ]);
   assert.deepEqual(parameterSummary(get), [
@@ -466,7 +466,7 @@ test('a selector profile reads a second structured renderer without an adapter (
     ],
   );
   assert.deepEqual(fieldSummary(get), [
-    ['items[]', 'explicit', 'array'],
+    ['items', 'explicit', 'array'],
     ['items[].id', 'explicit', 'integer'],
   ]);
   assert.equal(get.documentedResponseFields[0].example, undefined);

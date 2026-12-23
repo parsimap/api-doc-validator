@@ -79,6 +79,16 @@ export function isCredentialPlaceholder(value: string): boolean {
   return CREDENTIAL_PLACEHOLDER.test(value.trim());
 }
 
+/**
+ * Whether an object key names a credential inside captured content. `key` alone is a common name for
+ * ordinary response data, such as an issue or map key, so it counts only among request parameters.
+ */
+function sensitiveContentKey(key: string, parentKey: string): boolean {
+  return key.toLowerCase() === 'key'
+    ? /^(?:query|headers|responseHeaders)$/.test(parentKey)
+    : SENSITIVE_PARAMETER_NAME.test(key);
+}
+
 function sensitiveName(
   value: OptionalScalar,
   names?: ReadonlySet<string>,
@@ -564,7 +574,7 @@ export function redactDeep<T>(
           outputKey(k),
           SENSITIVE_KEY.test(k) ||
           (inContent &&
-            (SENSITIVE_PARAMETER_NAME.test(k) ||
+            (sensitiveContentKey(k, parentKey) ||
               names?.has(k.toLowerCase()))) ||
           parameterValueField
             ? REDACTED

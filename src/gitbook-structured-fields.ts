@@ -110,7 +110,8 @@ function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
       const segment = fieldSegment(gitBookField($, ancestorPresentation));
       if (segment) segments.push(segment);
     }
-    segments.push(fieldSegment(field));
+    // Ancestors contribute item paths; an array field itself is the container.
+    segments.push(field.name);
     const path = canonicalPath(segments.join('.'));
     const key = `${path}|${field.type ?? ''}`;
     if (fields.some((field) => `${field.path}|${field.type ?? ''}` === key))

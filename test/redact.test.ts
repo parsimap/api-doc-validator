@@ -825,3 +825,20 @@ test('a closer followed by more token text is part of the redacted value (#169)'
     assert.doesNotMatch(output, /ab|cd/, input);
   }
 });
+
+test('a captured field named key is data in a body and a credential among request parameters', () => {
+  assert.deepEqual(
+    redactDeep({
+      body: { key: 'PROJ-1', items: [{ key: { id: 7 } }], signature: 'abc' },
+      query: { key: 'AIza-unregistered', page: '2' },
+    }),
+    {
+      body: {
+        key: 'PROJ-1',
+        items: [{ key: { id: 7 } }],
+        signature: '[REDACTED]',
+      },
+      query: { key: '[REDACTED]', page: '2' },
+    },
+  );
+});

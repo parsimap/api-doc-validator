@@ -114,13 +114,16 @@ function selectorReader(
             .map((ancestor) => fieldPaths.get(ancestor))
             .find((path) => path !== undefined);
           const path = joinPath(parent ?? '$', field.name);
-          const fieldPath = field.type === 'array' ? arrayItemPath(path) : path;
-          fieldPaths.set(element, fieldPath);
+          // Nested rows describe the array's items; the row itself is the container.
+          fieldPaths.set(
+            element,
+            field.type === 'array' ? arrayItemPath(path) : path,
+          );
           return [
             {
               ...field,
               example: normalizeDocumentedValue(field.example, field.type),
-              path: fieldPath,
+              path,
               pathConfidence: 'explicit',
               evidence: {
                 class: 'documented',
