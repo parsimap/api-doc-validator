@@ -78,7 +78,7 @@ export function scanSecrets(text, secrets) {
           parse(decoded, depth + 1);
         }
       } catch {}
-      if (/^[\s]*[\[{\"]/.test(value))
+      if (/^[\s]*[[{"]/.test(value))
         try {
           parse(JSON.parse(value), depth + 1);
         } catch {}

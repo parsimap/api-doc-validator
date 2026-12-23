@@ -4,7 +4,7 @@ import type { OptionalScalar, PathSegment } from './types.js';
 export function canonicalPath(raw: OptionalScalar): string {
   let value = normalizeWhitespace(raw ?? '')
     .replace(/^\$\.?/, '')
-    .replace(/\s*:\s*[A-Za-z_][\w<>\[\].| -]*\s*$/, '')
+    .replace(/\s*:\s*[A-Za-z_][\w<>[\].| -]*\s*$/, '')
     .replace(/\s+/g, '');
   value = value.replace(/^\.+|\.+$/g, '').replace(/\.{2,}/g, '.');
   return value || '$';
@@ -47,7 +47,7 @@ export function pathSegments(path: string): PathSegment[] {
   if (p === '$') return [];
   const out: PathSegment[] = [];
   for (const component of p.split('.')) {
-    const match = component.match(/^([^\[]*)((?:\[\])*)$/);
+    const match = component.match(/^([^[]*)((?:\[\])*)$/);
     const name = match?.[1] ?? component;
     const arrayDepth = (match?.[2].match(/\[\]/g) ?? []).length;
     if (name) out.push({ kind: 'field', name });
