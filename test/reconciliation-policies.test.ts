@@ -9,6 +9,7 @@ import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_VERSION,
   type EvidenceItem,
+  type OperationCandidate,
   type SourceDescriptor,
 } from '../src/evidence/model.js';
 import {
@@ -576,7 +577,7 @@ test('execution uses reconciled planning values and withholds unresolved facts',
       entry.subject.id.includes('limit:required'),
   );
   const groups = buildClaimGroups(planningEvidence);
-  const candidate = {
+  const candidate: OperationCandidate = {
     id: operation,
     contract: {
       endpoint: { method: 'GET', path: '/items' },
@@ -820,4 +821,212 @@ test('conflicting preferred evidence remains unresolved with all source referenc
   assert.equal(result?.selectedValue, undefined);
   assert.deepEqual(result?.evidenceIds, group.evidenceIds);
   assert.match(result?.reason ?? '', /disagrees/);
+});
+
+test('configuration problems name the policy, the source, and the configured alternatives', () => {
+  assert.deepEqual(validateReconciliationConfiguration(undefined, []), []);
+  assert.deepEqual(
+    validateReconciliationConfiguration(
+      {
+        policies: [
+          { id: 'a', match: {}, prefer: { sources: ['docs', 'docs'] } },
+          { id: 'a', match: {}, prefer: { sources: ['gone'] } },
+        ],
+      },
+      ['docs', 'spec'],
+    ),
+    [
+      {
+        path: 'reconciliation.policies.0.prefer.sources',
+        message: 'Preferred sources must not repeat',
+      },
+      {
+        path: 'reconciliation.policies.1.id',
+        message: 'Duplicate reconciliation policy ID "a"',
+      },
+      {
+        path: 'reconciliation.policies.1.prefer.sources.0',
+        message: 'Policy prefers unknown source "gone"',
+        suggestion: 'Configured sources: docs, spec',
+      },
+    ],
+  );
+  assert.equal(
+    validateReconciliationConfiguration(
+      { policies: [{ id: 'a', match: {}, prefer: { sources: ['gone'] } }] },
+      [],
+    )[0].suggestion,
+    'Configured sources: none',
+  );
+});
+
+test('operation-existence policies reject unknown, repeated, and competing references', () => {
+  const policy = (id: string, referenceSources: string[]) => ({
+    id,
+    referenceSources,
+    outsideReferenceSources: 'list' as const,
+  });
+  const issues = (...operationExistence: ReturnType<typeof policy>[]) =>
+    validateReconciliationConfiguration({ operationExistence }, [
+      'docs',
+      'spec',
+    ]);
+  assert.deepEqual(issues(policy('one', ['docs', 'spec'])), []);
+  assert.deepEqual(issues(policy('one', ['docs', 'gone', 'docs'])), [
+    {
+      path: 'reconciliation.operationExistence.0.referenceSources.1',
+      message: 'Operation-existence policy references unknown source "gone"',
+      suggestion: 'Configured sources: docs, spec',
+    },
+    {
+      path: 'reconciliation.operationExistence.0.referenceSources.2',
+      message: 'Reference source "docs" must not repeat',
+    },
+  ]);
+  assert.deepEqual(issues(policy('one', ['docs']), policy('two', ['spec'])), [
+    {
+      path: 'reconciliation.operationExistence',
+      message: 'At most one operation-existence policy may be configured',
+    },
+  ]);
+  assert.equal(
+    validateReconciliationConfiguration(
+      { operationExistence: [policy('one', ['gone'])] },
+      [],
+    )[0].suggestion,
+    'Configured sources: none',
+  );
+});
+
+/** Two statements about one subject, so the claim group itself is in conflict. */
+function disagreement(
+  modality: EvidenceItem['modality'],
+  provider: string,
+  values: [EvidenceItem['value'], EvidenceItem['value']] = [true, false],
+) {
+  const facts = values.map((value, index) => ({
+    ...item(
+      `e:${modality}:${index}`,
+      index ? 'source:review' : 'manual',
+      'parameter:query:limit:required',
+      'required',
+      value,
+      modality,
+    ),
+    provenance: { provider, capturedAt },
+  }));
+  const groups = buildClaimGroups(facts);
+  const candidate: OperationCandidate = {
+    id: operation,
+    sourceEvidenceIds: facts.map((fact) => fact.id),
+    confidence: 'high',
+    contract: {
+      endpoint: { method: 'GET', path: '/items' },
+      parameters: [{ name: 'limit', location: 'query' }],
+      sampleRequests: [],
+      sampleResponses: [],
+      documentedResponseFields: [],
+      source: {},
+    },
+  };
+  return { facts, groups, candidate };
+}
+
+test('configured overrides that disagree are left unresolved, and agreeing ones are selected', () => {
+  const conflict = disagreement('declared', 'configured-override');
+  const [unresolved] = conflict.groups.map((group) =>
+    configuredOverridePolicy(conflict.facts).resolve(group),
+  );
+  assert.deepEqual(unresolved, {
+    ruleId: 'core:conflicting-configured-overrides',
+    claimGroupId: conflict.groups[0].id,
+    status: 'unresolved',
+    evidenceIds: conflict.groups[0].evidenceIds,
+    reason:
+      'Configured overrides selected incompatible values for this subject.',
+  });
+  assert.equal(unresolved.evidenceIds.length, 2);
+
+  const agreement = disagreement('declared', 'configured-override', [
+    true,
+    true,
+  ]);
+  assert.deepEqual(
+    configuredOverridePolicy(agreement.facts).resolve(agreement.groups[0]),
+    {
+      ruleId: 'core:configured-override',
+      claimGroupId: agreement.groups[0].id,
+      status: 'selected',
+      selectedValue: true,
+      evidenceIds: agreement.groups[0].evidenceIds,
+      reason:
+        'An explicit configured override selected the value for this subject.',
+    },
+  );
+});
+
+test('human decisions that disagree are left unresolved instead of falling back to another rule', () => {
+  const { facts, groups, candidate } = disagreement('decided', 'human');
+  const resolved = projectResolvedContract(candidate, groups, facts);
+  assert.deepEqual(resolved.reconciliationBasis, [
+    {
+      ruleId: 'core:conflicting-human-decisions',
+      claimGroupId: groups[0].id,
+      status: 'unresolved',
+      evidenceIds: groups[0].evidenceIds,
+      reason: 'Multiple human decisions selected incompatible values.',
+    },
+  ]);
+  assert.equal(resolved.publicationCandidate, false);
+  assert.deepEqual(resolved.unresolvedClaimGroupIds, [groups[0].id]);
+});
+
+test('overlapping configured policies are named and keep every evidence reference', () => {
+  const { facts, groups } = disagreement('declared', 'test-provider');
+  const resolve = configuredPolicyResolver(
+    {
+      policies: ['first', 'second'].map((id) => ({
+        id,
+        match: { property: 'required' },
+        prefer: { sources: ['manual'] },
+      })),
+    },
+    'planning',
+    facts,
+    sources,
+  );
+  assert.deepEqual(resolve(groups[0]), {
+    ruleId: 'config:ambiguous-policy',
+    claimGroupId: groups[0].id,
+    status: 'unresolved',
+    evidenceIds: groups[0].evidenceIds,
+    reason:
+      'Reconciliation policies first, second all match this subject; none was applied.',
+  });
+});
+
+test('an operation is executable only with resolved evidence of its own', () => {
+  const { facts, groups, candidate } = disagreement(
+    'declared',
+    'test-provider',
+    [true, true],
+  );
+  const own = projectPlanningContract(candidate, groups, undefined, facts);
+  assert.equal(own.executable, true);
+  const foreign = groups.map((group) => ({
+    ...group,
+    subject: { ...group.subject, operationId: 'operation:get:/other' },
+  }));
+  const none = projectPlanningContract(candidate, foreign, undefined, facts);
+  assert.equal(none.executable, false);
+  assert.deepEqual(none.reconciliationBasis, []);
+  assert.deepEqual(
+    projectPlanningContract(
+      candidate,
+      groups,
+      [],
+      facts,
+    ).reconciliationBasis.map(({ ruleId, reason }) => [ruleId, reason]),
+    [['core:no-policy', 'No reconciliation policy matched this subject.']],
+  );
 });
