@@ -59,7 +59,7 @@ import {
 } from './artifact-schemas.js';
 import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import type { PlanningBlock } from '../contracts/documentation-contract.js';
 import type { AppliedOperationExistencePolicy } from '../reconciliation/operation-existence.js';
 import type {
@@ -599,7 +599,7 @@ export async function writeCompatibilityIndex(
   await writeJson(
     path.join(config.outputDir, 'index.json'),
     index,
-    collectSecrets(config),
+    collectRedactionPolicy(config),
   );
   return index;
 }
@@ -735,7 +735,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
   const writePlugins = Boolean(input.plugins?.plugins.length);
   if (writePlugins)
     assertValidArtifact(PLUGINS_SCHEMA_PATH, input.plugins, 'plugins.json');
-  const secrets = collectSecrets(input.config);
+  const secrets = collectRedactionPolicy(input.config);
   await Promise.all([
     writeJson(
       path.join(input.config.outputDir, 'manifest.json'),

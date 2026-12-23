@@ -189,9 +189,9 @@ export async function collectEvidence(
   const manualContractResults: ExtractionResult[] = [];
   const pluginSourceResults: ConfiguredExtractionResult[] = [];
 
-  // HTML sources were handled by acquisition above. Postman is deliberately deferred
-  // until planning has produced the merged operation targets it needs for matching.
+  // HTML sources were handled by acquisition above. Operation-target providers run after merging.
   for (const source of config.sources) {
+    if (providerRegistry.requiresOperationTargets(source.provider)) continue;
     if (source.kind === 'manual/contract') {
       const text = await fs.readFile(source.location, 'utf8');
       const result = await providerRegistry.extract(

@@ -11,7 +11,7 @@ import type { ReconciliationResolution } from '../reconciliation/planning.js';
 import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 import { encodePointer } from '../openapi/references.js';
 import { CIRCULAR_REF } from '../openapi/schema.js';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import type {
   JsonValue,
   ResolvedValidatorConfig,
@@ -710,7 +710,7 @@ export async function writeOpenApiCandidate(
     candidate.unresolved,
     OPENAPI_PACKAGE.unresolved,
   );
-  const secrets = collectSecrets(config);
+  const secrets = collectRedactionPolicy(config);
   await ensureDir(path.join(config.outputDir, 'openapi'));
   // Shared objects are written in full; YAML anchors would make the candidate harder to review.
   const header =

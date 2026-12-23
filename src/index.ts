@@ -131,6 +131,7 @@ export type {
   AdapterContext,
   Confidence,
   EvidenceProviderContext,
+  EvidenceProviderResult,
   SourceDocument,
   SourceInput,
 } from './sources/contracts.js';

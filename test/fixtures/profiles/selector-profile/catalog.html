@@ -1,0 +1,27 @@
+<main>
+  <article class="operation">
+    <header>
+      <span class="verb">GET</span><span class="route">/catalog</span>
+    </header>
+    <div class="input">
+      <strong class="name">limit</strong><span class="type">integer</span>
+      <span class="location">query</span><span class="required">required</span>
+      <span class="doc">Maximum items.</span><span class="example">5</span>
+    </div>
+    <div class="property">
+      <strong class="name">items</strong><span class="type">array</span>
+      <div class="property">
+        <strong class="name">id</strong><span class="type">integer</span>
+        <span class="optional">optional</span><span class="example">42</span>
+      </div>
+    </div>
+  </article>
+  <article class="operation">
+    <header>
+      <span class="verb">POST</span><span class="route">/catalog</span>
+    </header>
+    <div class="property">
+      <strong class="name">accepted</strong><span class="type">boolean</span>
+    </div>
+  </article>
+</main>

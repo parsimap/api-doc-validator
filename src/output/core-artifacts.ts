@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import { sha256 } from '../evidence/identity.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
@@ -279,7 +279,7 @@ export async function writeCoreArtifacts(
       `Core artifact reference integrity failed:\n${issues.map((issue) => `- ${issue.artifact}: ${issue.message} (${issue.reference})`).join('\n')}`,
     );
 
-  const secrets = collectSecrets(input.config);
+  const secrets = collectRedactionPolicy(input.config);
   const references: CoreArtifactReferences = {
     sources: 'sources.json',
     evidenceLedger: 'evidence-ledger.json',

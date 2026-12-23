@@ -114,10 +114,10 @@ function requireConfiguredLineage(
     : `source.lineage: must include member-of "${configuredSource.id}"; build the source with createSourceDescriptor({ configuredSource })`;
 }
 
-function stamp(
-  result: ExtractionResult,
+function stamp<T extends ExtractionResult>(
+  result: T,
   plugin: PluginIdentity,
-): ExtractionResult {
+): T {
   return {
     ...result,
     source: {
@@ -191,8 +191,13 @@ export function guardedEvidenceProvider(
   return {
     name: definition.name,
     version: definition.version,
+    requiresOperationTargets: definition.requiresOperationTargets,
     canHandle(input) {
-      if (!definition.sourceKinds.includes(input.kind) || !input.document)
+      if (
+        !definition.sourceKinds.includes(input.kind) ||
+        !input.document ||
+        (definition.requiresOperationTargets && !input.operationTargets)
+      )
         return false;
       return guardedCanHandle(
         plugin,
@@ -219,6 +224,30 @@ export function guardedEvidenceProvider(
         ? formatIssues(issues)
         : requireConfiguredLineage(result, input.configuredSource);
       if (invalid) throw invalidOutput(plugin, extension, 'extract', invalid);
+      if (
+        definition.requiresOperationTargets &&
+        result.operationCandidates.length
+      )
+        throw invalidOutput(
+          plugin,
+          extension,
+          'extract',
+          'operation-target providers must contribute evidence without operation candidates',
+        );
+      if (
+        result.runtimeSecrets !== undefined &&
+        (!definition.requiresOperationTargets ||
+          !Array.isArray(result.runtimeSecrets) ||
+          result.runtimeSecrets.some(
+            (value) => typeof value !== 'string' || value.length === 0,
+          ))
+      )
+        throw invalidOutput(
+          plugin,
+          extension,
+          'extract',
+          'runtimeSecrets must contain non-empty strings and requires requiresOperationTargets',
+        );
       return stamp(structuredClone(result), plugin);
     },
   };

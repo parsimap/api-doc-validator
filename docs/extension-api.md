@@ -152,6 +152,7 @@ Types exported from the package root:
 | `AdapterContext` | What a documentation adapter receives besides the page |
 | `Confidence` | A `canHandle` score from 0 to 1 with a reason |
 | `EvidenceProviderContext` | What an evidence provider receives besides its input |
+| `EvidenceProviderResult` | Extraction result with optional runtime secrets for an operation-target provider |
 | `SourceInput` | An evidence provider input |
 | `SourceDocument` | A file or response the core read for a plugin source kind |
 | `ConfiguredSourceReference` | The configured source an input belongs to |
@@ -297,13 +298,15 @@ configured source. The result must name that provider, set `provenance.adapter` 
 ### Evidence providers
 
 ```ts
-{ name, version, sourceKinds: ['vendor/kind'], canHandle(input), extract(input, context): Promise<ExtractionResult> }
+{ name, version, sourceKinds: ['vendor/kind'], requiresOperationTargets?: true, canHandle(input), extract(input, context): Promise<EvidenceProviderResult> }
 ```
 
 A provider claims namespaced source kinds that no built-in or other plugin claims. The core reads the configured
 file, or fetches the URL with GET, a timeout, a 10 MB bound, and same-origin redirects, and passes it as
 `input.document` (`locator`, `revision` as SHA-256, `mediaType`, `text`). A provider performs no acquisition of its own
 and only ever sees inputs of its declared kinds.
+
+A provider with `requiresOperationTargets: true` runs after the core merges operation candidates. Its `input.operationTargets` contains the merged method and path pairs. It returns evidence with an empty `operationCandidates` array and may return credential literals in `runtimeSecrets`. The core adds those literals to run redaction before writing artifacts. During `inspect`, `operationTargets` is empty because inspection does not merge operations.
 
 Every provider result is checked by `validateProviderResult`: a valid source descriptor naming the provider and the
 claimed kind; evidence that references that source and provider; no `decided` evidence (decisions come from explicit

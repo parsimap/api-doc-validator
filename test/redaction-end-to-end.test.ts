@@ -34,6 +34,68 @@ import { validateArtifact } from '../src/output/artifact-validation.js';
 const execFileAsync = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
+test('configured credential names redact unknown literals from persisted artifacts (#178)', async (t) => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'validator-sensitive-names-'),
+  );
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const manual = path.join(dir, 'manual.json');
+  const config = path.join(dir, 'config.json');
+  const outputDir = path.join(dir, 'output');
+  const proof = 'private-provider-proof-literal';
+  const signature = 'private-provider-signature-literal';
+  await fs.writeFile(
+    manual,
+    JSON.stringify({
+      schemaVersion: '1.0.0',
+      operations: [
+        {
+          endpoint: { method: 'GET', path: '/widgets' },
+          parameters: [{ name: 'Proof', location: 'query', example: proof }],
+          requestExamples: [
+            {
+              url: `https://api.example.test/widgets?%50roof=${proof}&proofCount=12`,
+              headers: { 'X-Provider-Proof': signature },
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  await fs.writeFile(
+    config,
+    JSON.stringify({
+      sources: [{ id: 'manual', kind: 'manual/contract', location: manual }],
+      apiBaseUrl: 'https://api.example.test',
+      outputDir,
+      dryRun: true,
+      redaction: { sensitiveNames: ['pRoOf', 'x-provider-proof'] },
+    }),
+  );
+  await execFileAsync(process.execPath, [cliPath, '--config', config]);
+  const pkg = [];
+  for (const entry of await fs.readdir(outputDir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (entry.isFile())
+      pkg.push(
+        await fs.readFile(path.join(entry.parentPath, entry.name), 'utf8'),
+      );
+  }
+  const output = pkg.join('\n');
+  assert.ok(output.includes('proofCount=12'));
+  assert.ok(output.includes('[REDACTED]'));
+  assert.ok(
+    !output.includes(proof),
+    'named query parameter never reaches a persisted artifact',
+  );
+  assert.ok(
+    !output.includes(signature),
+    'named request header never reaches a persisted artifact',
+  );
+});
+
 const SCHEMAS: Array<[RegExp, string]> = [
   [/^manifest\.json$/, MANIFEST_SCHEMA_PATH],
   [/^sources\.json$/, SOURCE_REGISTRY_SCHEMA_PATH],

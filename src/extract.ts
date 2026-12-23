@@ -104,6 +104,18 @@ const METHOD_PATH_RE = new RegExp(
   `\\b(${METHODS.join('|')})\\s+((?:https?:\\/\\/[^\\s"'<>]+)|(?:\\/[A-Za-z0-9_./:{}<>\\[\\]?&=%+,-]+))`,
   'ig',
 );
+const INLINE_CODE_END = '\u00a0';
+
+/** Prose can end with punctuation outside the route. Explicit code keeps literal punctuation. */
+function methodPaths(value: string, prose: boolean) {
+  return [...value.matchAll(METHOD_PATH_RE)].map((match) => {
+    const raw =
+      prose && value[match.index + match[0].length] !== INLINE_CODE_END
+        ? match[2].replace(/[.,;!]+$/, '')
+        : match[2];
+    return { method: match[1].toUpperCase(), raw, index: match.index };
+  });
+}
 const URL_RE = /https?:\/\/[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%\-]+/gi;
 const STATUS_LITERAL_RE = /\b[A-Z][A-Z0-9_]{1,79}\b/g;
 
@@ -927,15 +939,13 @@ function templateMethodEvidence(
   let declaration: TemplateMethodEvidence | undefined;
   for (const { value, source } of sources) {
     // `-X PUT https://…` inside a command is a request example, not a declaration.
-    const match = [...String(value).matchAll(METHOD_PATH_RE)].find(
+    const match = methodPaths(value, source === 'page-text').find(
       (m) =>
-        matches(m[2]) &&
-        !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(
-          String(value).slice(0, m.index),
-        ),
+        matches(m.raw) &&
+        !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(value.slice(0, m.index)),
     );
     if (match) {
-      declaration = { method: match[1].toUpperCase(), source, raw: match[2] };
+      declaration = { method: match.method, source, raw: match.raw };
       break;
     }
   }
@@ -1059,28 +1069,17 @@ function discoverEndpoint(
 
   const candidates: EndpointCandidate[] = [];
   const scan = (value: string, source: string): void => {
-    for (const m of String(value).matchAll(METHOD_PATH_RE))
-      candidates.push({ method: m[1].toUpperCase(), raw: m[2], source });
+    for (const { method, raw } of methodPaths(value, source === 'page-text'))
+      candidates.push({ method, raw, source });
   };
   for (const block of codeBlocks) scan(block.text, `code:${block.index}`);
   for (const line of text.split('\n')) scan(line, 'page-text');
   if (!candidates.length) return null;
 
   const preferred = candidates.find((c) => /^\//.test(c.raw)) ?? candidates[0];
-  let path = preferred.raw;
-  try {
-    const pathname = new URL(preferred.raw).pathname;
-    try {
-      path = decodeURIComponent(pathname);
-    } catch {
-      path = pathname;
-    }
-  } catch {
-    path = preferred.raw.split('?')[0];
-  }
   return {
     method: preferred.method,
-    path,
+    path: pathOf(preferred.raw),
     raw: preferred.raw,
     evidence: { class: 'documented', source: preferred.source },
     alternatives: candidates,
@@ -1542,6 +1541,7 @@ function blockSeparatedText($: CheerioAPI): string {
   root.find(TEXT_BLOCKS).each((_, element) => {
     $(element).before('\n').after('\n');
   });
+  root.find('code').after(INLINE_CODE_END);
   return root.text();
 }
 
