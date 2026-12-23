@@ -615,7 +615,7 @@ test('execution uses reconciled planning values and withholds unresolved facts',
   assert.equal(executed.parameters[0].required, undefined);
   assert.equal(executed.parameters[0].example, 10);
   assert.deepEqual(
-    candidate.contract.parameters[1].allowedValues,
+    candidate.contract.parameters?.[1].allowedValues,
     ['name', 'created'],
     'the candidate itself is not mutated',
   );
