@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   collectSecrets,
+  collectSensitiveParameterValues,
   redactHeaders,
   redactUrl,
   redactDeep,
@@ -841,4 +842,42 @@ test('a captured field named key is data in a body and a credential among reques
       query: { key: '[REDACTED]', page: '2' },
     },
   );
+});
+
+test('documented literals of configured sensitive parameters become known secrets', () => {
+  type Evidence = Parameters<typeof collectSensitiveParameterValues>[0];
+  type Config = Parameters<typeof collectSensitiveParameterValues>[1];
+  const item = (
+    name: string | undefined,
+    property: string,
+    value: unknown,
+    kind = 'operation-parameter',
+  ) => ({
+    subject: { kind, property, path: name ? ['query', name] : undefined },
+    value,
+  });
+  const evidence = [
+    item('Proof', 'example', 'from-example'),
+    item('proof', 'default', 'from-default'),
+    item('proof', 'enum', ['from-enum', '', 7, '{{credential}}']),
+    item('proof', 'description', 'a description'),
+    item('page', 'example', 'another parameter'),
+    item(undefined, 'example', 'no name'),
+    item('proof', 'example', 'a response field', 'response-field'),
+  ] as unknown as Evidence;
+  const collect = (config: object) => {
+    collectSensitiveParameterValues(evidence, config as Config);
+    return (config as { runtimeSecrets?: Set<string> }).runtimeSecrets;
+  };
+
+  assert.deepEqual(
+    [
+      ...(collect({
+        redaction: { sensitiveNames: ['PROOF'] },
+        runtimeSecrets: new Set(['already known']),
+      }) ?? []),
+    ],
+    ['already known', 'from-example', 'from-default', 'from-enum'],
+  );
+  assert.equal(collect({}), undefined);
 });
