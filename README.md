@@ -1,6 +1,16 @@
 # API Documentation Validator
 
-A conservative Node.js crawler and evidence collector for validating API documentation against observed runtime behavior. Documentation, Postman, and runtime responses are treated as evidence sources, not automatic contract truth.
+Check API documentation against what the API really does. The validator reads documentation pages, OpenAPI and Swagger documents, and Postman collections, sends a small set of safe requests, and reports where the sources and the API disagree.
+
+It is conservative by design:
+
+- **Every source is evidence.** Documentation, collections, and responses are compared; none is assumed to be right.
+- **Every reported fact can be traced** to the source or request behind it.
+- **Gaps are reported, not guessed.** Documentation that cannot be read reliably is marked partial or unavailable.
+- **Only read requests are sent by default,** and configured credentials are redacted from the output.
+- **Plugins can extend it** through a documented, versioned API.
+
+**Status:** 0.4.0, the first public release. It runs from a clone of this repository and is not published to npm. Before 1.0.0, a minor release may contain breaking changes; the [changelog](CHANGELOG.md) names them.
 
 **New here? Start with [Getting started](docs/getting-started.md)**, which runs a small example and shows how to validate your own API. This README is the reference.
 
@@ -10,7 +20,7 @@ A conservative Node.js crawler and evidence collector for validating API documen
 - [Plugins](#plugins) and the [extension API](docs/extension-api.md)
 - [Contributing](CONTRIBUTING.md) and the [roadmap](ARCHITECTURE_AND_ROADMAP.md)
 
-## Version 0.4.0 architecture
+## Architecture
 
 The validator is split into two boundaries:
 
@@ -94,7 +104,7 @@ execution-error
 Semantic assertions retain only compact evidence such as match counts, observed types, array lengths, and small scalar samples. Full response arrays/objects remain in the raw response archive rather than being duplicated into `report.json`.
 
 
-## Key v0.4.0 behavior
+## Key behavior
 
 ### Canonical response paths
 
@@ -332,7 +342,9 @@ A page can document several operations while its parameter and response sections
 ## Install
 
 ```bash
-npm install
+git clone https://github.com/parsimap/api-doc-validator.git
+cd api-doc-validator
+npm ci
 cp validator.config.example.json validator.config.json
 cp .env.example .env
 ```

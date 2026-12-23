@@ -3,7 +3,16 @@
   "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
+  "description": "Check API documentation, OpenAPI documents, and Postman collections against observed API behavior.",
+  "keywords": [
+    "api-documentation",
+    "api-testing",
+    "api-validation",
+    "contract-testing",
+    "openapi",
+    "postman",
+    "swagger"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
