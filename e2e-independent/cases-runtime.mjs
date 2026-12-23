@@ -688,7 +688,7 @@ for (const delayed of [false, true])
         config: { request: settings({ timeoutMs: 250 }) },
         setup: (c) => {
           c.handlers.api = () => ({
-            delay: delayed ? 2000 : 20,
+            delay: delayed ? 8000 : 20,
             body: { ok: true },
           });
         },
@@ -701,7 +701,7 @@ for (const delayed of [false, true])
           );
           c.assert.truth(
             'finite timeout deadline',
-            c.result.duration < 2500,
+            c.result.duration < 6000,
             SOURCE.safety,
           );
         },
