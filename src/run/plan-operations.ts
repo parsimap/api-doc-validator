@@ -49,7 +49,7 @@ import {
   type PlanningContractProjection,
 } from '../reconciliation/planning.js';
 import { configuredPolicyResolver } from '../reconciliation/configured.js';
-import { collectSensitiveParameterValues } from '../redact.js';
+import { collectSensitiveLiterals } from '../sensitive-literals.js';
 import {
   applyOperationExistencePlanningPolicy,
   operationExistenceDecisions,
@@ -281,7 +281,7 @@ export async function planOperations(
     extractionCapturedAt,
   );
   const ledgerSnapshot = evidenceLedger.snapshot();
-  collectSensitiveParameterValues(ledgerSnapshot.evidence, config);
+  collectSensitiveLiterals(ledgerSnapshot.evidence, config);
   // Any source can identify an operation without supplying its contract; list it rather than drop it.
   const uncoveredCandidates = uncoveredIdentityCandidates(
     ledgerSnapshot.evidence,

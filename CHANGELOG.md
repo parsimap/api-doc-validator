@@ -22,9 +22,11 @@ The first public release. Entries describe changes made while the project was pr
 
 ### Fixes
 
-- Endpoint declarations in page text no longer absorb sentence punctuation, such as `GET /user/followers.`, which produced a second operation with the same slug (#82).
+- Endpoint declarations in page text no longer absorb sentence punctuation, such as `GET /user/followers.`, which produced a second operation with the same slug (#82). A route that continues after inline code, such as `/users/<code>{id}</code>/items`, is read whole.
 - An array field read from GitBook or selector-configured markup is now recorded at its container path, `items`, instead of the path of its items, `items[]`. Before, an array that matched its documentation could be reported as a type conflict.
 - Captured response fields named `auth`, `sig`, `signature`, `credential` and similar are now redacted. A field named only `key` is redacted among query parameters and headers, not in response bodies.
+- Documented examples and defaults of credential parameters and schema properties are now masked in every artifact, not only in request URLs. For `redaction.sensitiveNames`, enum values, numbers, and nested examples are masked too, and probe case IDs no longer contain the value.
+- Acceptance checks and semantic assertions now read the response before redaction, so a status field such as `auth` is judged by its real value. Values quoted in verdicts are redacted. Plugin classifiers still receive the redacted response.
 - Patched `css-what` and `parse5` versions are selected for HTML parsing.
 
 - A redacted credential value now ends where the syntax around it closes, by one rule instead of a list of per-delimiter lookaheads (#169). Query separators, whitespace and HTML tags always end the value. A URL directly enclosed by a quote, parenthesis, bracket, angle bracket or backtick (escaped or not) ends at the matching closer, counting nested brackets; a closer directly followed by more token text belongs to the value, so `"…?token=ab"cd"` is redacted whole. Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value does not open itself are left out. Before, `See [docs](https://…?token=abc). Next` lost its `)` and `.`; they are now kept. A value such as `token=ab).cd`, where punctuation is followed by more value text, is still redacted whole.

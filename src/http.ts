@@ -31,6 +31,15 @@ export interface HttpExecutorDependencies {
   dispatcher?: unknown;
 }
 
+/**
+ * Judges the response as the API sent it. The original exists only during this call; whatever the
+ * evaluator returns is kept, so it must redact every response value it quotes.
+ */
+export type ResponseEvaluator = (
+  original: ExecutionResponse,
+  redacted: Execution,
+) => Partial<Execution>;
+
 class RuntimeRedirectError extends Error {
   constructor(
     readonly status: number,
@@ -280,6 +289,7 @@ export function createHttpExecutor(
   execute: (
     request: MaterializedRequest,
     meta?: Partial<VerificationCase>,
+    evaluate?: ResponseEvaluator,
   ) => Promise<Execution>;
   unreachableOrigins: () => string[];
 } {
@@ -317,6 +327,7 @@ export function createHttpExecutor(
   async function execute(
     request: MaterializedRequest,
     meta: Partial<VerificationCase> = {},
+    evaluate?: ResponseEvaluator,
   ): Promise<Execution> {
     // Read per request: credentials acquired during the run join the redaction set as they appear.
     const secrets = collectRedactionPolicy(config);
@@ -436,7 +447,7 @@ export function createHttpExecutor(
     } else if (!finalTimedOut) {
       health.consecutiveTransportFailures = 0;
     }
-    return {
+    const execution: Execution = {
       id: meta.id,
       rule: meta.rule,
       source: meta.source,
@@ -454,6 +465,9 @@ export function createHttpExecutor(
       attempts: attempts.map((a) => redactDeep(a, secrets)),
       response: redactDeep(final, secrets) as Execution['response'],
     };
+    return evaluate && final
+      ? { ...execution, ...evaluate(final, execution) }
+      : execution;
   }
 
   return {

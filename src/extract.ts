@@ -105,15 +105,28 @@ const METHOD_PATH_RE = new RegExp(
   'ig',
 );
 const INLINE_CODE_END = '\u00a0';
+/**
+ * A code boundary inside a route, as in `/users/<code>{id}</code>/items`: path text follows it, not a
+ * space or the punctuation that ends a phrase. A boundary after the method separates it from the path.
+ */
+const CODE_END_INSIDE_ROUTE = new RegExp(
+  `(?<!\\b(?:${METHODS.join('|')}))${INLINE_CODE_END}(?=[A-Za-z0-9_./:{}<>\\[\\]?&=%+,-])(?![.,;:!?]+(?:\\s|$))`,
+  'gi',
+);
 
 /** Prose can end with punctuation outside the route. Explicit code keeps literal punctuation. */
 function methodPaths(value: string, prose: boolean) {
-  return [...value.matchAll(METHOD_PATH_RE)].map((match) => {
+  const text = prose ? value.replace(CODE_END_INSIDE_ROUTE, '') : value;
+  return [...text.matchAll(METHOD_PATH_RE)].map((match) => {
     const raw =
-      prose && value[match.index + match[0].length] !== INLINE_CODE_END
+      prose && text[match.index + match[0].length] !== INLINE_CODE_END
         ? match[2].replace(/[.,;!]+$/, '')
         : match[2];
-    return { method: match[1].toUpperCase(), raw, index: match.index };
+    return {
+      method: match[1].toUpperCase(),
+      raw,
+      before: text.slice(0, match.index),
+    };
   });
 }
 const URL_RE = /https?:\/\/[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%\-]+/gi;
@@ -941,8 +954,7 @@ function templateMethodEvidence(
     // `-X PUT https://…` inside a command is a request example, not a declaration.
     const match = methodPaths(value, source === 'page-text').find(
       (m) =>
-        matches(m.raw) &&
-        !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(value.slice(0, m.index)),
+        matches(m.raw) && !/(?:^|\s)(?:-X|--request)[\s=]*$/i.test(m.before),
     );
     if (match) {
       declaration = { method: match.method, source, raw: match.raw };

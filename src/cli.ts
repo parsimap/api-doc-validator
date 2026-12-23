@@ -3,7 +3,11 @@ import { writeSync } from 'node:fs';
 import { parseArgs, loadConfig, HELP } from './config.js';
 import { ConfigurationError } from './configuration/model.js';
 import { runInspection } from './inspect.js';
-import { collectRedactionPolicy, redactString } from './redact.js';
+import {
+  collectRedactionPolicy,
+  redactString,
+  type RedactionPolicy,
+} from './redact.js';
 import { runValidation } from './run/run-validation.js';
 import type { ResolvedValidatorConfig } from './types.js';
 
@@ -22,7 +26,9 @@ function reportFatal(reason: unknown): void {
   fatalReported = true;
   let text = 'Unexpected fatal error';
   try {
-    const secrets = fatalConfig ? collectRedactionPolicy(fatalConfig) : [];
+    const secrets: RedactionPolicy = fatalConfig
+      ? collectRedactionPolicy(fatalConfig)
+      : [];
     text = redactString(fatalReasonText(reason), secrets);
   } catch {
     // The last-resort reporter must never recurse into another fatal error.

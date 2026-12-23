@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   collectSecrets,
-  collectSensitiveParameterValues,
   redactHeaders,
   redactUrl,
   redactDeep,
   redactString,
 } from '../src/redact.js';
+import { collectSensitiveLiterals } from '../src/sensitive-literals.js';
 import { writeCompactJson, writeJson, writeText } from '../src/output/write.js';
 import type { DocumentationContract } from '../src/types.js';
 
@@ -845,8 +845,8 @@ test('a captured field named key is data in a body and a credential among reques
 });
 
 test('documented literals of configured sensitive parameters become known secrets', () => {
-  type Evidence = Parameters<typeof collectSensitiveParameterValues>[0];
-  type Config = Parameters<typeof collectSensitiveParameterValues>[1];
+  type Evidence = Parameters<typeof collectSensitiveLiterals>[0];
+  type Config = Parameters<typeof collectSensitiveLiterals>[1];
   const item = (
     name: string | undefined,
     property: string,
@@ -866,7 +866,7 @@ test('documented literals of configured sensitive parameters become known secret
     item('proof', 'example', 'a response field', 'response-field'),
   ] as unknown as Evidence;
   const collect = (config: object) => {
-    collectSensitiveParameterValues(evidence, config as Config);
+    collectSensitiveLiterals(evidence, config as Config);
     return (config as { runtimeSecrets?: Set<string> }).runtimeSecrets;
   };
 
@@ -877,7 +877,14 @@ test('documented literals of configured sensitive parameters become known secret
         runtimeSecrets: new Set(['already known']),
       }) ?? []),
     ],
-    ['already known', 'from-example', 'from-default', 'from-enum'],
+    [
+      'already known',
+      'from-example',
+      'from-default',
+      'from-enum',
+      '7',
+      'a response field',
+    ],
   );
   assert.equal(collect({}), undefined);
 });

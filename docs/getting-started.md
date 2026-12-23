@@ -126,12 +126,13 @@ A dry run reads the sources and plans requests, so it answers two separate quest
 | Question | Where to look |
 |---|---|
 | Was the documentation understood? | `extraction-coverage.json`, and the `Extraction coverage` section of `run-review.md` |
-| Can a request be sent for this operation? | `endpoints/<operation>/probe-plan.json` |
+| Could the validator build a request for this operation? | `endpoints/<operation>/probe-plan.json` |
 
-A successful import does not mean that a request can be planned. In `probe-plan.json`:
+A successful import does not mean that a request can be planned, and a planned request is not a promise that it will be
+sent. In `probe-plan.json`:
 
-- `cases` lists the planned requests. In a dry run each one is `blocked` with the code `dry-run`. Any other code would
-  block it in a real run too.
+- `cases` lists the planned requests. In a dry run each one is `blocked` with the code `dry-run`, which is decided before the
+  other safety checks. A real run can still block a planned case, for example a `POST` with `write-method-blocked`.
 - `blockedReason` says why no request could be planned.
 - `notRun` names the credentials that a specification requires and the configuration does not supply.
 

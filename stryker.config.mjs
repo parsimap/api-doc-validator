@@ -10,7 +10,12 @@
  * working tree for nothing.
  */
 export default {
-  mutate: ['dist/src/redact.js', 'dist/src/http.js'],
+  mutate: [
+    'dist/src/redact.js',
+    'dist/src/sensitive-names.js',
+    'dist/src/sensitive-literals.js',
+    'dist/src/http.js',
+  ],
   testRunner: 'command',
   commandRunner: {
     // One test file at a time per worker: Stryker already runs one worker per CPU.

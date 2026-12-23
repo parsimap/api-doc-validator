@@ -17,7 +17,7 @@ import {
   serverOriginMismatch,
 } from './execution-safety.js';
 import { synthesizedBaselineBlocker } from './documented-requests.js';
-import { isCredentialPlaceholder } from './redact.js';
+import { isCredentialPlaceholder } from './sensitive-names.js';
 import type {
   DocumentationContract,
   JsonRecord,
@@ -33,7 +33,10 @@ import type {
 } from './types.js';
 import { REQUEST_LOCATIONS } from './contracts/parameter-locations.js';
 
-type ProbeConfig = Pick<ValidatorConfig, 'docsRoot' | 'apiBaseUrl' | 'auth'> & {
+type ProbeConfig = Pick<
+  ValidatorConfig,
+  'docsRoot' | 'apiBaseUrl' | 'auth' | 'redaction'
+> & {
   request: Pick<RequestSettings, 'userAgent'>;
   probe: ProbeSettings;
 };
@@ -677,6 +680,14 @@ function planVerificationCases(
     };
   }
 
+  const sensitiveNames = new Set(
+    config.redaction?.sensitiveNames?.map((name) => name.toLowerCase()),
+  );
+  // A case ID names files and links, so a sensitive parameter's value must not be part of it.
+  const valueSlug = (name: string, value: JsonValue, index: number): string =>
+    sensitiveNames.has(name.toLowerCase())
+      ? String(index + 1)
+      : slugify(typeof value === 'object' ? JSON.stringify(value) : value);
   const generated: VerificationCase[] = [];
   const queryParams = (contract.parameters ?? []).filter(
     (p) => p.location === 'query',
@@ -755,12 +766,12 @@ function planVerificationCases(
   if (config.probe.testEnums) {
     for (const p of queryParams.filter((p) => p.allowedValues?.length)) {
       const current = new URL(baseline.url).searchParams.get(p.name);
-      for (const value of unique(p.allowedValues).filter(
-        (v) => String(v) !== current,
-      )) {
+      for (const [index, value] of unique(p.allowedValues)
+        .filter((v) => String(v) !== current)
+        .entries()) {
         generated.push(
           generatedCase({
-            id: `enum-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
+            id: `enum-${slugify(p.name)}-${valueSlug(p.name, value, index)}`,
             rule: 'documented-enum',
             p,
             value,
@@ -811,7 +822,7 @@ function planVerificationCases(
       ]) {
         if (value === undefined || value === null) continue;
         const testCase = generatedCase({
-          id: `${bound}-${slugify(p.name)}-${slugify(typeof value === 'object' ? JSON.stringify(value) : value)}`,
+          id: `${bound}-${slugify(p.name)}-${valueSlug(p.name, value, 0)}`,
           rule: 'documented-boundary',
           p,
           value,

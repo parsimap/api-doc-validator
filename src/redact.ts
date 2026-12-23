@@ -1,28 +1,24 @@
 import type { TextSpan } from './report-prose.js';
 import type { OptionalScalar, ValidatorConfig } from './types.js';
-import type { EvidenceItem } from './evidence/model.js';
 import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
 import { redactCredentialAssignments } from './redact-assignments.js';
+import {
+  CREDENTIAL_PLACEHOLDER,
+  maskLeaves,
+  maskSchemaValues,
+  maskSubjectValues,
+  REDACTED,
+  SENSITIVE_KEY,
+  SENSITIVE_PARAMETER_NAME,
+  sensitiveContentKey,
+  sensitiveName,
+} from './sensitive-names.js';
 
-const SENSITIVE_KEY =
-  /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
-/**
- * Whole names (query parameters, headers, named parameter records) that carry credential material
- * but are too short or too common to match as substrings of every key: signed-URL signatures and
- * credentials (`sig`, `X-Amz-Signature`, `X-Goog-Credential`), vendor auth headers (`X-Auth-Key`),
- * and private keys. A whole-name match cannot hit validator metadata keys such as `credentialLocations`.
- */
-// Stryker disable next-line Regex: separator variants of api-key and access-token are also matched by SENSITIVE_KEY, which sensitiveName always checks first.
-const SENSITIVE_PARAMETER_NAME =
-  /^(?:key|api[-_]?key|access[-_]?token|token|authorization|auth|sig|signature|credentials?|private[-_]?key|passwd|pwd|x-auth(?:-[\w-]+)?|[\w-]+[-_](?:signature|credential))$/i;
 const NON_CREDENTIAL_HEADER =
   /^(?:accept|content-type|content-length|user-agent)$/i;
 const JWTISH =
   /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
-const CREDENTIAL_PLACEHOLDER =
-  /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
-const REDACTED = '[REDACTED]';
 /**
  * A known secret at least this long is replaced wherever it appears: a match that long is never a coincidence.
  * A shorter one is replaced throughout captured content and free text, but not inside validator-generated
@@ -31,7 +27,7 @@ const REDACTED = '[REDACTED]';
 const SHORT_SECRET_LENGTH = 6;
 /** Fields that hold captured request, response, or example data rather than validator metadata. */
 const CONTENT_KEY =
-  /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
+  /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected|enum|selectedValue)$|(?:Values|Literals|Statuses)$/;
 // These artifact arrays wrap captured values alongside validator-owned evidence references.
 const EVIDENCE_WRAPPER_KEY =
   /^(?:values|requestExamples|responseExamples|examples)$/;
@@ -74,45 +70,12 @@ const REPORT_LINK_TARGET =
  */
 export type RedactionContext = 'content' | 'trusted-url' | 'report';
 
-/** Whether a value is a documented stand-in for a credential, such as `YOUR_API_KEY` or `{{apiKey}}`. */
-export function isCredentialPlaceholder(value: string): boolean {
-  return CREDENTIAL_PLACEHOLDER.test(value.trim());
-}
-
-/**
- * Whether an object key names a credential inside captured content. `key` alone is a common name for
- * ordinary response data, such as an issue or map key, so it counts only among request parameters.
- */
-function sensitiveContentKey(key: string, parentKey: string): boolean {
-  return key.toLowerCase() === 'key'
-    ? /^(?:query|headers|responseHeaders)$/.test(parentKey)
-    : SENSITIVE_PARAMETER_NAME.test(key);
-}
-
-function sensitiveName(
-  value: OptionalScalar,
-  names?: ReadonlySet<string>,
-): boolean {
-  // Stryker disable next-line StringLiteral,Regex: a plus or a space never forms a sensitive name on its own, so form-decoding changes no outcome.
-  let name = String(value ?? '').replace(/\+/g, ' ');
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    /* keep raw */
-  }
-  return (
-    SENSITIVE_KEY.test(name) ||
-    SENSITIVE_PARAMETER_NAME.test(name) ||
-    Boolean(names?.has(name.toLowerCase()))
-  );
-}
-
 /**
  * Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime.
  * Every configured static header and query value is a credential at any length; only headers that never
  * carry one (such as `Accept`) are left out.
  */
-type RedactionConfig = Pick<
+export type RedactionConfig = Pick<
   ValidatorConfig,
   'auth' | 'plugins' | 'runtimeSecrets' | 'redaction'
 >;
@@ -124,39 +87,9 @@ export type RedactionPolicy =
       sensitiveNames: ReadonlySet<string>;
     };
 
-/** Track literals before output splits parameter values from their names in claims and reports. */
-export function collectSensitiveParameterValues(
-  evidence: readonly EvidenceItem[],
-  config: Pick<RedactionConfig, 'runtimeSecrets' | 'redaction'>,
-): void {
-  const names = new Set(
-    config.redaction?.sensitiveNames?.map((name) => name.toLowerCase()),
-  );
-  if (!names.size) return;
-  const secrets = (config.runtimeSecrets ??= new Set());
-  for (const { subject, value } of evidence) {
-    const name = subject.path?.[1];
-    if (
-      subject.kind !== 'operation-parameter' ||
-      typeof name !== 'string' ||
-      !names.has(name.toLowerCase()) ||
-      !['example', 'default', 'enum'].includes(subject.property)
-    )
-      continue;
-    for (const literal of Array.isArray(value) ? value : [value]) {
-      if (
-        typeof literal === 'string' &&
-        literal &&
-        !isCredentialPlaceholder(literal)
-      )
-        secrets.add(literal);
-    }
-  }
-}
-
 export function collectRedactionPolicy(
   config: RedactionConfig,
-): RedactionPolicy {
+): Exclude<RedactionPolicy, string[]> {
   const sensitiveNames = new Set(
     config.redaction?.sensitiveNames?.map((name) => name.toLowerCase()),
   );
@@ -473,6 +406,87 @@ export function redactUrl(url: string, secrets: RedactionPolicy = []): string {
 }
 
 /**
+ * Masks the example values an OpenAPI document gives for sensitive names. The document is written as
+ * text, where a value can no longer be tied to its name, and its structure must stay a valid schema.
+ */
+export function maskOpenApiValues<T>(
+  value: T,
+  policy: Exclude<RedactionPolicy, string[]>,
+  parentKey = '',
+): T {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value))
+    return value.map((item) => maskOpenApiValues(item, policy, parentKey)) as T;
+  const names = policy.sensitiveNames;
+  const { name, in: location } = value as { name?: unknown; in?: unknown };
+  if (typeof name === 'string' && location && sensitiveName(name, names))
+    return maskSchemaValues(value, names.has(name.toLowerCase())) as T;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      const configured = names.has(key.toLowerCase());
+      if (
+        configured ||
+        SENSITIVE_KEY.test(key) ||
+        sensitiveContentKey(key, parentKey)
+      ) {
+        if (parentKey === 'properties' || parentKey === 'headers')
+          return [key, maskSchemaValues(child, configured)];
+      }
+      return [
+        key,
+        /^(?:example|examples|default)$/.test(key) && parentKey !== 'properties'
+          ? redactDeep(child, policy, key, true)
+          : maskOpenApiValues(child, policy, key),
+      ];
+    }),
+  ) as T;
+}
+
+/** Masks the values a sensitive parameter declares in its schema and, for a configured name, its enum. */
+function maskParameterField<T>(key: string, value: T, configured: boolean): T {
+  if (key === 'schema') return maskSchemaValues(value, configured) as T;
+  return configured && /^(?:enum|allowedValues)$/.test(key)
+    ? (maskLeaves(value) as T)
+    : value;
+}
+
+function holdsParameterValue(key: string, value: unknown): boolean {
+  return (
+    /^(?:value|example|default|currentValue)$/i.test(key) &&
+    value != null &&
+    !CREDENTIAL_PLACEHOLDER.test(String(value))
+  );
+}
+
+/** A boolean is never a credential, and a bare number under a plural key of an artifact is a count. */
+function carriesNoSecret(
+  key: string,
+  value: unknown,
+  inContent: boolean,
+): boolean {
+  return (
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && !inContent && key.endsWith('s'))
+  );
+}
+
+/** Artifact arrays that wrap captured values alongside validator-owned evidence references. */
+function redactWrappedItem<T>(
+  item: T,
+  secrets: RedactionPolicy,
+  key: string,
+): T {
+  const safe = redactDeep(item, secrets, key, true);
+  const evidenceIds = (item as { evidenceIds?: unknown } | null)?.evidenceIds;
+  return Array.isArray(evidenceIds) && !Array.isArray(item)
+    ? {
+        ...safe,
+        evidenceIds: redactDeep(evidenceIds, secrets, 'evidenceIds', false),
+      }
+    : safe;
+}
+
+/**
  * Redacts a value for persistence. Captured content (bodies, headers, examples, observed values) and free text
  * lose every known secret at any length. Validator metadata outside captured content — timestamps, IDs,
  * versions, hashes, artifact references, pointers, and vocabulary — keeps its form unless it equals a secret
@@ -522,13 +536,18 @@ export function redactDeep<T>(
     }
     return redacted as T;
   }
+  if (typeof value === 'number' && inContent)
+    return (
+      secretMatcher(secrets).exact?.test(String(value)) ? REDACTED : value
+    ) as T;
   if (Array.isArray(value))
     return value.map((v) => redactDeep(v, secrets, parentKey, inContent)) as T;
   if (typeof value === 'object') {
     const record = value as { name?: OptionalScalar; key?: OptionalScalar };
-    const sensitiveNamedParameter = sensitiveName(
-      record.name ?? record.key,
-      names,
+    const recordName = record.name ?? record.key;
+    const sensitiveNamedParameter = sensitiveName(recordName, names);
+    const configuredName = Boolean(
+      names?.has(String(recordName ?? '').toLowerCase()),
     );
     const matcher = secretMatcher(secrets);
     // Keys are structure: they lose long secrets anywhere, and inside captured content (an API can
@@ -539,54 +558,41 @@ export function redactDeep<T>(
         ? REDACTED
         : replaceSecrets(k, matcher, 'metadata');
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => {
-        const parameterValueField =
-          sensitiveNamedParameter &&
-          /^(?:value|example|default|currentValue)$/i.test(k) &&
-          v != null &&
-          !CREDENTIAL_PLACEHOLDER.test(String(v));
-        if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+      Object.entries(inContent ? value : maskSubjectValues(value, names)).map(
+        ([k, v]) => {
+          if (carriesNoSecret(k, v, inContent)) return [outputKey(k), v];
+          const configuredKey = Boolean(names?.has(k.toLowerCase()));
+          const sensitiveContent =
+            configuredKey || sensitiveContentKey(k, parentKey);
+          if (inContent && sensitiveContent && !SENSITIVE_KEY.test(k))
+            return [outputKey(k), redactDeep(maskLeaves(v), secrets, k, true)];
+          // A schema property is described, not captured: only its example values can hold a credential.
+          if (!inContent && parentKey === 'properties' && sensitiveContent)
+            v = maskSchemaValues(v, configuredKey);
+          if (sensitiveNamedParameter)
+            v = maskParameterField(k, v, configuredName);
+          const parameterValueField =
+            sensitiveNamedParameter && holdsParameterValue(k, v);
+          if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+            return [
+              outputKey(k),
+              v.map((item) => redactWrappedItem(item, secrets, k)),
+            ];
+          }
           return [
             outputKey(k),
-            v.map((item) => {
-              if (
-                !item ||
-                typeof item !== 'object' ||
-                Array.isArray(item) ||
-                !Array.isArray(item.evidenceIds)
-              ) {
-                return redactDeep(item, secrets, k, true);
-              }
-              const safe = redactDeep(item, secrets, k, true);
-              return {
-                ...safe,
-                evidenceIds: redactDeep(
-                  item.evidenceIds,
+            SENSITIVE_KEY.test(k) || parameterValueField
+              ? REDACTED
+              : redactDeep(
+                  v,
                   secrets,
-                  'evidenceIds',
-                  false,
+                  k,
+                  inContent ||
+                    (CONTENT_KEY.test(k) && !revisionHash(parentKey, k)),
                 ),
-              };
-            }),
           ];
-        }
-        return [
-          outputKey(k),
-          SENSITIVE_KEY.test(k) ||
-          (inContent &&
-            (sensitiveContentKey(k, parentKey) ||
-              names?.has(k.toLowerCase()))) ||
-          parameterValueField
-            ? REDACTED
-            : redactDeep(
-                v,
-                secrets,
-                k,
-                inContent ||
-                  (CONTENT_KEY.test(k) && !revisionHash(parentKey, k)),
-              ),
-        ];
-      }),
+        },
+      ),
     ) as T;
   }
   return value;

@@ -1,5 +1,5 @@
 import type { JsonValue } from '../types.js';
-import { isCredentialPlaceholder } from '../redact.js';
+import { isCredentialPlaceholder } from '../sensitive-names.js';
 
 /**
  * The one evidence value every source records for a credential parameter's example. It is an

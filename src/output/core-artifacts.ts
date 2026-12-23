@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { collectRedactionPolicy } from '../redact.js';
+import { maskSubjectValues } from '../sensitive-names.js';
 import { sha256 } from '../evidence/identity.js';
 import type { ClaimGroup, SourceConflict } from '../evidence/claim-groups.js';
 import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
@@ -280,6 +281,34 @@ export async function writeCoreArtifacts(
     );
 
   const secrets = collectRedactionPolicy(input.config);
+  const subjects = new Map(
+    input.claimGroups.map((group) => [group.id, group.subject]),
+  );
+  // A resolution names its claim group, not the parameter or field its selected value belongs to.
+  const maskResolutions = <T extends { claimGroupId: string }>(
+    resolutions: readonly T[],
+  ): T[] =>
+    resolutions.map((resolution) => {
+      const { subject: _subject, ...masked } = maskSubjectValues(
+        { ...resolution, subject: subjects.get(resolution.claimGroupId) },
+        secrets.sensitiveNames,
+      );
+      return masked as unknown as T;
+    });
+  const maskProjection = <
+    T extends PlanningContractProjection | ResolvedContractProjection,
+  >(
+    projection: T,
+  ): T => ({
+    ...projection,
+    reconciliationBasis: maskResolutions(projection.reconciliationBasis),
+    contract: {
+      ...projection.contract,
+      reconciliationBasis: maskResolutions(
+        projection.contract.reconciliationBasis,
+      ),
+    },
+  });
   const references: CoreArtifactReferences = {
     sources: 'sources.json',
     evidenceLedger: 'evidence-ledger.json',
@@ -372,14 +401,14 @@ export async function writeCoreArtifacts(
     ...references.planningContracts.map((reference, index) =>
       writeJson(
         path.join(input.config.outputDir, ...reference.artifact.split('/')),
-        input.planningContracts[index],
+        maskProjection(input.planningContracts[index]),
         secrets,
       ),
     ),
     ...references.resolvedContracts.map((reference, index) =>
       writeJson(
         path.join(input.config.outputDir, ...reference.artifact.split('/')),
-        input.resolvedContracts?.[index],
+        maskProjection(input.resolvedContracts![index]),
         secrets,
       ),
     ),

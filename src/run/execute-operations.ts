@@ -4,7 +4,7 @@ import { evaluateExecution } from '../contract-result.js';
 import { verificationCaseSafety } from '../execution-safety.js';
 import { operationId } from '../evidence/identity.js';
 import type { OperationRunEvidence } from '../evidence/run-evidence.js';
-import { createHttpExecutor } from '../http.js';
+import { createHttpExecutor, type ResponseEvaluator } from '../http.js';
 import {
   aggregateDocumentedResponseShape,
   aggregateObservedShape,
@@ -36,6 +36,7 @@ import { generateVerificationCases } from '../probes.js';
 import { resolveOperationSecurity } from '../security-requirements.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
 import { collectRedactionPolicy, redactHeaders, redactUrl } from '../redact.js';
+import { createResponseEvaluator } from './evaluate-response.js';
 import { compareResponseJson, responseSnapshot } from '../response-diff.js';
 import { nowIso } from '../util.js';
 import { writeEndpointReport } from '../report.js';
@@ -114,6 +115,7 @@ export async function executeCases(
   executor: ReturnType<typeof createHttpExecutor>,
   operation: string,
   authenticator?: Authenticator | readonly Authenticator[],
+  evaluate?: ResponseEvaluator,
 ): Promise<Execution[]> {
   const authenticators = authenticator
     ? Array.isArray(authenticator)
@@ -131,7 +133,7 @@ export async function executeCases(
         return skippedExecution(testCase, config, authenticated.reason);
       request = authenticated.request;
     }
-    return executor.execute(request, testCase);
+    return executor.execute(request, testCase, evaluate);
   });
 }
 
@@ -165,19 +167,24 @@ export function enrichExecutionEvidence(
                 ? 'baseline'
                 : 'No accepted JSON baseline/probe pair was available.',
           };
+    const maskedTypes = execution.responseObservations?.maskedTypes;
+    const masked =
+      maskedTypes && Object.keys(maskedTypes).length ? { maskedTypes } : {};
     const snapshot = acceptedJson
       ? responseSnapshot(execution.response.json)
       : null;
     return {
       ...execution,
       responseObservations: snapshot
-        ? { arrayLengths: snapshot.arrayLengths }
+        ? { ...masked, arrayLengths: snapshot.arrayLengths }
         : {},
       structuralComparison,
-      semanticValidation: evaluateApplicableAssertions(
-        contract.semanticAssertions ?? [],
-        execution,
-      ),
+      semanticValidation:
+        execution.semanticValidation ??
+        evaluateApplicableAssertions(
+          contract.semanticAssertions ?? [],
+          execution,
+        ),
     };
   });
 }
@@ -336,11 +343,15 @@ export async function executeOperations(
           executor,
           probePlanArtifact.operationId,
           operationAuthenticators,
+          createResponseEvaluator(contract, config, classify),
         )
       : [];
     executions = executions.map((execution) => ({
       ...execution,
-      validation: evaluateExecution(contract, execution, classify),
+      // A case that was not sent has no response to judge before redaction.
+      validation:
+        execution.validation ??
+        evaluateExecution(contract, execution, classify),
     }));
     executions = enrichExecutionEvidence(contract, executions);
     const observedShape = aggregateObservedShape(executions, contract);
