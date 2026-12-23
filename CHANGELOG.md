@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## 0.4.0
+
+The first public release. Entries describe changes made while the project was private.
+
+
 ### Features
+
+- `redaction.sensitiveNames` adds case-insensitive, whole-name matches for provider-specific credentials (#178).
+- `html.structuredFieldSelectors` lets a profile or source describe a renderer's structured operation and schema markup with selectors (#180).
+- An evidence provider can set `requiresOperationTargets: true` to run after operations are merged, and can return credential literals for redaction. The Postman provider now uses this capability instead of a special case (#182).
+- [Getting started](docs/getting-started.md) walks through a runnable example, configuration, dry runs, and common diagnostics (#200).
 
 - `planning.concretePathSegmentPatterns` lists regular expressions that also mark a whole path segment as a concrete value for `CONCRETE_PATH`, such as `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs (#179). It is empty by default, and an invalid expression is a configuration error. A configured pattern applies even to a route that a source declares.
 - OpenAPI discovery has a renderer-independent pass that runs on every documentation page (#181). A `<link rel="alternate">` with an OpenAPI media type (`application/vnd.oai.openapi`, its `+json`/`+yaml` forms, or `application/openapi+json`/`+yaml`, with parameters such as `version`) is a specification candidate. So is a same-origin link to a file named `openapi` or `swagger` with a JSON or YAML extension, but only when the fetched document maps as OpenAPI with operations and no error; otherwise `OPENAPI_DISCOVERY_CANDIDATE_REJECTED` (info) reports it and the page is extracted as HTML as before. Candidates from this pass have `framework: 'generic'`, and file-name candidates also have `confidence: 'filename'`. The page origin and `openapiDiscovery.allow` boundaries apply as before. Such a page only links to the specification, so its HTML is still extracted and it records no `generated-from` lineage; the specification records `discovered-from` lineage to the page.
@@ -11,6 +21,11 @@
 - An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
 
 ### Fixes
+
+- Endpoint declarations in page text no longer absorb sentence punctuation, such as `GET /user/followers.`, which produced a second operation with the same slug (#82).
+- An array field read from GitBook or selector-configured markup is now recorded at its container path, `items`, instead of the path of its items, `items[]`. Before, an array that matched its documentation could be reported as a type conflict.
+- Captured response fields named `auth`, `sig`, `signature`, `credential` and similar are now redacted. A field named only `key` is redacted among query parameters and headers, not in response bodies.
+- Patched `css-what` and `parse5` versions are selected for HTML parsing.
 
 - A redacted credential value now ends where the syntax around it closes, by one rule instead of a list of per-delimiter lookaheads (#169). Query separators, whitespace and HTML tags always end the value. A URL directly enclosed by a quote, parenthesis, bracket, angle bracket or backtick (escaped or not) ends at the matching closer, counting nested brackets; a closer directly followed by more token text belongs to the value, so `"…?token=ab"cd"` is redacted whole. Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value does not open itself are left out. Before, `See [docs](https://…?token=abc). Next` lost its `)` and `.`; they are now kept. A value such as `token=ab).cd`, where punctuation is followed by more value text, is still redacted whole.
 - Baselines and documented examples for operations that require a body must carry one (#208). The built-in builder fills a missing body from a documented `application/json` or `+json` example when compatible with the request's `Content-Type`. If the header is absent, it uses the example's media type. The first request carrying a body becomes the baseline. If none can be built, `blockedReason` identifies the required body and its media types. Existing request bodies and optional-body behavior are preserved.

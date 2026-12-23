@@ -4,13 +4,22 @@
   "private": true,
   "type": "module",
   "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parsimap/api-doc-validator.git"
+  },
+  "bugs": "https://github.com/parsimap/api-doc-validator/issues",
+  "homepage": "https://github.com/parsimap/api-doc-validator#readme",
   "bin": {
     "api-doc-validator": "./dist/src/cli.js"
   },
   "files": [
     "dist/src/",
     "examples/plugins/acme/plugin.mjs",
+    "examples/quickstart/",
     "docs/extension-api.md",
+    "docs/getting-started.md",
     "README.md",
     "validator.config.example.json"
   ],
@@ -37,6 +46,7 @@
     "quality:strict": "node scripts/strict-ratchet.mjs",
     "quality:lint": "node scripts/lint-ratchet.mjs",
     "quality:folders": "node scripts/folder-cycle-ratchet.mjs",
+    "quality:audit": "node scripts/audit-dependencies.mjs",
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",
     "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",

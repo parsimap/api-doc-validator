@@ -2,6 +2,14 @@
 
 A conservative Node.js crawler and evidence collector for validating API documentation against observed runtime behavior. Documentation, Postman, and runtime responses are treated as evidence sources, not automatic contract truth.
 
+**New here? Start with [Getting started](docs/getting-started.md)**, which runs a small example and shows how to validate your own API. This README is the reference.
+
+- [Install](#install) and [configured sources](#configured-sources)
+- [Output](#output), [readiness gates](#readiness-gates), and [exit status and CI](#exit-status-and-ci)
+- [Safety](#safety) and the [security policy](SECURITY.md)
+- [Plugins](#plugins) and the [extension API](docs/extension-api.md)
+- [Contributing](CONTRIBUTING.md) and the [roadmap](ARCHITECTURE_AND_ROADMAP.md)
+
 ## Version 0.4.0 architecture
 
 The validator is split into two boundaries:
@@ -417,7 +425,7 @@ To register any number of sources, use a `sources` array instead. Each entry has
 | Kind | Provider | Location | Source-specific settings |
 |---|---|---|---|
 | `documentation/html` | `html-documentation` (adapter `html-semantic`) | Absolute documentation URL | `pages`, `maxPages`, `allow`, `deny`, `profile`, `html`, `adapter`, `openapiDiscovery`, `openapi` |
-| `openapi/document` | `openapi-document` | OpenAPI 3.0/3.1 JSON or YAML file, or http(s) URL | `openapi` |
+| `openapi/document` | `openapi-document` | Swagger 2.0 or OpenAPI 3.0/3.1 JSON or YAML file, or http(s) URL | `openapi` |
 | `collection/postman` | `postman-collection` | Collection JSON file | — |
 | `manual/contract` | `manual-contract` | Contract JSON file | — |
 | `<vendor>/<kind>` | A [plugin](#plugins) evidence provider | File or http(s) URL, read by the core | — |
@@ -925,3 +933,7 @@ npm run test:leaks
 For a focused flake check, build once and run `node scripts/repeat-tests.mjs --file test/example.test.ts --count 20`; add `--test-name-pattern="pattern"` to select one test. `npm run test:mutation` runs the slower redaction and runtime-redirect mutation pilot used by the scheduled CI workflow.
 
 The suite covers canonical array/container paths, nested documented response hierarchy, response diffs, generic semantic assertions, positive/negative probe generation, application-level acceptance, Postman operation matching, incomplete-documentation gating, redaction, page selection, curl request reconstruction, redirect containment, retry policy, configured concurrency, extension failures, package consumption, and resource cleanup.
+
+## License
+
+[Apache License 2.0](LICENSE)

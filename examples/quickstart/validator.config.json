@@ -1,0 +1,11 @@
+{
+  "apiBaseUrl": "http://127.0.0.1:4010/",
+  "outputDir": "validation-output",
+  "sources": [
+    {
+      "id": "shop-openapi",
+      "kind": "openapi/document",
+      "location": "examples/quickstart/openapi.json"
+    }
+  ]
+}
