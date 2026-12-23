@@ -12,6 +12,11 @@ export function collection(url = `${ORIGINS.api}/widgets`, method = 'GET') {
     item: [{ name: 'Widgets', request: { method, url } }],
   };
 }
+export function operationReport(c, method, pathname) {
+  return c.reports?.find(
+    (r) => r.operation.method === method && r.operation.path === pathname,
+  );
+}
 function pairCase(
   id,
   name,
@@ -240,19 +245,27 @@ for (const stage of ['planning', 'resolved'])
     }),
   );
 
-for (const [id, url, method, expected] of [
+for (const [id, url, method, expected, unmatched] of [
   ['absolute', `${ORIGINS.api}/widgets?mode=a`, 'GET', true],
   ['relative', '/widgets', 'GET', true],
   ['slash', '{{baseUrl}}/widgets/', 'GET', true],
   ['wildcard', '{{baseUrl}}/{{resource}}', 'GET', true],
-  ['method', '/widgets', 'POST', false],
-  ['depth', '/{{resource}}/widgets', 'GET', false],
+  ['method', '/widgets', 'POST', false, 'operation:post:/widgets'],
+  [
+    'depth',
+    '/{{resource}}/widgets',
+    'GET',
+    false,
+    'operation:get:/{resource}/widgets',
+  ],
 ])
   add({
     id: `IA-019-${id}`,
     name: `Postman canonical match ${id}`,
     source: SOURCE.sources,
     mode: 'dry',
+    // An unmatched request is listed as its own operation, without a contract to plan from.
+    ...(unmatched ? { blockedOperations: [unmatched] } : {}),
     traffic: { docs: 0, api: 0 },
     prepare: async (c) => {
       const m = await c.write('manual.json', {
@@ -269,15 +282,16 @@ for (const [id, url, method, expected] of [
       };
     },
     verify: (c) => {
+      const report = operationReport(c, 'GET', '/widgets');
       c.assert.equal(
         'canonical match flag',
-        c.reports?.[0]?.postman?.matched,
+        report?.postman?.matched,
         expected,
         'README.md#postman-matching',
       );
       c.assert.equal(
         'collection available',
-        c.reports?.[0]?.postman?.available,
+        report?.postman?.available,
         true,
         'README.md#postman-matching',
       );

@@ -79,13 +79,20 @@ for (const [key, url, auth] of [
     manualCase(`IA-037-${key}`, `Unresolved/empty input ${key}`, {
       operation: manualOperation({ requestExamples: [{ url }] }),
       config: { auth },
-      traffic: { api: key === 'path' ? 1 : 0 },
+      traffic: { api: 0 },
       verify: (c) => {
         if (key === 'path')
-          c.assert.observation(
-            'single-brace noncredential template was transmitted; built-in path-template blocking is not expressly documented',
-            c.traffic.filter((e) => e.destination === 'api').map((e) => e.path),
-            SOURCE.safety,
+          c.assert.equal(
+            'unfilled path template blocks the request',
+            (c.plans ?? []).flatMap((p) => p.cases.map((x) => x.safety)),
+            [
+              {
+                classification: 'blocked',
+                code: 'unresolved-placeholder',
+                reason: 'unresolved credential or environment placeholder',
+              },
+            ],
+            SOURCE.output,
           );
         else if (key === 'environment')
           c.assert.equal(

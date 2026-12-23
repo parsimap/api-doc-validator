@@ -122,7 +122,8 @@ add(
 );
 
 for (const [variant, body, state] of [
-  ['unique-nested', { ok: true, data: { status: 'OK' } }, 'accepted'],
+  // Name-based selection reads only top-level fields; nested ones need `fieldPaths`.
+  ['unique-nested', { ok: true, data: { status: 'OK' } }, 'unknown'],
   [
     'top-level',
     { ok: true, status: 'OK', data: { status: 'ERROR' } },

@@ -7,7 +7,7 @@ import {
   htmlDocument,
 } from './harness.mjs';
 import { contracts, codes } from './cases-openapi.mjs';
-import { collection } from './cases-models.mjs';
+import { collection, operationReport } from './cases-models.mjs';
 import { pluginSource } from './cases-plugins.mjs';
 import { normalizedContract } from './cases-artifacts.mjs';
 
@@ -194,15 +194,22 @@ for (const kind of ['unavailable', 'supplied-unmatched', 'matched'])
       return { sources };
     },
     verify: (c) => {
+      const report = operationReport(c, 'GET', '/widgets');
+      c.assert.equal(
+        'operations listed',
+        c.reports?.length,
+        kind === 'supplied-unmatched' ? 2 : 1,
+        'README.md#postman-matching',
+      );
       c.assert.equal(
         'postman available',
-        c.reports[0]?.postman.available,
+        report?.postman.available,
         kind !== 'unavailable',
         SOURCE.sources,
       );
       c.assert.equal(
         'postman matched',
-        c.reports[0]?.postman.matched,
+        report?.postman.matched,
         kind === 'matched',
         SOURCE.sources,
       );
