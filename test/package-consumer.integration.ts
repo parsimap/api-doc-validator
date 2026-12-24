@@ -50,7 +50,9 @@ test(
       packResult.files
         .filter(
           (file) =>
-            file.path.startsWith('dist/') && !file.path.startsWith('dist/src/'),
+            file.path.startsWith('dist/') &&
+            !file.path.startsWith('dist/src/') &&
+            !file.path.startsWith('dist/vendor/'),
         )
         .map((file) => file.path),
       [],
@@ -65,7 +67,7 @@ test(
       }),
     );
     const modules = path.join(consumer, 'node_modules');
-    const installed = path.join(consumer, 'node_modules', 'api-doc-validator');
+    const installed = path.join(modules, '@parsimap', 'api-doc-validator');
     const extracted = path.join(archiveDirectory, 'extracted');
     await fs.mkdir(extracted, { recursive: true });
     await run(
@@ -79,15 +81,20 @@ test(
       ],
       { cwd: archiveDirectory, env, timeout: 30_000 },
     );
-    await fs.mkdir(modules, { recursive: true });
+    await fs.mkdir(path.dirname(installed), { recursive: true });
     await fs.rename(extracted, installed);
     const manifest = JSON.parse(
-      await fs.readFile(path.join(repository, 'package.json'), 'utf8'),
+      await fs.readFile(path.join(installed, 'package.json'), 'utf8'),
     ) as {
       name: string;
       version: string;
+      private?: boolean;
+      publishConfig?: { access: string };
       dependencies: Record<string, string>;
     };
+    assert.equal(manifest.name, '@parsimap/api-doc-validator');
+    assert.notEqual(manifest.private, true);
+    assert.equal(manifest.publishConfig?.access, 'public');
     for (const dependency of Object.keys(manifest.dependencies)) {
       const target = path.join(modules, dependency);
       await fs.mkdir(path.dirname(target), { recursive: true });
@@ -103,6 +110,7 @@ test(
       'dist/src/index.d.ts',
       'dist/src/cli.js',
       'dist/src/output/artifact-schemas.js',
+      'dist/vendor/THIRD-PARTY-NOTICES.txt',
       'examples/plugins/acme/plugin.mjs',
     ]) {
       assert.equal(
@@ -127,7 +135,7 @@ test(
 
     await fs.writeFile(
       path.join(consumer, 'index.ts'),
-      `import { definePlugin, type ValidatorPlugin } from 'api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
+      `import { definePlugin, type ValidatorPlugin } from '@parsimap/api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
     );
     await fs.writeFile(
       path.join(consumer, 'tsconfig.json'),

@@ -1,7 +1,10 @@
 {
-  "name": "api-doc-validator",
+  "name": "@parsimap/api-doc-validator",
   "version": "1.0.0",
-  "private": true,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "description": "Node.js CLI for comparing API documentation, OpenAPI and Swagger specifications, and Postman collections with live API responses.",
   "keywords": [
@@ -32,6 +35,8 @@
   },
   "files": [
     "dist/src/",
+    "dist/vendor/cheerio.js",
+    "dist/vendor/THIRD-PARTY-NOTICES.txt",
     "examples/manual-contract.example.json",
     "examples/plugins/acme/",
     "examples/quickstart/",
@@ -54,11 +59,17 @@
     },
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#cheerio": {
+      "types": "cheerio",
+      "default": "./dist/vendor/cheerio.js"
+    }
+  },
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-html-parser.mjs",
     "prepack": "npm run build",
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
@@ -87,7 +98,6 @@
     "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
-    "cheerio": "^1.0.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -96,6 +106,10 @@
     "@stryker-mutator/core": "^10.1.1",
     "@types/node": "^26.6.12",
     "c8": "^12.0.0",
+    "cheerio": "^1.0.0",
+    "domhandler": "6.0.1",
+    "domutils": "4.1.2",
+    "esbuild": "0.28.2",
     "fast-check": "4.11.0",
     "oxlint": "1.98.0",
     "prettier": "3.10.3",
@@ -108,6 +122,7 @@
     "css-what": "8.1.0",
     "parse5": "8.1.1",
     "minimatch": "11.0.22",
-    "glob": "15.0.10"
+    "glob": "15.0.10",
+    "domutils": "$domutils"
   }
 }

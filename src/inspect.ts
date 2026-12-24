@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import * as cheerio from 'cheerio';
+import * as cheerio from '#cheerio';
 import {
   acquireDocumentation,
   documentationSourceInput,

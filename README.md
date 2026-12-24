@@ -10,7 +10,7 @@ It is conservative by design:
 - **Only read requests are sent by default,** and configured credentials are redacted from the output.
 - **Plugins can extend it** through a documented, versioned API.
 
-**Version 1.0.0** is the first public release. Run the validator from a clone of this repository. There is no npm registry release. See the [changelog](CHANGELOG.md) for what’s included and the [versioning policy](CONTRIBUTING.md#versions) for compatibility guarantees.
+**Version 1.0.0** is the first public release. The npm package is `@parsimap/api-doc-validator`. The command is `api-doc-validator`. See the [changelog](CHANGELOG.md) for what’s included and the [versioning policy](CONTRIBUTING.md#versions) for compatibility guarantees.
 
 **New here? Start with [Getting started](docs/getting-started.md)**, which runs a small example and shows how to validate your own API. This README is the reference.
 
@@ -340,6 +340,15 @@ A page can document several operations while its parameter and response sections
 - TypeScript is installed as a development dependency and compiled automatically by `npm start` and `npm test`.
 
 ## Install
+
+Once 1.0.0 is published, install the scoped package in your project and run its CLI. The unscoped npm package `api-doc-validator` belongs to a different project.
+
+```bash
+npm install --save-dev @parsimap/api-doc-validator@1.0.0
+npm exec --no -- api-doc-validator --version
+```
+
+For the examples below, use a repository checkout.
 
 ```bash
 git clone https://github.com/parsimap/api-doc-validator.git

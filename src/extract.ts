@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import * as cheerio from '#cheerio';
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace, safeJsonParse, unique } from './util.js';

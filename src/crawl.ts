@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import * as cheerio from '#cheerio';
 import { matchesAny, stripHash, withinRoot } from './util.js';
 import type {
   CrawlProgress,

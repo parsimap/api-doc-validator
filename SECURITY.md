@@ -23,8 +23,8 @@ Only the latest release receives security fixes.
 - **Output can contain API data.** Known credentials are redacted, but response bodies are kept as evidence. Review an
   output directory before sharing it.
 
-## Known dependency advisories
+## Dependency checks
 
-`quality/dependency-advisories.json` lists high-severity advisories that have no usable fix yet, with the reason for accepting each.
-All of them concern `domutils` 3.x, which `cheerio` requires: a very deeply nested HTML page can make a run slow or make
-it stop. They do not expose data. Validate only documentation sites that you would open yourself.
+`npm run quality:audit` checks the full lockfile, including the HTML parser bundled into the CLI.
+The build includes the parser versions and their licenses in `dist/vendor/THIRD-PARTY-NOTICES.txt`.
+Review that file alongside the audit of a clean installation, which only checks separately installed packages.

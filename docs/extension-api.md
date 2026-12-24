@@ -25,7 +25,7 @@ conformance suites and end-to-end tests.
 Import only from the package root:
 
 ```js
-import { definePlugin, defineDocumentationAdapter } from 'api-doc-validator';
+import { definePlugin, defineDocumentationAdapter } from '@parsimap/api-doc-validator';
 ```
 
 The root is the only supported entry point. Every other module is internal and may change in any release. Internal
@@ -169,7 +169,7 @@ Types exported from the package root:
 ## Writing a plugin
 
 ```js
-import { definePlugin, defineAcceptanceClassifier } from 'api-doc-validator';
+import { definePlugin, defineAcceptanceClassifier } from '@parsimap/api-doc-validator';
 
 const envelope = defineAcceptanceClassifier({
   name: 'acme-envelope',
@@ -444,7 +444,7 @@ The conformance helpers run with any test framework and return a report of named
 with every failed check.
 
 ```js
-import { assertConformance, checkDocumentationAdapterConformance } from 'api-doc-validator';
+import { assertConformance, checkDocumentationAdapterConformance } from '@parsimap/api-doc-validator';
 
 assertConformance(await checkDocumentationAdapterConformance(acmeDocs, [
   { page: { url, html, contentType: 'text/html' }, expectedOperations: ['operation:get:/v1/orders', 'operation:get:/v1/orders/{orderId}'] },

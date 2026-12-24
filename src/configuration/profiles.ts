@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import * as cheerio from '#cheerio';
 import { closestName } from './schema.js';
 import {
   HEADING_ROLES,

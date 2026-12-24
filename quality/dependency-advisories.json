@@ -1,7 +1,4 @@
 {
   "description": "High and critical npm advisories accepted because no usable fix exists. The audit fails for any advisory that is not listed, and for a listed one that no longer applies.",
-  "accepted": {
-    "GHSA-42h4-gpjh-8xhf": "domutils 3.x through cheerio 1.2.0: slow removeSubsets() on deeply nested HTML. css-select 5 needs an API that domutils 4 removed. Affects run time only.",
-    "GHSA-67qx-9g9r-35qr": "domutils 3.x through cheerio 1.2.0: getFeed(). The validator never calls it."
-  }
+  "accepted": {}
 }
