@@ -7,7 +7,7 @@ described in [SECURITY.md](SECURITY.md). AI agents also follow [AGENTS.md](AGENT
 
 ## Set up
 
-You need Node.js 22 or newer.
+Use Node.js 22.19.0 or later on the 22.x line, or Node.js 24.11.0 or newer. CI tests Node.js 22, 24, and 26.
 
 ```bash
 npm ci
@@ -37,9 +37,10 @@ The `quality:*` checks compare against a recorded baseline, which may only impro
 
 ## Versions
 
-Releases follow [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor release may contain breaking changes,
-and the changelog names them. The extension API has its own version; see
-[Stability and versioning](docs/extension-api.md#stability-and-versioning).
+Starting with 1.0.0, releases follow [Semantic Versioning](https://semver.org/). Breaking changes to the public CLI or
+configuration require a major release. Minor releases add backward-compatible features, and patch releases fix bugs.
+Document breaking changes and migration steps in [the changelog](CHANGELOG.md). The extension API has its own
+[versioning policy](docs/extension-api.md#stability-and-versioning).
 
 ## License
 

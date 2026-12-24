@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-## 0.4.0
+## 1.0.0
 
-The first public release. Entries describe changes made while the project was private.
-
+This first public release includes the following changes made while the project was private.
 
 ### Features
 
+- `--version` prints the package version without loading a configuration or contacting an API.
 - `redaction.sensitiveNames` adds case-insensitive, whole-name matches for provider-specific credentials (#178).
 - `html.structuredFieldSelectors` lets a profile or source describe a renderer's structured operation and schema markup with selectors (#180).
 - An evidence provider can set `requiresOperationTargets: true` to run after operations are merged, and can return credential literals for redaction. The Postman provider now uses this capability instead of a special case (#182).

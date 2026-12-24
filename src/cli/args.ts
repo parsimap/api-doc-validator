@@ -10,6 +10,7 @@ export interface CliArgs {
   allSite?: boolean;
   dryRun?: boolean;
   help?: boolean;
+  version?: boolean;
   sourceIds?: string[];
   command?: 'validate' | 'inspect';
   reportPath?: string;

@@ -83,7 +83,11 @@ test(
     await fs.rename(extracted, installed);
     const manifest = JSON.parse(
       await fs.readFile(path.join(repository, 'package.json'), 'utf8'),
-    ) as { dependencies: Record<string, string> };
+    ) as {
+      name: string;
+      version: string;
+      dependencies: Record<string, string>;
+    };
     for (const dependency of Object.keys(manifest.dependencies)) {
       const target = path.join(modules, dependency);
       await fs.mkdir(path.dirname(target), { recursive: true });
@@ -169,6 +173,12 @@ test(
       JSON.stringify(makeConfig(relativeOutput, './manual contract.json')),
     );
     const cli = path.join(installed, 'dist', 'src', 'cli.js');
+    const version = await run(process.execPath, [cli, '--version'], {
+      cwd: consumer,
+      env,
+      timeout: 30_000,
+    });
+    assert.equal(version.stdout.trim(), manifest.version);
     await run(process.execPath, [cli, '--config', 'relative config.json'], {
       cwd: consumer,
       env,
@@ -197,8 +207,15 @@ test(
     });
     const outputManifest = JSON.parse(
       await fs.readFile(path.join(absoluteOutput, 'manifest.json'), 'utf8'),
-    ) as { execution: { mode: string } };
+    ) as {
+      execution: { mode: string };
+      tool: { name: string; version: string };
+    };
     assert.equal(outputManifest.execution.mode, 'dry-run');
+    assert.deepEqual(outputManifest.tool, {
+      name: manifest.name,
+      version: manifest.version,
+    });
     const integrity = (await import(
       pathToFileURL(
         path.join(installed, 'dist', 'src', 'output', 'package-integrity.js'),

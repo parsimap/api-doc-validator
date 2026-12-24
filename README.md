@@ -10,7 +10,7 @@ It is conservative by design:
 - **Only read requests are sent by default,** and configured credentials are redacted from the output.
 - **Plugins can extend it** through a documented, versioned API.
 
-**Status:** 0.4.0, the first public release. It runs from a clone of this repository and is not published to npm. Before 1.0.0, a minor release may contain breaking changes; the [changelog](CHANGELOG.md) names them.
+**Version 1.0.0** is the first public release. Run the validator from a clone of this repository. There is no npm registry release. See the [changelog](CHANGELOG.md) for what’s included and the [versioning policy](CONTRIBUTING.md#versions) for compatibility guarantees.
 
 **New here? Start with [Getting started](docs/getting-started.md)**, which runs a small example and shows how to validate your own API. This README is the reference.
 
@@ -335,7 +335,7 @@ A page can document several operations while its parameter and response sections
 
 ## Requirements
 
-- Node.js 22+
+- Node.js 22.19.0 or newer. For development, use a current patch of Node.js 22, 24, or 26.
 - npm
 - TypeScript is installed as a development dependency and compiled automatically by `npm start` and `npm test`.
 
@@ -348,6 +348,8 @@ npm ci
 cp validator.config.example.json validator.config.json
 cp .env.example .env
 ```
+
+Run `npm start -- --version` to print the validator version without loading a configuration. The same version appears in `manifest.json` under `tool.version` and in the default HTTP user agent.
 
 The CLI loads `.env` by default. Use `--env <file>` to select another file:
 

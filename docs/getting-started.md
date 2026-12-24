@@ -8,7 +8,7 @@ sources, plans a small set of safe requests, sends them, and writes a package of
 - [Read a dry run](#read-a-dry-run)
 - [Troubleshooting](#troubleshooting)
 
-You need Node.js 22 or newer. Run every command from the repository root:
+You need Node.js 22.19.0 or newer and npm. Run every command from the repository root.
 
 ```bash
 npm ci

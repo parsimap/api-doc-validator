@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { TOOL_VERSION } from './tool.js';
 import { readJson } from './util.js';
 import {
   ConfigurationError,
@@ -56,7 +57,7 @@ const DEFAULTS: ValidatorConfig = {
     concurrency: 2,
     minIntervalMsPerHost: 350,
     maxResponseBytes: 2_000_000,
-    userAgent: 'API-Doc-Validator/0.4.0',
+    userAgent: `API-Doc-Validator/${TOOL_VERSION}`,
   },
   probe: {
     maxGeneratedPerEndpoint: 12,
@@ -375,6 +376,7 @@ const CLI_FLAGS = [
   '--save-fixtures',
   '--dry-run',
   '--openapi-output',
+  '--version',
   '--help',
 ];
 
@@ -448,6 +450,9 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--openapi-output':
         out.openapiOutput = true;
         break;
+      case '--version':
+        out.version = true;
+        break;
       case '--help':
         out.help = true;
         break;
@@ -501,5 +506,6 @@ Options:
   --openapi-output      Also write the candidate OpenAPI package under openapi/
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
+  --version             Print the validator version and exit
   --help                Show this help
 `;

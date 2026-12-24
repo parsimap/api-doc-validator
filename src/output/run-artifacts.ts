@@ -69,6 +69,7 @@ import type {
   ResolvedValidatorConfig,
   ValidatorConfig,
 } from '../types.js';
+import { TOOL_NAME, TOOL_VERSION } from '../tool.js';
 import { nowIso } from '../util.js';
 import { writeJson, writeText } from './write.js';
 import {
@@ -83,7 +84,7 @@ export {
   INVENTORY_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-export const TOOL_VERSION = '0.4.0' as const;
+export { TOOL_VERSION };
 
 export type InventoryValidationResult = OperationValidationResult;
 export type InventoryReadiness =
@@ -449,7 +450,7 @@ function manifest(
   ].sort();
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
-    tool: { name: 'api-doc-validator', version: TOOL_VERSION },
+    tool: { name: TOOL_NAME, version: TOOL_VERSION },
     run: {
       id: input.run.id,
       startedAt: input.run.startedAt,

@@ -9,6 +9,7 @@ import {
   type RedactionPolicy,
 } from './redact.js';
 import { runValidation } from './run/run-validation.js';
+import { TOOL_VERSION } from './tool.js';
 import type { ResolvedValidatorConfig } from './types.js';
 
 let fatalConfig: ResolvedValidatorConfig | undefined;
@@ -48,6 +49,10 @@ function terminateOnFatalEvent(reason: unknown): never {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  if (args.version) {
+    process.stdout.write(`${TOOL_VERSION}\n`);
+    return;
+  }
   if (args.help) {
     process.stdout.write(HELP);
     return;

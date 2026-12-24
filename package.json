@@ -1,18 +1,25 @@
 {
   "name": "api-doc-validator",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Check API documentation, OpenAPI documents, and Postman collections against observed API behavior.",
+  "description": "Node.js CLI for comparing API documentation, OpenAPI and Swagger specifications, and Postman collections with live API responses.",
   "keywords": [
     "api-documentation",
     "api-testing",
     "api-validation",
+    "cli",
     "contract-testing",
+    "nodejs",
     "openapi",
     "postman",
-    "swagger"
+    "swagger",
+    "typescript"
   ],
+  "author": {
+    "name": "Parsimap",
+    "url": "https://github.com/parsimap"
+  },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -25,12 +32,18 @@
   },
   "files": [
     "dist/src/",
-    "examples/plugins/acme/plugin.mjs",
+    "examples/manual-contract.example.json",
+    "examples/plugins/acme/",
     "examples/quickstart/",
     "docs/extension-api.md",
     "docs/getting-started.md",
+    "docs/openapi-support.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "README.md",
-    "validator.config.example.json"
+    "validator.config.example.json",
+    "validator.config.sources.example.json"
   ],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -42,10 +55,11 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "tsc",
+    "prepack": "npm run build",
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
     "check": "tsc --noEmit",

@@ -14,7 +14,7 @@
     "concurrency": 2,
     "minIntervalMsPerHost": 350,
     "maxResponseBytes": 2000000,
-    "userAgent": "API-Doc-Validator/0.4.0"
+    "userAgent": "API-Doc-Validator/1.0.0"
   },
   "probe": {
     "maxGeneratedPerEndpoint": 12,
