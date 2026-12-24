@@ -8,6 +8,7 @@ This first public release includes the following changes made while the project 
 
 ### Features
 
+- The npm package is `@parsimap/api-doc-validator`, and the command is still `api-doc-validator`.
 - `--version` prints the package version without loading a configuration or contacting an API.
 - `redaction.sensitiveNames` adds case-insensitive, whole-name matches for provider-specific credentials (#178).
 - `html.structuredFieldSelectors` lets a profile or source describe a renderer's structured operation and schema markup with selectors (#180).
@@ -27,7 +28,7 @@ This first public release includes the following changes made while the project 
 - Captured response fields named `auth`, `sig`, `signature`, `credential` and similar are now redacted. A field named only `key` is redacted among query parameters and headers, not in response bodies.
 - Documented examples and defaults of credential parameters and schema properties are now masked in every artifact, not only in request URLs. For `redaction.sensitiveNames`, enum values, numbers, and nested examples are masked too, and probe case IDs no longer contain the value.
 - Acceptance checks and semantic assertions now read the response before redaction, so a status field such as `auth` is judged by its real value. Values quoted in verdicts are redacted. Plugin classifiers still receive the redacted response.
-- Patched `css-what` and `parse5` versions are selected for HTML parsing.
+- The HTML parser is bundled with patched `css-what`, `parse5`, and `domutils` versions, so installed packages use them too. Their licenses are in `dist/vendor/THIRD-PARTY-NOTICES.txt`.
 
 - A redacted credential value now ends where the syntax around it closes, by one rule instead of a list of per-delimiter lookaheads (#169). Query separators, whitespace and HTML tags always end the value. A URL directly enclosed by a quote, parenthesis, bracket, angle bracket or backtick (escaped or not) ends at the matching closer, counting nested brackets; a closer directly followed by more token text belongs to the value, so `"…?token=ab"cd"` is redacted whole. Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value does not open itself are left out. Before, `See [docs](https://…?token=abc). Next` lost its `)` and `.`; they are now kept. A value such as `token=ab).cd`, where punctuation is followed by more value text, is still redacted whole.
 - Baselines and documented examples for operations that require a body must carry one (#208). The built-in builder fills a missing body from a documented `application/json` or `+json` example when compatible with the request's `Content-Type`. If the header is absent, it uses the example's media type. The first request carrying a body becomes the baseline. If none can be built, `blockedReason` identifies the required body and its media types. Existing request bodies and optional-body behavior are preserved.
@@ -59,6 +60,8 @@ This first public release includes the following changes made while the project 
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
 
 ### Breaking changes
+
+- Plugins import from `@parsimap/api-doc-validator` instead of `api-doc-validator`.
 
 - The minimum Node.js version is now 22.19.0 instead of 22.0.0, because `@apidevtools/json-schema-ref-parser` requires it.
 

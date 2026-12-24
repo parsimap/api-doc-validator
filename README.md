@@ -341,14 +341,14 @@ A page can document several operations while its parameter and response sections
 
 ## Install
 
-Once 1.0.0 is published, install the scoped package in your project and run its CLI. The unscoped npm package `api-doc-validator` belongs to a different project.
+Install the scoped package in your project and run its CLI. The unscoped npm package `api-doc-validator` belongs to a different project.
 
 ```bash
-npm install --save-dev @parsimap/api-doc-validator@1.0.0
+npm install --save-dev @parsimap/api-doc-validator
 npm exec --no -- api-doc-validator --version
 ```
 
-For the examples below, use a repository checkout.
+The examples below use a repository checkout. With the installed package, replace `npm start --` with `npm exec --no -- api-doc-validator`.
 
 ```bash
 git clone https://github.com/parsimap/api-doc-validator.git

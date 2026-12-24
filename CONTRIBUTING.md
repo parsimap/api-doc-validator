@@ -46,6 +46,23 @@ Output files are versioned separately. JSON artifacts with a `schemaVersion` cha
 breaking change raises the major number. It can arrive in a minor release, and the changelog names it. Check
 `schemaVersion` before reading an artifact from a script. Markdown reports are for people and can change in any release.
 
+## Releasing
+
+Maintainers with publishing rights to the `@parsimap` npm scope release from a clean checkout of the tagged commit:
+
+```bash
+npm ci
+npm test
+npm run test:package
+npm run quality:audit
+npm pack
+npm publish ./parsimap-api-doc-validator-<version>.tgz --dry-run
+```
+
+Before publishing, install that tarball in an empty project and check `npm audit --omit=dev` and
+`npm exec --no -- api-doc-validator --version`. Then publish the same file without `--dry-run`. A published version
+cannot be replaced, so a mistake needs a new version.
+
 ## License
 
 Contributions are accepted under the [Apache License 2.0](LICENSE).
