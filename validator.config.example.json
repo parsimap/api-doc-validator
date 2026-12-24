@@ -13,8 +13,7 @@
     "retries": 1,
     "concurrency": 2,
     "minIntervalMsPerHost": 350,
-    "maxResponseBytes": 2000000,
-    "userAgent": "API-Doc-Validator/1.0.0"
+    "maxResponseBytes": 2000000
   },
   "probe": {
     "maxGeneratedPerEndpoint": 12,

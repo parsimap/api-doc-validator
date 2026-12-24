@@ -37,10 +37,14 @@ The `quality:*` checks compare against a recorded baseline, which may only impro
 
 ## Versions
 
-Starting with 1.0.0, releases follow [Semantic Versioning](https://semver.org/). Breaking changes to the public CLI or
-configuration require a major release. Minor releases add backward-compatible features, and patch releases fix bugs.
-Document breaking changes and migration steps in [the changelog](CHANGELOG.md). The extension API has its own
-[versioning policy](docs/extension-api.md#stability-and-versioning).
+Starting with 1.0.0, releases follow [Semantic Versioning](https://semver.org/). Breaking changes to the public CLI,
+its exit statuses, or the configuration require a major release. Minor releases add backward-compatible features, and
+patch releases fix bugs. Document breaking changes and migration steps in [the changelog](CHANGELOG.md). The extension
+API has its own [versioning policy](docs/extension-api.md#stability-and-versioning).
+
+Output files are versioned separately. JSON artifacts with a `schemaVersion` change it when their format changes, and a
+breaking change raises the major number. It can arrive in a minor release, and the changelog names it. Check
+`schemaVersion` before reading an artifact from a script. Markdown reports are for people and can change in any release.
 
 ## License
 
