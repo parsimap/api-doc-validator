@@ -333,7 +333,7 @@ test('a source conflict lists the values that differ and links to report.json', 
     '  - Postman: `["a","b"]`',
     '  - Values only in Postman: `b`, `2`',
     '',
-    'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+    'The Postman differences above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
     '',
     '## Human decisions',
   ]);

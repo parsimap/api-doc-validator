@@ -12,6 +12,10 @@ import {
 import { packageLink } from './output/markdown-links.js';
 import { endpointOutcomeLines } from './output/review-outcome.js';
 import {
+  claimConflictLines,
+  type ReviewClaimConflict,
+} from './output/review-claim-conflicts.js';
+import {
   sourceConflictLines,
   type ReviewSourceConflict,
 } from './output/review-source-conflicts.js';
@@ -32,6 +36,7 @@ import type {
   OptionalScalar,
   ReportEntry,
   UnknownRecord,
+  ValidatorConfig,
   WriteEndpointReportInput,
 } from './types.js';
 
@@ -144,6 +149,7 @@ export function reviewMarkdown(
   openapiInput: ReviewOpenApiInput,
   report: ReviewReport,
   provenance?: ParameterProvenanceMap,
+  claimConflicts: readonly ReviewClaimConflict[] = [],
 ): string {
   const lines = [
     `# ${openapiInput.operation?.service ?? ''}`,
@@ -342,14 +348,22 @@ export function reviewMarkdown(
   }
 
   lines.push('', '## Source conflicts', '');
+  if (claimConflicts.length) {
+    lines.push(
+      ...claimConflicts.flatMap(claimConflictLines),
+      '',
+      'The evidence for each value above is listed in [source-conflicts.json](../../source-conflicts.json).',
+    );
+    if (openapiInput.sourceConflicts?.length) lines.push('');
+  }
   if (openapiInput.sourceConflicts?.length) {
     for (const conflict of openapiInput.sourceConflicts)
       lines.push(...sourceConflictLines(conflict));
     lines.push(
       '',
-      'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+      'The Postman differences above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
     );
-  } else {
+  } else if (!claimConflicts.length) {
     lines.push('_No source conflicts detected._');
   }
 
@@ -396,6 +410,28 @@ function debugSource(contract: DocumentationContract) {
     applicationStatusLiterals: contract.applicationStatusLiterals,
     source: contract.source,
   };
+}
+
+/**
+ * Writes `review.md`. The run writes it again with its source conflicts, which are known only
+ * after every operation has been executed.
+ */
+export async function writeEndpointReview(
+  config: ValidatorConfig,
+  entry: Pick<ReportEntry, 'dir' | 'report' | 'openapiInput'>,
+  provenance?: ParameterProvenanceMap,
+  claimConflicts: readonly ReviewClaimConflict[] = [],
+): Promise<void> {
+  await writeText(
+    path.join(entry.dir, 'review.md'),
+    reviewMarkdown(
+      entry.openapiInput as ReviewOpenApiInput,
+      entry.report as ReviewReport,
+      provenance,
+      claimConflicts,
+    ),
+    collectRedactionPolicy(config),
+  );
 }
 
 export async function writeEndpointReport({
@@ -468,15 +504,8 @@ export async function writeEndpointReport({
     debugSource(safeContract),
     secrets,
   );
-  await writeText(
-    path.join(dir, 'review.md'),
-    reviewMarkdown(
-      models.openapiInput as ReviewOpenApiInput,
-      report as ReviewReport,
-      parameterProvenance,
-    ),
-    secrets,
-  );
+  const entry = { slug, dir, report, openapiInput: models.openapiInput };
+  await writeEndpointReview(config, entry, parameterProvenance);
 
   for (const artifact of executionArtifacts) {
     await writeJson(
@@ -486,5 +515,5 @@ export async function writeEndpointReport({
     );
   }
 
-  return { slug, dir, report, openapiInput: models.openapiInput };
+  return entry;
 }
