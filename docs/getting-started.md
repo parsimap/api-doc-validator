@@ -72,7 +72,7 @@ so readiness is `review-required`. The two answer different questions; `run-revi
 Install the package in your project:
 
 ```bash
-npm install --save-dev @parsimap/api-doc-validator
+npm install --save-dev @parsi_map/api-doc-validator
 ```
 
 Create `validator.config.json` with the base URL of the API and at least one source. File locations are relative to the
@@ -115,7 +115,7 @@ directory you run the command from.
 Start with one page. `inspect` shows what was recognized on it without calling the API:
 
 ```bash
-npx @parsimap/api-doc-validator inspect --config validator.config.json
+npx @parsi_map/api-doc-validator inspect --config validator.config.json
 ```
 
 Without `pages`, the whole site under `location` is crawled. If extraction is incomplete, set a
@@ -131,8 +131,8 @@ disagree, the disagreement is reported; no source wins because of its position i
 ### Run it
 
 ```bash
-npx @parsimap/api-doc-validator --config validator.config.json --dry-run
-npx @parsimap/api-doc-validator --config validator.config.json
+npx @parsi_map/api-doc-validator --config validator.config.json --dry-run
+npx @parsi_map/api-doc-validator --config validator.config.json
 ```
 
 Check the [dry run](#read-a-dry-run) before the real one.

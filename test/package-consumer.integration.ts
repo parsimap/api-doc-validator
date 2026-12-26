@@ -67,7 +67,7 @@ test(
       }),
     );
     const modules = path.join(consumer, 'node_modules');
-    const installed = path.join(modules, '@parsimap', 'api-doc-validator');
+    const installed = path.join(modules, '@parsi_map', 'api-doc-validator');
     const extracted = path.join(archiveDirectory, 'extracted');
     await fs.mkdir(extracted, { recursive: true });
     await run(
@@ -92,7 +92,7 @@ test(
       publishConfig?: { access: string };
       dependencies: Record<string, string>;
     };
-    assert.equal(manifest.name, '@parsimap/api-doc-validator');
+    assert.equal(manifest.name, '@parsi_map/api-doc-validator');
     assert.notEqual(manifest.private, true);
     assert.equal(manifest.publishConfig?.access, 'public');
     for (const dependency of Object.keys(manifest.dependencies)) {
@@ -135,7 +135,7 @@ test(
 
     await fs.writeFile(
       path.join(consumer, 'index.ts'),
-      `import { definePlugin, type ValidatorPlugin } from '@parsimap/api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
+      `import { definePlugin, type ValidatorPlugin } from '@parsi_map/api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
     );
     await fs.writeFile(
       path.join(consumer, 'tsconfig.json'),

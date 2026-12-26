@@ -8,7 +8,7 @@ This first public release includes the following changes made while the project 
 
 ### Features
 
-- The npm package is `@parsimap/api-doc-validator`, and the command is still `api-doc-validator`.
+- The npm package is `@parsi_map/api-doc-validator`, and the command is still `api-doc-validator`.
 - `--version` prints the package version without loading a configuration or contacting an API.
 - `redaction.sensitiveNames` adds case-insensitive, whole-name matches for provider-specific credentials (#178).
 - `html.structuredFieldSelectors` lets a profile or source describe a renderer's structured operation and schema markup with selectors (#180).
@@ -62,7 +62,7 @@ This first public release includes the following changes made while the project 
 
 ### Breaking changes
 
-- Plugins import from `@parsimap/api-doc-validator` instead of `api-doc-validator`.
+- Plugins import from `@parsi_map/api-doc-validator` instead of `api-doc-validator`.
 
 - The minimum Node.js version is now 22.19.0 instead of 22.0.0, because `@apidevtools/json-schema-ref-parser` requires it.
 

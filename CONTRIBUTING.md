@@ -67,7 +67,7 @@ breaking change raises the major number. It can arrive in a minor release, and t
 
 ## Releasing
 
-Maintainers with publishing rights to the `@parsimap` npm scope release from a clean checkout of the tagged commit:
+Maintainers with publishing rights to the `@parsi_map` npm scope release from a clean checkout of the tagged commit:
 
 ```bash
 npm ci
@@ -75,7 +75,7 @@ npm test
 npm run test:package
 npm run quality:audit
 npm pack
-npm publish ./parsimap-api-doc-validator-<version>.tgz --dry-run
+npm publish ./parsi_map-api-doc-validator-<version>.tgz --dry-run
 ```
 
 Before publishing, install that tarball in an empty project and check `npm audit --omit=dev` and

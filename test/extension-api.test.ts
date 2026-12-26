@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as api from '@parsimap/api-doc-validator';
+import * as api from '@parsi_map/api-doc-validator';
 import {
   EXTENSION_API_VERSION,
   ExtensionDefinitionError,

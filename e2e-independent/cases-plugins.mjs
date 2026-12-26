@@ -55,7 +55,7 @@ export function pluginSource(kind, variant = 'valid', manifest = {}) {
       'evidence:{status:response.status}',
       "evidence:{bytes:Buffer.byteLength(response.bodyText??'')}",
     );
-  const source = `import {createSourceDescriptor,declaredContractEvidence} from '@parsimap/api-doc-validator';\nexport default {...${JSON.stringify(data)},setup({options,secrets}){${variant === 'setup-throw' ? "throw new Error('setup failure')" : `return {${contribution}}`}}};\n`;
+  const source = `import {createSourceDescriptor,declaredContractEvidence} from '@parsi_map/api-doc-validator';\nexport default {...${JSON.stringify(data)},setup({options,secrets}){${variant === 'setup-throw' ? "throw new Error('setup failure')" : `return {${contribution}}`}}};\n`;
   parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
   return source;
 }

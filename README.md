@@ -43,7 +43,7 @@ Open `validation-output/run-review.md` and follow the link to the review of `GET
 Install the package in your project:
 
 ```bash
-npm install --save-dev @parsimap/api-doc-validator
+npm install --save-dev @parsi_map/api-doc-validator
 ```
 
 List the descriptions you have in `validator.config.json`. One source is enough to compare with the live API; add more to compare them with each other:
@@ -70,8 +70,8 @@ List the descriptions you have in `validator.config.json`. One source is enough 
 Start with a dry run, which plans the requests without calling the API. Then run it for real:
 
 ```bash
-npx @parsimap/api-doc-validator --config validator.config.json --dry-run
-npx @parsimap/api-doc-validator --config validator.config.json
+npx @parsi_map/api-doc-validator --config validator.config.json --dry-run
+npx @parsi_map/api-doc-validator --config validator.config.json
 ```
 
 Use the scoped name as shown. The unscoped npm package `api-doc-validator` belongs to a different project.

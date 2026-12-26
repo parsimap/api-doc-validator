@@ -1,6 +1,6 @@
 # Acme example plugin
 
-An external-style plugin for a fictional Acme API. It imports only from the `@parsimap/api-doc-validator` package root, as a
+An external-style plugin for a fictional Acme API. It imports only from the `@parsi_map/api-doc-validator` package root, as a
 plugin published from its own repository would, and contributes one extension of every kind:
 
 | Extension | Kind | What it does |

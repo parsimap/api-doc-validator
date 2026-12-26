@@ -34,7 +34,7 @@ test('every documented runtime export resolves from the package root, and nothin
   const documented = tableAfter(reference, '## Package root exports').map(
     ([name, kind]) => [symbol(name), kind] as const,
   );
-  const root = (await import('@parsimap/api-doc-validator')) as Record<
+  const root = (await import('@parsi_map/api-doc-validator')) as Record<
     string,
     unknown
   >;
@@ -83,10 +83,10 @@ test('the example plugin uses nothing but the package root and Node built-ins', 
       /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g,
     ),
   ].map((match) => match[1] ?? match[2]);
-  assert.ok(specifiers.includes('@parsimap/api-doc-validator'));
+  assert.ok(specifiers.includes('@parsi_map/api-doc-validator'));
   for (const specifier of specifiers)
     assert.ok(
-      specifier === '@parsimap/api-doc-validator' ||
+      specifier === '@parsi_map/api-doc-validator' ||
         specifier.startsWith('node:'),
       `example plugin imports ${specifier}`,
     );

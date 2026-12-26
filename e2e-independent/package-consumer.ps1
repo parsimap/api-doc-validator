@@ -19,7 +19,7 @@ try {
  Push-Location $consumerRoot
  try {
   if($ReuseInstalledDependencies) {
-   $installed=Join-Path $consumerRoot 'node_modules/@parsimap/api-doc-validator'
+   $installed=Join-Path $consumerRoot 'node_modules/@parsi_map/api-doc-validator'
    $unpackRoot=Join-Path $runRoot 'unpacked'
    New-Item -ItemType Directory -Force -Path $unpackRoot,(Split-Path -Parent $installed) | Out-Null
    & tar -xzf $tarball -C $unpackRoot --strip-components=1
@@ -55,7 +55,7 @@ try {
    & node smoke.mjs *> (Join-Path $runRoot 'smoke.log')
    $smokeExit=$LASTEXITCODE
    $results += [pscustomobject]@{check='packed consumer runtime, CLI and package-manager bin shim';exit=$(if($shimExit -eq 0 -and $smokeExit -eq 0){0}else{1})}
-   'import { EXTENSION_API_VERSION, definePlugin, type ValidatorPlugin } from "@parsimap/api-doc-validator"; const p: ValidatorPlugin = definePlugin({ name: "consumer", version: "1.0.0", apiVersion: EXTENSION_API_VERSION, provides: [], setup: () => ({}) }); console.log(p.name);' | Set-Content -LiteralPath 'types.mts'
+   'import { EXTENSION_API_VERSION, definePlugin, type ValidatorPlugin } from "@parsi_map/api-doc-validator"; const p: ValidatorPlugin = definePlugin({ name: "consumer", version: "1.0.0", apiVersion: EXTENSION_API_VERSION, provides: [], setup: () => ({}) }); console.log(p.name);' | Set-Content -LiteralPath 'types.mts'
    '{"compilerOptions":{"noEmit":true,"module":"NodeNext","moduleResolution":"NodeNext","target":"ES2022","strict":true,"skipLibCheck":true},"include":["types.mts"]}' | Set-Content -LiteralPath 'tsconfig.json'
    & node (Join-Path $repositoryRoot 'node_modules/typescript/bin/tsc') -p tsconfig.json *> (Join-Path $runRoot 'types.log')
    $results += [pscustomobject]@{check='packed public type declarations';exit=$LASTEXITCODE}

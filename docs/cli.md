@@ -15,7 +15,7 @@ How to run the validator and what each command and option does. For the settings
 
 | Where the validator is | Command |
 |---|---|
-| Installed in your project | `npx @parsimap/api-doc-validator --config validator.config.json` |
+| Installed in your project | `npx @parsi_map/api-doc-validator --config validator.config.json` |
 | In a package script of that project | `api-doc-validator --config validator.config.json` |
 | In a clone of the repository, after `npm ci` | `npm start -- --config validator.config.json` |
 
@@ -48,7 +48,7 @@ Options override the configuration file. `--docs` and `--postman` cannot be comb
 Without selected pages, a documentation source is crawled from its root. To read only some pages, repeat `--page` with a full URL or a path:
 
 ```bash
-npx @parsimap/api-doc-validator \
+npx @parsi_map/api-doc-validator \
   --config validator.config.json \
   --page "/docs/Catalog%20APIs/item/" \
   --page "/docs/Catalog%20APIs/categories/"
@@ -59,7 +59,7 @@ If the configuration lists pages and you want the whole site once, add `--all`.
 ## Dry run
 
 ```bash
-npx @parsimap/api-doc-validator --config validator.config.json --dry-run
+npx @parsi_map/api-doc-validator --config validator.config.json --dry-run
 ```
 
 A dry run reads the sources and plans the requests, but sends none to the API. It still fetches documentation. [Getting started](getting-started.md#read-a-dry-run) explains how to read the result.
@@ -69,7 +69,7 @@ A dry run reads the sources and plans the requests, but sends none to the API. I
 With the shorter `docsRoot` configuration, add a collection on the command line:
 
 ```bash
-npx @parsimap/api-doc-validator \
+npx @parsi_map/api-doc-validator \
   --config validator.config.json \
   --postman ./api.postman_collection.json
 ```
@@ -81,7 +81,7 @@ With a `sources` array, add a `collection/postman` source instead. See [Configur
 Keep credentials out of the configuration file and refer to them as `${NAME}`. The validator loads `.env` from the current directory when it exists. Use `--env <file>` to select another file:
 
 ```bash
-npx @parsimap/api-doc-validator --config validator.config.json --env .env.staging
+npx @parsi_map/api-doc-validator --config validator.config.json --env .env.staging
 ```
 
 A file named with `--env` must exist; a missing one stops the run with exit status 1 before any request is sent. Values already set in the process environment take precedence over the file.
@@ -93,7 +93,7 @@ The option is not called `--env-file` because Node.js handles that one itself be
 `inspect` explains what extraction recognized without running a validation:
 
 ```bash
-npx @parsimap/api-doc-validator inspect --config validator.config.json --page /reference/widgets/list
+npx @parsi_map/api-doc-validator inspect --config validator.config.json --page /reference/widgets/list
 ```
 
 ```text
@@ -132,7 +132,7 @@ The exit status says whether the run **completed**, not whether the API passed:
 Validation results live in the package. To make a CI step fail on them, check `release-readiness.json` after the run; its `outcome` is `candidate-ready`, `review-required` or `blocked`:
 
 ```bash
-npx @parsimap/api-doc-validator --config validator.config.json
+npx @parsi_map/api-doc-validator --config validator.config.json
 node -e "const r = require('./validation-output/release-readiness.json'); if (r.outcome === 'blocked') { console.error('release readiness: ' + r.outcome); process.exit(1); }"
 ```
 
