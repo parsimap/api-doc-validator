@@ -5,7 +5,11 @@ import { createSourceDescriptor } from '../extension/evidence.js';
 import type { ResolvedSourceConfig } from '../configuration/model.js';
 import type { TextFetcher } from '../openapi/references.js';
 import { configuredSourceReference } from '../sources/configured.js';
-import type { SourceDocument } from '../sources/contracts.js';
+import type {
+  EvidenceProviderResult,
+  SourceDocument,
+} from '../sources/contracts.js';
+import type { Endpoint } from '../types.js';
 import {
   ProviderSelectionError,
   type EvidenceProviderRegistry,
@@ -68,7 +72,7 @@ async function readDocument(
 }
 
 export interface PluginSourceExtraction {
-  result: ExtractionResult;
+  result: EvidenceProviderResult;
   /** Set when the provider failed and the source contributed no evidence. */
   failure?: PluginDiagnostic;
 }
@@ -117,6 +121,7 @@ export async function extractPluginSource(
   fetchText: TextFetcher,
   capturedAt: string,
   diagnostics?: PluginDiagnostics,
+  operationTargets?: Endpoint[],
 ): Promise<PluginSourceExtraction> {
   const read = await readDocument(source, fetchText);
   if (!read.document)
@@ -137,6 +142,7 @@ export async function extractPluginSource(
           document: read.document,
           selectedProvider: source.provider,
           configuredSource: configuredSourceReference(source),
+          ...(operationTargets ? { operationTargets } : {}),
         },
         capturedAt,
       ),

@@ -6,6 +6,7 @@ import {
   aggregateObservedShape,
 } from '../src/observe.js';
 import { evaluateExecution } from '../src/contract-result.js';
+import { extractPreparedDocumentationPage } from '../src/extract.js';
 import type {
   DocumentationContract,
   Execution,
@@ -1273,5 +1274,66 @@ test('missing documentation and source evidence are each listed as unknowns', ()
       contract: { ...bareContract, ...documented },
     });
     assert.ok(!known.unknowns.includes(responseShapeUnknown));
+  }
+});
+
+test('structured markup arrays agree with a matching runtime array', () => {
+  const field = (name: string, type: string, nested = '') =>
+    `<div class="row"><b class="name">${name}</b><i class="type">${type}</i>${nested}</div>`;
+  const presentation = (name: string, type: string) =>
+    `<div class="openapi-schema-presentation"><span class="openapi-schema-propertyname">${name}</span><span class="openapi-schema-type">${type}</span></div>`;
+  const pages = {
+    selectors: `<main>${field('items', 'array', field('id', 'integer'))}</main>`,
+    gitbook: `<main><div class="openapi-section openapi-responses"><div class="openapi-disclosure-group"><span class="openapi-statuscode-success">200</span><div class="openapi-disclosure"><div class="openapi-disclosure-trigger">${presentation('items', 'array')}</div>${presentation('id', 'integer')}</div></div></div></main>`,
+  };
+  for (const [reader, html] of Object.entries(pages)) {
+    const { documentedResponseFields } = extractPreparedDocumentationPage(
+      { url: 'https://docs.example.test/items', html },
+      {
+        structuredFieldSelectors: {
+          responseFields: { row: '.row', name: '.name', type: '.type' },
+        },
+      },
+    );
+    assert.deepEqual(
+      documentedResponseFields?.map((f) => [f.path, f.type]),
+      [
+        ['items', 'array'],
+        ['items[].id', 'integer'],
+      ],
+      reader,
+    );
+    const contract: DocumentationContract = {
+      endpoint: { method: 'GET', path: '/items' },
+      parameters: [],
+      sampleRequests: [{}],
+      sampleResponses: [],
+      documentedResponseFields,
+      source: {},
+    };
+    const executions = [
+      withValidation(contract, {
+        id: 'documented-example-1',
+        rule: 'documented-example',
+        expectedAcceptance: 'accepted',
+        response: { status: 200, json: { items: [{ id: 1 }] } },
+      }),
+    ];
+    const result = compareEvidence({
+      contract,
+      postmanMatches: [],
+      postmanAvailable: false,
+      executions,
+      observedShape: aggregateObservedShape(executions, contract),
+      documentedShape: aggregateDocumentedResponseShape(
+        [],
+        documentedResponseFields,
+      ),
+    });
+    assert.deepEqual(
+      result.findings.filter((f) => f.category === 'response-interface'),
+      [],
+      reader,
+    );
   }
 });

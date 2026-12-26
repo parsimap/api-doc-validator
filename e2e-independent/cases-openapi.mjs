@@ -401,9 +401,17 @@ for (const [type, scheme] of [
     specCase(`IA-025-security-${type}`, `Security ${type}`, {
       document: d,
       mode: 'dry',
+      // No credential is configured, so the declared requirement cannot be satisfied.
+      blockedPlan: true,
       traffic: { api: 0 },
       config: { dryRun: true, openapiOutput: { enabled: true } },
       verify: (c) => {
+        c.assert.equal(
+          'operation is not run for unsatisfied security',
+          c.plans.map((p) => p.notRun),
+          [{ reason: 'security-unsatisfied', schemes: ['auth'] }],
+          SOURCE.openapi,
+        );
         c.assert.equal(
           'scheme type retained',
           contracts(c)[0]?.security?.alternatives?.[0]?.[0]?.type,
@@ -418,6 +426,44 @@ for (const [type, scheme] of [
           );
       },
     }),
+  );
+}
+
+for (const [type, scheme, auth] of [
+  [
+    'apiKey',
+    { type: 'apiKey', in: 'header', name: 'X-Key' },
+    { headers: { 'X-Key': 'independent-api-key' }, query: {} },
+  ],
+  [
+    'http',
+    { type: 'http', scheme: 'bearer' },
+    { type: 'bearer', token: 'independent-bearer-token' },
+  ],
+]) {
+  const d = specDocument();
+  d.components = { securitySchemes: { auth: scheme } };
+  d.security = [{ auth: [] }];
+  add(
+    specCase(
+      `IA-025-satisfied-${type}`,
+      `Configured credential satisfies ${type} security`,
+      {
+        document: d,
+        config: { auth },
+        verify: (c) =>
+          c.assert.equal(
+            'request carries the configured credential',
+            c.traffic.find((e) => e.destination === 'api')?.headers[
+              type === 'http' ? 'authorization' : 'x-key'
+            ],
+            type === 'http'
+              ? 'Bearer independent-bearer-token'
+              : 'independent-api-key',
+            SOURCE.openapi,
+          ),
+      },
+    ),
   );
 }
 

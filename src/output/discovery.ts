@@ -11,7 +11,7 @@ import type {
 } from '../evidence/manual-contracts.js';
 import type { ExtractionResult } from '../evidence/model.js';
 import type { PlanningContractProjection } from '../reconciliation/planning.js';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import type {
   CrawlResult,
   DocumentationContract,
@@ -225,12 +225,12 @@ export async function writeDiscoveryArtifact(
     writeJson(
       path.join(config.outputDir, 'discovery.json'),
       artifact,
-      collectSecrets(config),
+      collectRedactionPolicy(config),
     ),
     writeJson(
       path.join(config.outputDir, DISCOVERY_SCHEMA_PATH),
       discoverySchema,
-      collectSecrets(config),
+      collectRedactionPolicy(config),
     ),
   ]);
 }

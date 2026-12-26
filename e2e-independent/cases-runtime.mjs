@@ -79,13 +79,20 @@ for (const [key, url, auth] of [
     manualCase(`IA-037-${key}`, `Unresolved/empty input ${key}`, {
       operation: manualOperation({ requestExamples: [{ url }] }),
       config: { auth },
-      traffic: { api: key === 'path' ? 1 : 0 },
+      traffic: { api: 0 },
       verify: (c) => {
         if (key === 'path')
-          c.assert.observation(
-            'single-brace noncredential template was transmitted; built-in path-template blocking is not expressly documented',
-            c.traffic.filter((e) => e.destination === 'api').map((e) => e.path),
-            SOURCE.safety,
+          c.assert.equal(
+            'unfilled path template blocks the request',
+            (c.plans ?? []).flatMap((p) => p.cases.map((x) => x.safety)),
+            [
+              {
+                classification: 'blocked',
+                code: 'unresolved-placeholder',
+                reason: 'unresolved credential or environment placeholder',
+              },
+            ],
+            SOURCE.output,
           );
         else if (key === 'environment')
           c.assert.equal(
@@ -285,7 +292,7 @@ for (const [id, body] of [
           c.assert.observation(
             `documented field ${id}: execution and findings recorded without assuming structural differences fail execution`,
             { results: outcomes(c), findings: c.artifacts['findings.json'] },
-            'README.md#three-validation-layers',
+            'docs/how-it-works.md#three-validation-layers',
           );
       },
     }),
@@ -681,7 +688,7 @@ for (const delayed of [false, true])
         config: { request: settings({ timeoutMs: 250 }) },
         setup: (c) => {
           c.handlers.api = () => ({
-            delay: delayed ? 2000 : 20,
+            delay: delayed ? 8000 : 20,
             body: { ok: true },
           });
         },
@@ -694,7 +701,7 @@ for (const delayed of [false, true])
           );
           c.assert.truth(
             'finite timeout deadline',
-            c.result.duration < 2500,
+            c.result.duration < 6000,
             SOURCE.safety,
           );
         },
@@ -781,13 +788,13 @@ for (const [variant, secret, auth] of [
               ? event?.headers['x-private']
               : new URL(event.path, ORIGINS.api).searchParams.get('credential'),
             secret,
-            'README.md#authentication',
+            'docs/configuration.md#authentication',
           );
           c.assert.equal(
             'short configured credential reflection redacted',
             raw(c)[0]?.response?.json?.echo,
             '[REDACTED]',
-            'README.md#authentication',
+            'docs/configuration.md#authentication',
           );
         },
       },

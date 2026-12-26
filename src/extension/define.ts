@@ -88,6 +88,11 @@ export function defineEvidenceProvider(
   named(value, issues);
   functions(value, ['canHandle', 'extract'], issues);
   const kinds = value.sourceKinds;
+  if (
+    value.requiresOperationTargets !== undefined &&
+    value.requiresOperationTargets !== true
+  )
+    issues.push('requiresOperationTargets must be true when provided');
   if (!Array.isArray(kinds) || !kinds.length)
     issues.push(
       'sourceKinds must list at least one namespaced source kind such as "vendor/catalog"',

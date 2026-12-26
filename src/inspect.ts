@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import * as cheerio from 'cheerio';
+import * as cheerio from '#cheerio';
 import {
   acquireDocumentation,
   documentationSourceInput,
@@ -31,8 +31,8 @@ import type {
   ExtractionDiagnostic,
   ExtractionResult,
 } from './evidence/model.js';
-import { loadPostmanCollection } from './postman.js';
-import { collectSecrets, redactString } from './redact.js';
+import { collectRedactionPolicy, redactString } from './redact.js';
+import { extractConfiguredOperationSource } from './run/configured-operation-source.js';
 import { configuredSourceReference } from './sources/configured.js';
 import { createDefaultProviderRegistry } from './sources/default-registry.js';
 import { requestExampleSummary } from './sources/documentation-adapters/semantic-html.js';
@@ -408,7 +408,7 @@ export async function runInspection(
   config: ResolvedValidatorConfig,
   options: InspectionOptions = {},
 ): Promise<{ report: InspectionReport; text: string }> {
-  const secrets = collectSecrets(config);
+  const runtimeSecrets = new Set(config.runtimeSecrets);
   const pluginDiagnostics = new PluginDiagnostics();
   const registry = createDefaultProviderRegistry(
     config.extensions,
@@ -423,6 +423,22 @@ export async function runInspection(
   });
   const inputs: InspectedInput[] = [];
   const fixtureFiles: string[] = [];
+  const fileInputs: InspectedInput[] = [];
+  for (const source of config.sources) {
+    if (isHtmlSource(source)) continue;
+    fileInputs.push(
+      await inspectFileSource(
+        source,
+        registry,
+        fetchText,
+        capturedAt,
+        pluginDiagnostics,
+        configuredCredentialLocations(config.auth),
+        runtimeSecrets,
+      ),
+    );
+  }
+  const secrets = collectRedactionPolicy({ ...config, runtimeSecrets });
 
   if (options.fixturesDir) await ensureDir(options.fixturesDir);
   for (const { source, crawl } of acquisitions) {
@@ -480,20 +496,7 @@ export async function runInspection(
     }
   }
 
-  for (const source of config.sources.filter(
-    (candidate) => !isHtmlSource(candidate),
-  )) {
-    inputs.push(
-      await inspectFileSource(
-        source,
-        registry,
-        fetchText,
-        capturedAt,
-        pluginDiagnostics,
-        configuredCredentialLocations(config.auth),
-      ),
-    );
-  }
+  inputs.push(...fileInputs);
 
   const failures = acquisitions.flatMap(({ source, crawl }) =>
     crawl.failures.map((failure) => ({
@@ -573,9 +576,20 @@ async function inspectFileSource(
   capturedAt: string,
   pluginDiagnostics: PluginDiagnostics,
   credentialLocations: CredentialLocations,
+  runtimeSecrets: Set<string>,
 ): Promise<InspectedInput> {
   let result: ExtractionResult;
-  if (isPluginSource(source)) {
+  if (registry.requiresOperationTargets(source.provider)) {
+    ({ result } = await extractConfiguredOperationSource(source, {
+      registry,
+      fetchText,
+      capturedAt,
+      pluginDiagnostics,
+      credentialLocations,
+      operationTargets: [],
+      runtimeSecrets,
+    }));
+  } else if (isPluginSource(source)) {
     result = (
       await extractPluginSource(
         source,
@@ -611,21 +625,8 @@ async function inspectFileSource(
       },
       capturedAt,
     );
-  } else {
-    const collection = await loadPostmanCollection(
-      source.location,
-      credentialLocations,
-    );
-    result = await registry.extract(
-      {
-        kind: source.kind,
-        postmanCollection: collection,
-        operationTargets: [],
-        configuredSource: configuredSourceReference(source),
-      },
-      capturedAt,
-    );
-  }
+  } else
+    throw new Error(`No inspection handler for source kind ${source.kind}`);
   const base = inspectedInput(
     source.id,
     source.kind,

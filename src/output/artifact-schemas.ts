@@ -1,3 +1,4 @@
+import type { RedactionPolicy } from '../redact.js';
 import path from 'node:path';
 import { schemaValidator } from '../core/schema-validator.js';
 import {
@@ -177,7 +178,7 @@ for (const { schema } of Object.values(foundationalArtifactSchemas)) {
 
 export async function writeFoundationalArtifactSchemas(
   outputDir: string,
-  secrets: string[],
+  secrets: RedactionPolicy,
 ): Promise<void> {
   await Promise.all(
     Object.values(foundationalArtifactSchemas).map((entry) =>

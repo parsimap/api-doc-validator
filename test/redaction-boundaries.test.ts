@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   collectSecrets,
-  isCredentialPlaceholder,
   redactDeep,
   redactHeaders,
   redactString,
   redactUrl,
 } from '../src/redact.js';
+import { isCredentialPlaceholder } from '../src/sensitive-names.js';
 
 const auth = { headers: {}, query: {} };
 

@@ -1,0 +1,17 @@
+{
+  "apiBaseUrl": "http://127.0.0.1:4010/",
+  "outputDir": "validation-output",
+  "sources": [
+    {
+      "id": "guide",
+      "kind": "documentation/html",
+      "location": "http://127.0.0.1:4010/",
+      "pages": ["/guide/"]
+    },
+    {
+      "id": "openapi",
+      "kind": "openapi/document",
+      "location": "examples/quickstart/openapi.json"
+    }
+  ]
+}

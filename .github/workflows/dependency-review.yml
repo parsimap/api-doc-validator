@@ -7,6 +7,8 @@ on:
     paths:
       - 'package.json'
       - 'package-lock.json'
+      - 'quality/dependency-advisories.json'
+      - 'scripts/audit-dependencies.mjs'
       - '.github/workflows/dependency-review.yml'
 
 permissions:
@@ -28,7 +30,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -38,15 +40,17 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm audit --package-lock-only --audit-level=high > "$RUNNER_TEMP/npm-audit.txt" 2>&1
+          node scripts/audit-dependencies.mjs > "$RUNNER_TEMP/npm-audit.txt" 2>&1
           audit_status=$?
+          printf '\n' >> "$RUNNER_TEMP/npm-audit.txt"
+          npm audit --package-lock-only >> "$RUNNER_TEMP/npm-audit.txt" 2>&1
           set -e
 
           {
             echo '<!-- npm-audit-pr-summary -->'
             echo '## Dependency security review'
             echo
-            echo 'Full lockfile audit for this pull request. High or critical findings fail this check.'
+            echo 'Full lockfile audit for this pull request. High or critical findings fail this check unless `quality/dependency-advisories.json` accepts them.'
             echo
             echo '<details><summary>npm audit report</summary>'
             echo
@@ -56,10 +60,12 @@ jobs:
             echo '</details>'
           } > "$RUNNER_TEMP/npm-audit-comment.md"
 
+          cat "$RUNNER_TEMP/npm-audit-comment.md" >> "$GITHUB_STEP_SUMMARY"
           echo "status=$audit_status" >> "$GITHUB_OUTPUT"
 
+      # A pull request from a fork gets a read-only token, so its report is only in the job summary.
       - name: Publish pull request summary
-        if: always()
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -87,6 +93,6 @@ jobs:
         shell: bash
         run: |
           if [[ "$AUDIT_STATUS" != "0" ]]; then
-            echo "npm audit found a high/critical vulnerability or could not complete."
+            echo "npm audit found an unaccepted high/critical vulnerability or a stale exception, or could not complete."
             exit 1
           fi

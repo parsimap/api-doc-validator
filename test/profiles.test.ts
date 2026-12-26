@@ -268,7 +268,7 @@ test('GitBook OpenAPI blocks yield block-local structured operation contracts', 
     },
   ]);
   assert.deepEqual(fieldSummary(list), [
-    ['items[]', 'explicit', 'array'],
+    ['items', 'explicit', 'array'],
     ['items[].id', 'explicit', 'string'],
   ]);
   assert.deepEqual(parameterSummary(get), [
@@ -407,4 +407,71 @@ test('renderer class names stay out of the generic extractor and segmenter (#180
     const source = await fs.readFile(path.resolve(file), 'utf8');
     assert.doesNotMatch(source, /\.openapi-|gitBook/, file);
   }
+});
+test('a selector profile reads a second structured renderer without an adapter (#180)', async () => {
+  const page = await fixture('selector-profile', 'catalog');
+  const settings: HtmlExtractionSettings = {
+    structuredFields: [],
+    structuredFieldSelectors: {
+      endpoint: { container: '.operation', method: '.verb', path: '.route' },
+      parameters: {
+        row: '.input',
+        name: '.name',
+        type: '.type',
+        location: '.location',
+        required: '.required',
+        description: '.doc',
+        example: '.example',
+      },
+      responseFields: {
+        row: '.property',
+        name: '.name',
+        type: '.type',
+        optional: '.optional',
+        example: '.example',
+      },
+    },
+  };
+  assert.deepEqual(validateHtmlSettings(settings, 'html'), []);
+  const result = await extract(page, settings);
+  assert.deepEqual(
+    result.operationCandidates.map(({ id }) => id),
+    ['operation:get:/catalog', 'operation:post:/catalog'],
+  );
+  const [get, post] = result.operationCandidates.map(
+    ({ contract }) => contract,
+  );
+  assert.ok(get.source && get.parameters && get.documentedResponseFields);
+  assert.equal(get.source.format, 'structured-html');
+  assert.deepEqual(
+    get.parameters.map(
+      ({ name, type, location, required, description, example }) => ({
+        name,
+        type,
+        location,
+        required,
+        description,
+        example,
+      }),
+    ),
+    [
+      {
+        name: 'limit',
+        type: 'integer',
+        location: 'query',
+        required: true,
+        description: 'Maximum items.',
+        example: 5,
+      },
+    ],
+  );
+  assert.deepEqual(fieldSummary(get), [
+    ['items', 'explicit', 'array'],
+    ['items[].id', 'explicit', 'integer'],
+  ]);
+  assert.equal(get.documentedResponseFields[0].example, undefined);
+  assert.equal(get.documentedResponseFields[1].required, false);
+  assert.equal(get.documentedResponseFields[1].example, 42);
+  assert.deepEqual(post.parameters, []);
+  assert.deepEqual(fieldSummary(post), [['accepted', 'explicit', 'boolean']]);
 });

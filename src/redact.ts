@@ -1,26 +1,24 @@
 import type { TextSpan } from './report-prose.js';
 import type { OptionalScalar, ValidatorConfig } from './types.js';
 import { CREDENTIAL_FIELDS } from './core/credential-fields.js';
+import { redactCredentialAssignments } from './redact-assignments.js';
+import {
+  CREDENTIAL_PLACEHOLDER,
+  maskLeaves,
+  maskSchemaValues,
+  maskSubjectValues,
+  REDACTED,
+  SENSITIVE_KEY,
+  SENSITIVE_PARAMETER_NAME,
+  sensitiveContentKey,
+  sensitiveName,
+} from './sensitive-names.js';
 
-const SENSITIVE_KEY =
-  /(authorization|api[-_]?key|token|secret|password|cookie|session|referer)/i;
-/**
- * Whole names (query parameters, headers, named parameter records) that carry credential material
- * but are too short or too common to match as substrings of every key: signed-URL signatures and
- * credentials (`sig`, `X-Amz-Signature`, `X-Goog-Credential`), vendor auth headers (`X-Auth-Key`),
- * and private keys. A whole-name match cannot hit validator metadata keys such as `credentialLocations`.
- */
-// Stryker disable next-line Regex: separator variants of api-key and access-token are also matched by SENSITIVE_KEY, which sensitiveName always checks first.
-const SENSITIVE_PARAMETER_NAME =
-  /^(?:key|api[-_]?key|access[-_]?token|token|authorization|auth|sig|signature|credentials?|private[-_]?key|passwd|pwd|x-auth(?:-[\w-]+)?|[\w-]+[-_](?:signature|credential))$/i;
 const NON_CREDENTIAL_HEADER =
   /^(?:accept|content-type|content-length|user-agent)$/i;
 const JWTISH =
   /\beyJ[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\.[a-zA-Z0-9_-]{5,}\b/g;
 const BEARER = /\bBearer\s+[^\s,;]+/gi;
-const CREDENTIAL_PLACEHOLDER =
-  /^(?:YOUR[_ -]?(?:API[_ -]?)?(?:KEY|TOKEN)|{{[^}]+}}|\$\{[^}]+}|<[^>]*(?:token|key|credential)[^>]*>)$/i;
-const REDACTED = '[REDACTED]';
 /**
  * A known secret at least this long is replaced wherever it appears: a match that long is never a coincidence.
  * A shorter one is replaced throughout captured content and free text, but not inside validator-generated
@@ -29,7 +27,7 @@ const REDACTED = '[REDACTED]';
 const SHORT_SECRET_LENGTH = 6;
 /** Fields that hold captured request, response, or example data rather than validator metadata. */
 const CONTENT_KEY =
-  /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected)$|(?:Values|Literals|Statuses)$/;
+  /^(?:json|body|bodyText|headers|responseHeaders|query|example|examples|sample|samples|sampleRequests|sampleResponses|requestExamples|responseExamples|default|currentValue|value|values|data|payload|actual|expected|enum|selectedValue)$|(?:Values|Literals|Statuses)$/;
 // These artifact arrays wrap captured values alongside validator-owned evidence references.
 const EVIDENCE_WRAPPER_KEY =
   /^(?:values|requestExamples|responseExamples|examples)$/;
@@ -72,151 +70,35 @@ const REPORT_LINK_TARGET =
  */
 export type RedactionContext = 'content' | 'trusted-url' | 'report';
 
-/** Whether a value is a documented stand-in for a credential, such as `YOUR_API_KEY` or `{{apiKey}}`. */
-export function isCredentialPlaceholder(value: string): boolean {
-  return CREDENTIAL_PLACEHOLDER.test(value.trim());
-}
-
-function sensitiveName(value: OptionalScalar): boolean {
-  // Stryker disable next-line StringLiteral,Regex: a plus or a space never forms a sensitive name on its own, so form-decoding changes no outcome.
-  let name = String(value ?? '').replace(/\+/g, ' ');
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    /* keep raw */
-  }
-  return SENSITIVE_KEY.test(name) || SENSITIVE_PARAMETER_NAME.test(name);
-}
-
-/** Always ends a value: a query separator, whitespace, or the start of an HTML tag. */
-const HARD_BOUNDARY = /[&#;]|\s|<(?=(?:\/?[A-Za-z]|!)[^<>]*>)/;
-/** Openers that can enclose a URL, with their closers. */
-const ENCLOSURES: Readonly<Record<string, string>> = {
-  '"': '"',
-  "'": "'",
-  '`': '`',
-  '(': ')',
-  '[': ']',
-  '<': '>',
-};
-const CLOSING_BRACKETS: Readonly<Record<string, string>> = {
-  ')': '(',
-  ']': '[',
-  '}': '{',
-  '>': '<',
-};
-const TRAILING_PUNCTUATION = /[.,:!?*_~'"`\\]/;
-
-/** The character that directly encloses the URL containing `index`, and whether it is escaped. */
-function enclosureAt(
-  text: string,
-  index: number,
-): { closer: string; escaped: boolean; htmlAttribute: boolean } | undefined {
-  let i = index - 1;
-  while (i >= 0 && !/[\s"'`(<[]/.test(text[i])) i -= 1;
-  const closer = i >= 0 ? ENCLOSURES[text[i]] : undefined;
-  if (!closer) return undefined;
-  const tagStart = text.lastIndexOf('<', i);
-  const htmlAttribute =
-    (closer === '"' || closer === "'") &&
-    tagStart > text.lastIndexOf('>', i) &&
-    /^<[A-Za-z][^<>]*\s[\w:-]+\s*=\s*$/.test(text.slice(tagStart, i));
-  return { closer, escaped: text[i - 1] === '\\', htmlAttribute };
-}
-
-/** Punctuation and outer closers may follow the URL before the next hard boundary. */
-const ENCLOSURE_TAIL = /^[.,:!?)\]}>"'`]*$/;
-const NEXT_JSON_PROPERTY = /^,\s*\\?"(?:[^"\\]|\\.)*?\\?"\s*:/;
-
-/**
- * The index of the closer that ends an enclosure, counting nested brackets, or -1. A closer
- * counts only when followed by closing syntax or sentence punctuation at a hard boundary.
- */
-function enclosureEnd(
-  text: string,
-  start: number,
-  limit: number,
-  enclosure: NonNullable<ReturnType<typeof enclosureAt>>,
-): number {
-  const opener = CLOSING_BRACKETS[enclosure.closer];
-  let depth = 0;
-  for (let i = start; i < limit; i++) {
-    if (opener && text[i] === opener) depth += 1;
-    else if (text[i] === enclosure.closer) {
-      if (depth > 0) depth -= 1;
-      else if (
-        ENCLOSURE_TAIL.test(text.slice(i + 1, limit)) ||
-        (enclosure.htmlAttribute && /^\/?>/.test(text.slice(i + 1))) ||
-        (enclosure.closer === '"' && NEXT_JSON_PROPERTY.test(text.slice(i + 1)))
-      )
-        return enclosure.escaped && text[i - 1] === '\\' ? i - 1 : i;
-    }
-  }
-  return -1;
-}
-
-/** Drops trailing sentence punctuation and closing brackets that the value does not open. */
-function trimTrailing(text: string, start: number, end: number): number {
-  let trimmed = end;
-  while (trimmed > start) {
-    const last = text[trimmed - 1];
-    const opener = CLOSING_BRACKETS[last];
-    const value = text.slice(start, trimmed);
-    const unbalanced =
-      opener !== undefined &&
-      value.split(opener).length < value.split(last).length;
-    if (!TRAILING_PUNCTUATION.test(last) && !unbalanced) break;
-    trimmed -= 1;
-  }
-  return trimmed;
-}
-
-/**
- * The end of a credential value embedded in prose or markup, by one rule: a value ends where the
- * syntax around it closes. Query separators, whitespace and HTML tags always end it. A URL directly
- * enclosed by a quote, parenthesis, bracket, angle bracket or backtick ends at the matching closer.
- * Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value
- * does not open itself are not part of it. Encoded punctuation is never a boundary, and punctuation
- * followed by more value text stays in the value.
- */
-function credentialAssignmentEnd(value: string, start: number): number {
-  const hard = value.slice(start).search(HARD_BOUNDARY);
-  const limit = hard < 0 ? value.length : start + hard;
-  const enclosure = enclosureAt(value, start);
-  const closed = enclosure ? enclosureEnd(value, start, limit, enclosure) : -1;
-  return closed >= 0 ? closed : trimTrailing(value, start, limit);
-}
-
-function redactCredentialAssignments(value: string): string {
-  const text = String(value);
-  const assignment = /(^|[?&;])([^=?&;#\s]+)=/gm;
-  let output = '';
-  let cursor = 0;
-  for (
-    let match = assignment.exec(text);
-    match;
-    match = assignment.exec(text)
-  ) {
-    const start = match.index + match[0].length;
-    const end = credentialAssignmentEnd(text, start);
-    output += text.slice(cursor, match.index);
-    output += sensitiveName(match[2])
-      ? `${match[1]}${match[2]}=%5BREDACTED%5D`
-      : text.slice(match.index, end);
-    cursor = end;
-    assignment.lastIndex = end;
-  }
-  return output + text.slice(cursor);
-}
-
 /**
  * Secrets known for the run: configured credentials, plugin secrets, and credentials acquired at runtime.
  * Every configured static header and query value is a credential at any length; only headers that never
  * carry one (such as `Accept`) are left out.
  */
+export type RedactionConfig = Pick<
+  ValidatorConfig,
+  'auth' | 'plugins' | 'runtimeSecrets' | 'redaction'
+>;
+
+export type RedactionPolicy =
+  | string[]
+  | {
+      secrets: string[];
+      sensitiveNames: ReadonlySet<string>;
+    };
+
+export function collectRedactionPolicy(
+  config: RedactionConfig,
+): Exclude<RedactionPolicy, string[]> {
+  const sensitiveNames = new Set(
+    config.redaction?.sensitiveNames?.map((name) => name.toLowerCase()),
+  );
+  return { secrets: collectSecrets(config, sensitiveNames), sensitiveNames };
+}
+
 export function collectSecrets(
-  config: Pick<ValidatorConfig, 'auth'> &
-    Partial<Pick<ValidatorConfig, 'plugins' | 'runtimeSecrets'>>,
+  config: RedactionConfig,
+  sensitiveNames?: ReadonlySet<string>,
 ): string[] {
   const secrets = new Set<string>();
   const addKnown = (value: unknown): void => {
@@ -228,7 +110,7 @@ export function collectSecrets(
       if (NON_CREDENTIAL_HEADER.test(name)) continue;
       addKnown(value);
       // Stryker disable next-line Regex: the scheme token is the first match and the greedy tail always reaches the end, so the anchors are redundant.
-      if (sensitiveName(name) && typeof value === 'string')
+      if (sensitiveName(name, sensitiveNames) && typeof value === 'string')
         addKnown(value.match(/^\S+\s+(.+)$/)?.[1]);
     }
     for (const value of Object.values(auth?.query ?? {})) addKnown(value);
@@ -339,7 +221,8 @@ function alternation(forms: string[]): string | undefined {
   return unique.length ? unique.map(formPattern).join('|') : undefined;
 }
 
-function secretMatcher(secrets: readonly string[]): SecretMatcher {
+function secretMatcher(policy: RedactionPolicy): SecretMatcher {
+  const secrets = Array.isArray(policy) ? policy : policy.secrets;
   let matcher = matchers.get(secrets);
   // Stryker disable next-line ConditionalExpression: rebuilding the cached matcher yields the same patterns.
   if (!matcher) {
@@ -463,7 +346,7 @@ function metadataToken(value: string, key: string): boolean {
 // Stryker disable next-line StringLiteral: any unknown context protects only markers, exactly like content.
 export function redactString(
   value: OptionalScalar,
-  secrets: string[] = [],
+  secrets: RedactionPolicy = [],
   context: RedactionContext = 'content',
   /** Report spans the validator wrote itself; see {@link ReportText}. Ignored outside `report`. */
   trusted: readonly TextSpan[] = [],
@@ -482,24 +365,32 @@ export function redactString(
   );
   return redactCredentialAssignments(
     replaceSecrets(jwt.text, secretMatcher(secrets), context, jwt.trusted),
+    (name) =>
+      sensitiveName(
+        name,
+        Array.isArray(secrets) ? undefined : secrets.sensitiveNames,
+      ),
   );
 }
 
 export function redactHeaders(
   headers: Record<string, string> = {},
-  secrets: string[] = [],
+  secrets: RedactionPolicy = [],
 ): Record<string, string> {
+  const names = Array.isArray(secrets) ? undefined : secrets.sensitiveNames;
   return Object.fromEntries(
     Object.entries(headers).map(([k, v]) => [
       k,
-      SENSITIVE_KEY.test(k) || SENSITIVE_PARAMETER_NAME.test(k)
+      SENSITIVE_KEY.test(k) ||
+      SENSITIVE_PARAMETER_NAME.test(k) ||
+      names?.has(k.toLowerCase())
         ? '[REDACTED]'
         : redactString(v, secrets),
     ]),
   );
 }
 
-export function redactUrl(url: string, secrets: string[] = []): string {
+export function redactUrl(url: string, secrets: RedactionPolicy = []): string {
   try {
     const u = new URL(url);
     // Stryker disable next-line all: redactCredentialAssignments applies the same sensitive-name test to every query assignment and writes the same encoded marker.
@@ -515,6 +406,87 @@ export function redactUrl(url: string, secrets: string[] = []): string {
 }
 
 /**
+ * Masks the example values an OpenAPI document gives for sensitive names. The document is written as
+ * text, where a value can no longer be tied to its name, and its structure must stay a valid schema.
+ */
+export function maskOpenApiValues<T>(
+  value: T,
+  policy: Exclude<RedactionPolicy, string[]>,
+  parentKey = '',
+): T {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value))
+    return value.map((item) => maskOpenApiValues(item, policy, parentKey)) as T;
+  const names = policy.sensitiveNames;
+  const { name, in: location } = value as { name?: unknown; in?: unknown };
+  if (typeof name === 'string' && location && sensitiveName(name, names))
+    return maskSchemaValues(value, names.has(name.toLowerCase())) as T;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      const configured = names.has(key.toLowerCase());
+      if (
+        configured ||
+        SENSITIVE_KEY.test(key) ||
+        sensitiveContentKey(key, parentKey)
+      ) {
+        if (parentKey === 'properties' || parentKey === 'headers')
+          return [key, maskSchemaValues(child, configured)];
+      }
+      return [
+        key,
+        /^(?:example|examples|default)$/.test(key) && parentKey !== 'properties'
+          ? redactDeep(child, policy, key, true)
+          : maskOpenApiValues(child, policy, key),
+      ];
+    }),
+  ) as T;
+}
+
+/** Masks the values a sensitive parameter declares in its schema and, for a configured name, its enum. */
+function maskParameterField<T>(key: string, value: T, configured: boolean): T {
+  if (key === 'schema') return maskSchemaValues(value, configured) as T;
+  return configured && /^(?:enum|allowedValues)$/.test(key)
+    ? (maskLeaves(value) as T)
+    : value;
+}
+
+function holdsParameterValue(key: string, value: unknown): boolean {
+  return (
+    /^(?:value|example|default|currentValue)$/i.test(key) &&
+    value != null &&
+    !CREDENTIAL_PLACEHOLDER.test(String(value))
+  );
+}
+
+/** A boolean is never a credential, and a bare number under a plural key of an artifact is a count. */
+function carriesNoSecret(
+  key: string,
+  value: unknown,
+  inContent: boolean,
+): boolean {
+  return (
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && !inContent && key.endsWith('s'))
+  );
+}
+
+/** Artifact arrays that wrap captured values alongside validator-owned evidence references. */
+function redactWrappedItem<T>(
+  item: T,
+  secrets: RedactionPolicy,
+  key: string,
+): T {
+  const safe = redactDeep(item, secrets, key, true);
+  const evidenceIds = (item as { evidenceIds?: unknown } | null)?.evidenceIds;
+  return Array.isArray(evidenceIds) && !Array.isArray(item)
+    ? {
+        ...safe,
+        evidenceIds: redactDeep(evidenceIds, secrets, 'evidenceIds', false),
+      }
+    : safe;
+}
+
+/**
  * Redacts a value for persistence. Captured content (bodies, headers, examples, observed values) and free text
  * lose every known secret at any length. Validator metadata outside captured content — timestamps, IDs,
  * versions, hashes, artifact references, pointers, and vocabulary — keeps its form unless it equals a secret
@@ -523,10 +495,11 @@ export function redactUrl(url: string, secrets: string[] = []): string {
 // Stryker disable next-line StringLiteral: a default parent key that is neither sensitive, content, pointer, nor URL behaves like the empty key.
 export function redactDeep<T>(
   value: T,
-  secrets: string[] = [],
+  secrets: RedactionPolicy = [],
   parentKey = '',
   inContent = CONTENT_KEY.test(parentKey),
 ): T {
+  const names = Array.isArray(secrets) ? undefined : secrets.sensitiveNames;
   if (value == null) return value;
   if (typeof value === 'string') {
     if (SENSITIVE_KEY.test(parentKey)) return REDACTED as T;
@@ -563,11 +536,19 @@ export function redactDeep<T>(
     }
     return redacted as T;
   }
+  if (typeof value === 'number' && inContent)
+    return (
+      secretMatcher(secrets).exact?.test(String(value)) ? REDACTED : value
+    ) as T;
   if (Array.isArray(value))
     return value.map((v) => redactDeep(v, secrets, parentKey, inContent)) as T;
   if (typeof value === 'object') {
     const record = value as { name?: OptionalScalar; key?: OptionalScalar };
-    const sensitiveNamedParameter = sensitiveName(record.name ?? record.key);
+    const recordName = record.name ?? record.key;
+    const sensitiveNamedParameter = sensitiveName(recordName, names);
+    const configuredName = Boolean(
+      names?.has(String(recordName ?? '').toLowerCase()),
+    );
     const matcher = secretMatcher(secrets);
     // Keys are structure: they lose long secrets anywhere, and inside captured content (an API can
     // key a map by a token) also a whole key that is one form of a secret. A short secret that only
@@ -577,50 +558,41 @@ export function redactDeep<T>(
         ? REDACTED
         : replaceSecrets(k, matcher, 'metadata');
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => {
-        const parameterValueField =
-          sensitiveNamedParameter &&
-          /^(?:value|example|default|currentValue)$/i.test(k) &&
-          v != null &&
-          !CREDENTIAL_PLACEHOLDER.test(String(v));
-        if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+      Object.entries(inContent ? value : maskSubjectValues(value, names)).map(
+        ([k, v]) => {
+          if (carriesNoSecret(k, v, inContent)) return [outputKey(k), v];
+          const configuredKey = Boolean(names?.has(k.toLowerCase()));
+          const sensitiveContent =
+            configuredKey || sensitiveContentKey(k, parentKey);
+          if (inContent && sensitiveContent && !SENSITIVE_KEY.test(k))
+            return [outputKey(k), redactDeep(maskLeaves(v), secrets, k, true)];
+          // A schema property is described, not captured: only its example values can hold a credential.
+          if (!inContent && parentKey === 'properties' && sensitiveContent)
+            v = maskSchemaValues(v, configuredKey);
+          if (sensitiveNamedParameter)
+            v = maskParameterField(k, v, configuredName);
+          const parameterValueField =
+            sensitiveNamedParameter && holdsParameterValue(k, v);
+          if (!inContent && EVIDENCE_WRAPPER_KEY.test(k) && Array.isArray(v)) {
+            return [
+              outputKey(k),
+              v.map((item) => redactWrappedItem(item, secrets, k)),
+            ];
+          }
           return [
             outputKey(k),
-            v.map((item) => {
-              if (
-                !item ||
-                typeof item !== 'object' ||
-                Array.isArray(item) ||
-                !Array.isArray(item.evidenceIds)
-              ) {
-                return redactDeep(item, secrets, k, true);
-              }
-              const safe = redactDeep(item, secrets, k, true);
-              return {
-                ...safe,
-                evidenceIds: redactDeep(
-                  item.evidenceIds,
+            SENSITIVE_KEY.test(k) || parameterValueField
+              ? REDACTED
+              : redactDeep(
+                  v,
                   secrets,
-                  'evidenceIds',
-                  false,
+                  k,
+                  inContent ||
+                    (CONTENT_KEY.test(k) && !revisionHash(parentKey, k)),
                 ),
-              };
-            }),
           ];
-        }
-        return [
-          outputKey(k),
-          SENSITIVE_KEY.test(k) || parameterValueField
-            ? REDACTED
-            : redactDeep(
-                v,
-                secrets,
-                k,
-                inContent ||
-                  (CONTENT_KEY.test(k) && !revisionHash(parentKey, k)),
-              ),
-        ];
-      }),
+        },
+      ),
     ) as T;
   }
   return value;

@@ -123,7 +123,7 @@ The Phase 2 review found five issues; each is fixed with regression tests:
 | At least three representative profiles backed by sanitized fixtures | `docusaurus`, `mkdocs-material`, `gitbook` (plus `generic`) in `test/fixtures/profiles/`; `test/profiles.test.ts` checks every shipped profile has fixtures and that fixtures reference only `example.test` hosts |
 | `inspect` explains all common extraction failure classes covered by the test suite | `test/inspect.test.ts` requires a catalogued action for each failure class and snapshots the human-readable output |
 | Explicit contract files complete an end-to-end dry run | `test/cli-end-to-end.test.ts` multi-source run attaches, rescues, and reports contract operations |
-| Configuration precedence and schema are documented | README "Configured sources" and "Configuration validation and migration" |
+| Configuration precedence and schema are documented | `docs/configuration.md` "Configured sources" and "Configuration validation" |
 | Extraction coverage, source maps, run review, and probe plans are generated and documented | End-to-end tests check references resolve, counts agree, and dry-run plans block every case; README "Output" |
 | Inspection fixtures and debug files are sanitized and opt-in | `test/inspect.test.ts` checks fixtures appear only with `--save-fixtures`, contain no secrets or scripts, and are marked `unstable-debug` |
 | Reconciliation policies and readiness gates are schema-validated, visible, and tested | `test/reconciliation-policies.test.ts`, `test/release-readiness.test.ts`, and the multi-source end-to-end run |

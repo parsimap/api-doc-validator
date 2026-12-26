@@ -330,18 +330,53 @@ for (const version of ['3.0.3', '3.1.0'])
         ),
     }),
   );
-for (const version of ['2.0', '4.0.0', null])
+add(
+  specCase('IA-021-swagger-2.0', 'Import Swagger 2.0 through conversion', {
+    document: {
+      swagger: '2.0',
+      info: { title: 'Independent API', version: '1' },
+      host: new URL(ORIGINS.api).host,
+      schemes: ['http'],
+      paths: {
+        '/widgets': {
+          get: {
+            produces: ['application/json'],
+            responses: {
+              200: {
+                description: 'OK',
+                schema: {
+                  type: 'object',
+                  properties: { ok: { type: 'boolean' } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    verify: (c) => {
+      c.assert.equal(
+        'one normalized operation',
+        c.reports?.length,
+        1,
+        SOURCE.openapi,
+      );
+      c.assert.truth(
+        'conversion diagnostic',
+        JSON.stringify(c.artifacts).includes('OPENAPI_CONVERTED_FROM_SWAGGER2'),
+        SOURCE.openapi,
+      );
+    },
+  }),
+);
+for (const version of ['4.0.0', null])
   add(
     specCase(
       `IA-021-unsupported-${version}`,
       `Unsupported specification version ${version}`,
       {
         document: specDocument(
-          version === null
-            ? { openapi: undefined }
-            : version === '2.0'
-              ? { openapi: undefined, swagger: '2.0' }
-              : { openapi: version },
+          version === null ? { openapi: undefined } : { openapi: version },
         ),
         traffic: { api: 0 },
         verify: (c) => {

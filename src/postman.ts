@@ -5,7 +5,7 @@ import {
   isCredentialLocation,
   type CredentialLocations,
 } from './evidence/credentials.js';
-import { isCredentialPlaceholder } from './redact.js';
+import { isCredentialPlaceholder } from './sensitive-names.js';
 import type {
   Endpoint,
   JsonValue,

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { TOOL_VERSION } from './tool.js';
 import { readJson } from './util.js';
 import {
   ConfigurationError,
@@ -56,7 +57,7 @@ const DEFAULTS: ValidatorConfig = {
     concurrency: 2,
     minIntervalMsPerHost: 350,
     maxResponseBytes: 2_000_000,
-    userAgent: 'API-Doc-Validator/0.4.0',
+    userAgent: `API-Doc-Validator/${TOOL_VERSION}`,
   },
   probe: {
     maxGeneratedPerEndpoint: 12,
@@ -375,6 +376,7 @@ const CLI_FLAGS = [
   '--save-fixtures',
   '--dry-run',
   '--openapi-output',
+  '--version',
   '--help',
 ];
 
@@ -448,6 +450,9 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--openapi-output':
         out.openapiOutput = true;
         break;
+      case '--version':
+        out.version = true;
+        break;
       case '--help':
         out.help = true;
         break;
@@ -478,9 +483,9 @@ export const HELP = `
 API Documentation Validator
 
 Usage:
-  npm start -- --config validator.config.json
-  npm start -- --docs https://docs.example.test/ --api https://api.example.test/
-  npm start -- inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
+  api-doc-validator --config validator.config.json
+  api-doc-validator --docs https://docs.example.test/ --api https://api.example.test/
+  api-doc-validator inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
 
 Commands:
   validate (default)    Extract, plan, execute, and write the validation package
@@ -497,9 +502,10 @@ Options:
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages
   --source <id>          Use only this configured source; repeatable
-  --dry-run             Crawl/extract only; do not call API endpoints
+  --dry-run             Read sources and plan requests; do not call the API
   --openapi-output      Also write the candidate OpenAPI package under openapi/
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports
+  --version             Print the validator version and exit
   --help                Show this help
 `;

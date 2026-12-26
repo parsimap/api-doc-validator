@@ -50,7 +50,9 @@ test(
       packResult.files
         .filter(
           (file) =>
-            file.path.startsWith('dist/') && !file.path.startsWith('dist/src/'),
+            file.path.startsWith('dist/') &&
+            !file.path.startsWith('dist/src/') &&
+            !file.path.startsWith('dist/vendor/'),
         )
         .map((file) => file.path),
       [],
@@ -65,7 +67,7 @@ test(
       }),
     );
     const modules = path.join(consumer, 'node_modules');
-    const installed = path.join(consumer, 'node_modules', 'api-doc-validator');
+    const installed = path.join(modules, '@parsi_map', 'api-doc-validator');
     const extracted = path.join(archiveDirectory, 'extracted');
     await fs.mkdir(extracted, { recursive: true });
     await run(
@@ -79,11 +81,20 @@ test(
       ],
       { cwd: archiveDirectory, env, timeout: 30_000 },
     );
-    await fs.mkdir(modules, { recursive: true });
+    await fs.mkdir(path.dirname(installed), { recursive: true });
     await fs.rename(extracted, installed);
     const manifest = JSON.parse(
-      await fs.readFile(path.join(repository, 'package.json'), 'utf8'),
-    ) as { dependencies: Record<string, string> };
+      await fs.readFile(path.join(installed, 'package.json'), 'utf8'),
+    ) as {
+      name: string;
+      version: string;
+      private?: boolean;
+      publishConfig?: { access: string };
+      dependencies: Record<string, string>;
+    };
+    assert.equal(manifest.name, '@parsi_map/api-doc-validator');
+    assert.notEqual(manifest.private, true);
+    assert.equal(manifest.publishConfig?.access, 'public');
     for (const dependency of Object.keys(manifest.dependencies)) {
       const target = path.join(modules, dependency);
       await fs.mkdir(path.dirname(target), { recursive: true });
@@ -99,6 +110,7 @@ test(
       'dist/src/index.d.ts',
       'dist/src/cli.js',
       'dist/src/output/artifact-schemas.js',
+      'dist/vendor/THIRD-PARTY-NOTICES.txt',
       'examples/plugins/acme/plugin.mjs',
     ]) {
       assert.equal(
@@ -123,7 +135,7 @@ test(
 
     await fs.writeFile(
       path.join(consumer, 'index.ts'),
-      `import { definePlugin, type ValidatorPlugin } from 'api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
+      `import { definePlugin, type ValidatorPlugin } from '@parsi_map/api-doc-validator';\nconst plugin: ValidatorPlugin = definePlugin({ name: 'consumer', version: '1.0.0', apiVersion: '1.0', provides: [], setup: () => ({}) });\nvoid plugin;\n`,
     );
     await fs.writeFile(
       path.join(consumer, 'tsconfig.json'),
@@ -169,6 +181,12 @@ test(
       JSON.stringify(makeConfig(relativeOutput, './manual contract.json')),
     );
     const cli = path.join(installed, 'dist', 'src', 'cli.js');
+    const version = await run(process.execPath, [cli, '--version'], {
+      cwd: consumer,
+      env,
+      timeout: 30_000,
+    });
+    assert.equal(version.stdout.trim(), manifest.version);
     await run(process.execPath, [cli, '--config', 'relative config.json'], {
       cwd: consumer,
       env,
@@ -197,8 +215,15 @@ test(
     });
     const outputManifest = JSON.parse(
       await fs.readFile(path.join(absoluteOutput, 'manifest.json'), 'utf8'),
-    ) as { execution: { mode: string } };
+    ) as {
+      execution: { mode: string };
+      tool: { name: string; version: string };
+    };
     assert.equal(outputManifest.execution.mode, 'dry-run');
+    assert.deepEqual(outputManifest.tool, {
+      name: manifest.name,
+      version: manifest.version,
+    });
     const integrity = (await import(
       pathToFileURL(
         path.join(installed, 'dist', 'src', 'output', 'package-integrity.js'),

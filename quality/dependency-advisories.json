@@ -1,0 +1,4 @@
+{
+  "description": "High and critical npm advisories accepted because no usable fix exists. The audit fails for any advisory that is not listed, and for a listed one that no longer applies.",
+  "accepted": {}
+}

@@ -1,8 +1,10 @@
 import type { DocumentationPage } from '../types.js';
 import type { ExtractionResult } from '../evidence/model.js';
 import type {
+  ConfiguredOperationProvider,
   DocumentationAdapter,
   EvidenceProvider,
+  EvidenceProviderResult,
   SourceInput,
 } from './contracts.js';
 import { semanticHtmlAdapter } from './documentation-adapters/semantic-html.js';
@@ -39,6 +41,9 @@ const EMPTY_SOURCE_EXTENSIONS: SourceExtensionRegistry = {
   providerPlugin: () => undefined,
 };
 
+type RegisteredProvider = EvidenceProvider &
+  Partial<Pick<ConfiguredOperationProvider, 'prepareOperationSource'>>;
+
 /** No registered provider could take the input; carries the selection diagnostic. */
 export class ProviderSelectionError extends Error {
   constructor(readonly diagnostic: ExtractionResult['diagnostics'][number]) {
@@ -51,7 +56,7 @@ export class EvidenceProviderRegistry {
   constructor(
     private readonly providers: DeterministicHandlerRegistry<
       SourceInput,
-      EvidenceProvider
+      RegisteredProvider
     >,
     private readonly extensions: SourceExtensionRegistry = EMPTY_SOURCE_EXTENSIONS,
     private readonly clock: Clock = () => new Date(),
@@ -60,7 +65,7 @@ export class EvidenceProviderRegistry {
   async extract(
     input: SourceInput,
     capturedAt = nowIso(this.clock),
-  ): Promise<ExtractionResult> {
+  ): Promise<EvidenceProviderResult> {
     const selection = this.providers.select(
       input,
       input.selectedProvider,
@@ -80,6 +85,16 @@ export class EvidenceProviderRegistry {
     return provider
       ? { name: provider.name, version: provider.version }
       : undefined;
+  }
+
+  requiresOperationTargets(name: string): boolean {
+    return this.providers.find(name)?.requiresOperationTargets === true;
+  }
+
+  operationSourceLoader(
+    name: string,
+  ): ConfiguredOperationProvider['prepareOperationSource'] | undefined {
+    return this.providers.find(name)?.prepareOperationSource;
   }
 
   /** The plugin that contributed a provider; undefined for built-in providers. */
@@ -109,7 +124,7 @@ export function createDefaultProviderRegistry(
   adapters.register(semanticHtmlAdapter, 'fallback');
   const providers = new DeterministicHandlerRegistry<
     SourceInput,
-    EvidenceProvider
+    RegisteredProvider
   >()
     .register(
       createHtmlDocumentationProvider(adapters, pluginDiagnostics),

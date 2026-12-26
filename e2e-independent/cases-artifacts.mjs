@@ -139,7 +139,7 @@ for (const [operation, field, value, passBody, failBody] of operations)
               'semantic assertion result',
               raw(c)[0]?.semanticValidation?.assertions?.[0]?.result,
               passing ? 'confirmed' : 'contradicted',
-              'README.md#three-validation-layers',
+              'docs/how-it-works.md#three-validation-layers',
             );
           },
         },
@@ -167,7 +167,7 @@ add(
           'missing parameter does not trigger assertion',
           assertions.length,
           0,
-          'README.md#three-validation-layers',
+          'docs/how-it-works.md#three-validation-layers',
         );
       },
     },
@@ -193,7 +193,7 @@ add(
           'success assertions not evaluated',
           raw(c)[0]?.semanticValidation?.assertions?.length ?? 0,
           0,
-          'README.md#application-status-classification',
+          'docs/how-it-works.md#application-status-classification',
         );
       },
     },
@@ -204,7 +204,7 @@ for (const change of ['added', 'removed', 'type', 'length', 'scalar'])
   add({
     id: `IA-045-${change}`,
     name: `Structural observation ${change}`,
-    source: 'README.md#structural-comparison',
+    source: 'docs/how-it-works.md#structural-comparison',
     traffic: { docs: 0, api: 2 },
     prepare: async (c) => {
       const contract = normalizedContract({
@@ -257,7 +257,7 @@ for (const change of ['added', 'removed', 'type', 'length', 'scalar'])
       c.assert.truth(
         'nonempty structural observation',
         generated?.structuralComparison?.[field]?.length > 0,
-        'README.md#structural-comparison',
+        'docs/how-it-works.md#structural-comparison',
       );
     },
   });
@@ -284,7 +284,7 @@ for (const complete of ['complete', 'partial', 'unavailable'])
                 JSON.stringify(f).includes('undocumented-output'),
               ),
               false,
-              'README.md#conservative-documentation-completeness',
+              'docs/how-it-works.md#conservative-documentation-completeness',
             );
           c.assert.equal(
             'response completeness retained',

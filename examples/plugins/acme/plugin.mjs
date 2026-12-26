@@ -10,7 +10,7 @@ import {
   definePlugin,
   defineProbeProvider,
   defineRequestBuilder,
-} from 'api-doc-validator';
+} from '@parsi_map/api-doc-validator';
 
 const ACME_API_VERSION = '2024-06';
 

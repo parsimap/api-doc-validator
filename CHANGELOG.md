@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+## 1.0.0
+
+This first public release includes the following changes made while the project was private.
+
 ### Features
+
+- The npm package is `@parsi_map/api-doc-validator`, and the command is still `api-doc-validator`.
+- `--version` prints the package version without loading a configuration or contacting an API.
+- `redaction.sensitiveNames` adds case-insensitive, whole-name matches for provider-specific credentials (#178).
+- `html.structuredFieldSelectors` lets a profile or source describe a renderer's structured operation and schema markup with selectors (#180).
+- An evidence provider can set `requiresOperationTargets: true` to run after operations are merged, and can return credential literals for redaction. The Postman provider now uses this capability instead of a special case (#182).
+- [Getting started](docs/getting-started.md) walks through a runnable example with two conflicting sources, configuration, dry runs, and common diagnostics (#200).
 
 - `planning.concretePathSegmentPatterns` lists regular expressions that also mark a whole path segment as a concrete value for `CONCRETE_PATH`, such as `^acct_[A-Za-z0-9]{8,}$` for prefixed record IDs (#179). It is empty by default, and an invalid expression is a configuration error. A configured pattern applies even to a route that a source declares.
 - OpenAPI discovery has a renderer-independent pass that runs on every documentation page (#181). A `<link rel="alternate">` with an OpenAPI media type (`application/vnd.oai.openapi`, its `+json`/`+yaml` forms, or `application/openapi+json`/`+yaml`, with parameters such as `version`) is a specification candidate. So is a same-origin link to a file named `openapi` or `swagger` with a JSON or YAML extension, but only when the fetched document maps as OpenAPI with operations and no error; otherwise `OPENAPI_DISCOVERY_CANDIDATE_REJECTED` (info) reports it and the page is extracted as HTML as before. Candidates from this pass have `framework: 'generic'`, and file-name candidates also have `confidence: 'filename'`. The page origin and `openapiDiscovery.allow` boundaries apply as before. Such a page only links to the specification, so its HTML is still extracted and it records no `generated-from` lineage; the specification records `discovered-from` lineage to the page.
@@ -11,6 +22,14 @@
 - An opt-in operation-existence reconciliation policy can name a union of reference sources and choose `list`, `do-not-plan`, or `finding` for operations outside that union (#167). Every operation remains visible, source disagreement remains in `operationSetConflicts`, and `inventory.json` records the applied `config:<id>`, reference sources, disposition, and membership. Policy runs use inventory schema `1.4.0`; policy-free runs retain schema `1.3.0` and their previous output.
 
 ### Fixes
+
+- Endpoint `review.md` now lists every source conflict of the operation with the sources that state each value. Before, it said that no source conflicts were detected unless a Postman collection differed, even when `source-conflicts.json` listed some.
+- Endpoint declarations in page text no longer absorb sentence punctuation, such as `GET /user/followers.`, which produced a second operation with the same slug (#82). A route that continues after inline code, such as `/users/<code>{id}</code>/items`, is read whole.
+- An array field read from GitBook or selector-configured markup is now recorded at its container path, `items`, instead of the path of its items, `items[]`. Before, an array that matched its documentation could be reported as a type conflict.
+- Captured response fields named `auth`, `sig`, `signature`, `credential` and similar are now redacted. A field named only `key` is redacted among query parameters and headers, not in response bodies.
+- Documented examples and defaults of credential parameters and schema properties are now masked in every artifact, not only in request URLs. For `redaction.sensitiveNames`, enum values, numbers, and nested examples are masked too, and probe case IDs no longer contain the value.
+- Acceptance checks and semantic assertions now read the response before redaction, so a status field such as `auth` is judged by its real value. Values quoted in verdicts are redacted. Plugin classifiers still receive the redacted response.
+- The HTML parser is bundled with patched `css-what`, `parse5`, and `domutils` versions, so installed packages use them too. Their licenses are in `dist/vendor/THIRD-PARTY-NOTICES.txt`.
 
 - A redacted credential value now ends where the syntax around it closes, by one rule instead of a list of per-delimiter lookaheads (#169). Query separators, whitespace and HTML tags always end the value. A URL directly enclosed by a quote, parenthesis, bracket, angle bracket or backtick (escaped or not) ends at the matching closer, counting nested brackets; a closer directly followed by more token text belongs to the value, so `"…?token=ab"cd"` is redacted whole. Otherwise, as autolinkers do, trailing sentence punctuation and closing brackets that the value does not open itself are left out. Before, `See [docs](https://…?token=abc). Next` lost its `)` and `.`; they are now kept. A value such as `token=ab).cd`, where punctuation is followed by more value text, is still redacted whole.
 - Baselines and documented examples for operations that require a body must carry one (#208). The built-in builder fills a missing body from a documented `application/json` or `+json` example when compatible with the request's `Content-Type`. If the header is absent, it uses the example's media type. The first request carrying a body becomes the baseline. If none can be built, `blockedReason` identifies the required body and its media types. Existing request bodies and optional-body behavior are preserved.
@@ -42,6 +61,10 @@
 - Credential query-value redaction now stops at verified surrounding HTML, JSON, and Markdown syntax instead of consuming the rest of the document (#161). URL-valid punctuation remains part of the redacted value, including punctuation adjacent to text that only resembles a closing delimiter.
 
 ### Breaking changes
+
+- Plugins import from `@parsi_map/api-doc-validator` instead of `api-doc-validator`.
+
+- The minimum Node.js version is now 22.19.0 instead of 22.0.0, because `@apidevtools/json-schema-ref-parser` requires it.
 
 - An operation that a source identifies without a contract is now projected from its reconciled evidence and planned when that is safe (#143). A Postman request that matches no documented operation, for example, is now executed with the query parameters and examples it carries, so a run can send requests it used to withhold. It is not planned when a parameter's location is unsettled (`PARAMETER_LOCATION_UNKNOWN`), when no evidence gives a value for a path template or a required parameter (`PARAMETER_VALUE_UNKNOWN`), or when it takes request-body fields or uses `POST`, `PUT`, or `PATCH` (`NO_REQUEST_BODY_EVIDENCE`), because request bodies are not synthesized. A path with a segment that looks like a concrete value, such as `/items/42`, is now blocked for every operation, documented ones included (`CONCRETE_PATH`), so a documented operation with such a path is no longer probed. `OPERATION_CONTRACT_UNAVAILABLE` remains for an operation whose evidence describes no parameters. A blocked operation's `planning-contract.json` and its `discovery.json` entry now say `executable: false` for every planning block, `OPERATION_CONTRACT_UNAVAILABLE` included, even when its reconciled claims alone would be executable. The `planningBlock.code` values are new, and the inventory schema version is now `1.3.0`. The `run-review.md` section `Operations without a contract` is renamed `Operations not planned` and has a `Reason` column with the code. Source preference between conflicting sources is not part of this change.
 

@@ -8,7 +8,7 @@ for (const inherited of [false, true])
   add({
     id: `IA-005-accumulation-${inherited ? 'inherited' : 'source-only'}`,
     name: 'Profile aliases and ignored regions accumulate across layers',
-    source: 'README.md#site-profiles-and-html-settings',
+    source: 'docs/configuration.md#site-profiles-and-html-settings',
     mode: 'dry',
     traffic: { docs: ['GET /docs/page'], api: 0 },
     prepare: async (c) => {
@@ -262,13 +262,31 @@ add(
     {
       ...dry,
       html: htmlDocument({ example: `${ORIGINS.api}/concrete/123` }),
-      verify: (c) =>
+      // The example names another operation, so neither has a request that is safe to plan.
+      blockedPlan: true,
+      verify: (c) => {
+        const operations = c.artifacts['inventory.json']?.operations ?? [];
         c.assert.equal(
-          'declared operation identity',
-          contracts(c)[0]?.operation.path,
-          '/widgets',
+          'declared operation and the example operation are both listed',
+          operations.map((o) => o.path).sort(),
+          ['/concrete/123', '/widgets'],
+          'docs/how-it-works.md#operations-without-a-contract',
+        );
+        c.assert.equal(
+          'documented fields stay with the declared operation',
+          contracts(c)
+            .filter((p) => p.response.fields.some((f) => f.path === 'ok'))
+            .map((p) => p.operation.path),
+          ['/widgets'],
           SOURCE.matrix,
-        ),
+        );
+        c.assert.truth(
+          'example-only operation has a planning block',
+          operations.find((o) => o.path === '/concrete/123')?.planningBlock
+            ?.code,
+          'docs/how-it-works.md#operations-without-a-contract',
+        );
+      },
     },
   ),
 );

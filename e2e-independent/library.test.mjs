@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as api from 'api-doc-validator';
+import * as api from '@parsi_map/api-doc-validator';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT, ORIGINS, writeJson, SUITE } from './harness.mjs';

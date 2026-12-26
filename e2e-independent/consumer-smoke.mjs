@@ -1,4 +1,4 @@
-import * as api from 'api-doc-validator';
+import * as api from '@parsi_map/api-doc-validator';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
@@ -53,10 +53,13 @@ try {
     }),
   );
   const packageManifest = JSON.parse(
-    await readFile('node_modules/api-doc-validator/package.json', 'utf8'),
+    await readFile(
+      'node_modules/@parsi_map/api-doc-validator/package.json',
+      'utf8',
+    ),
   );
   const bin = path.resolve(
-    'node_modules/api-doc-validator',
+    'node_modules/@parsi_map/api-doc-validator',
     packageManifest.bin['api-doc-validator'],
   );
   await stat(bin);
@@ -112,8 +115,10 @@ try {
   assert.equal(api.EXTENSION_API_VERSION, '1.0.0');
   assert.equal(api.operationId('GET', '/widgets'), 'operation:get:/widgets');
   assert.equal(api.checkApiCompatibility('1.0').compatible, true);
-  await stat('node_modules/api-doc-validator/examples/plugins/acme/plugin.mjs');
-  const packaged = await readdir('node_modules/api-doc-validator');
+  await stat(
+    'node_modules/@parsi_map/api-doc-validator/examples/plugins/acme/plugin.mjs',
+  );
+  const packaged = await readdir('node_modules/@parsi_map/api-doc-validator');
   assert.deepEqual(
     packaged.filter((name) =>
       ['src', 'test', 'e2e', 'e2e-independent', '.github'].includes(name),

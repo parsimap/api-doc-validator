@@ -1,13 +1,11 @@
 import type { CheerioAPI } from 'cheerio';
 import type { AnyNode } from 'domhandler';
 import { normalizeWhitespace } from './util.js';
-import {
-  normalizeDocumentedValue,
-  normalizeTableType,
-} from './value-normalization.js';
+import { normalizeDocumentedValue } from './value-normalization.js';
 import { canonicalPath } from './path-model.js';
 import type { ParameterContract, ResponseField } from './types.js';
 import type { StructuredFieldReader } from './structured-fields.js';
+import { readFieldPresentation } from './structured-field-presentation.js';
 
 /**
  * GitBook's rendered OpenAPI blocks (`.openapi-operation.openapi-block`). Everything this module
@@ -15,30 +13,31 @@ import type { StructuredFieldReader } from './structured-fields.js';
  * `StructuredFieldReader` it exports.
  */
 
-function gitBookExample(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): string | undefined {
-  const element = $(presentation).find('.openapi-schema-example').first();
-  const code = normalizeWhitespace(element.find('code').first().text());
-  if (code) return code;
-  return (
-    normalizeWhitespace(element.text()).replace(/^example:\s*/i, '') ||
-    undefined
-  );
-}
+const FIELD_SELECTORS = {
+  name: '.openapi-schema-propertyname',
+  type: '.openapi-schema-type',
+  required: '.openapi-schema-required',
+  optional: '.openapi-schema-optional',
+  description: '.openapi-schema-description',
+  example: '.openapi-schema-example',
+};
 
-function gitBookType(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): {
-  normalized?: string;
-  raw?: string;
-} {
-  const raw = normalizeWhitespace(
-    $(presentation).find('.openapi-schema-type').first().text(),
-  ).split(' · ')[0];
-  return { raw: raw || undefined, normalized: normalizeTableType(raw) };
+function gitBookField($: CheerioAPI, presentation: AnyNode): ParameterContract {
+  const field = readFieldPresentation($, presentation, FIELD_SELECTORS, {
+    typeText: (value) => value.split(' · ')[0],
+  });
+  const code = normalizeWhitespace(
+    $(presentation)
+      .find(FIELD_SELECTORS.example)
+      .first()
+      .find('code')
+      .first()
+      .text(),
+  );
+  return {
+    ...field,
+    example: code || field.example?.replace(/^example:\s*/i, '') || undefined,
+  };
 }
 
 /** Structured fields rendered by GitBook's OpenAPI block, kept local to the operation block. */
@@ -58,31 +57,15 @@ function gitBookOpenApiParameters($: CheerioAPI): ParameterContract[] {
     $(section)
       .find('.openapi-schema-presentation')
       .each((fieldIndex, presentation) => {
-        const name = normalizeWhitespace(
-          $(presentation).find('.openapi-schema-propertyname').first().text(),
-        );
+        const { name, type, rawType, ...field } = gitBookField($, presentation);
         if (!name || parameters.some((parameter) => parameter.name === name))
           return;
-        const type = gitBookType($, presentation);
         parameters.push({
           name,
-          type: type.normalized,
-          rawType: type.raw,
+          type,
+          rawType,
           location,
-          required:
-            $(presentation).find('.openapi-schema-required').length > 0
-              ? true
-              : $(presentation).find('.openapi-schema-optional').length > 0
-                ? false
-                : undefined,
-          description:
-            normalizeWhitespace(
-              $(presentation)
-                .find('.openapi-schema-description')
-                .first()
-                .text(),
-            ) || undefined,
-          example: gitBookExample($, presentation),
+          ...field,
           evidence: {
             class: 'documented',
             source: `gitbook:parameter:${sectionIndex}:${fieldIndex}`,
@@ -94,20 +77,8 @@ function gitBookOpenApiParameters($: CheerioAPI): ParameterContract[] {
   return parameters;
 }
 
-function gitBookPresentationName($: CheerioAPI, presentation: AnyNode): string {
-  return normalizeWhitespace(
-    $(presentation).find('.openapi-schema-propertyname').first().text(),
-  );
-}
-
-function gitBookPresentationSegment(
-  $: CheerioAPI,
-  presentation: AnyNode,
-): string {
-  const name = gitBookPresentationName($, presentation);
-  return gitBookType($, presentation).normalized === 'array'
-    ? `${name}[]`
-    : name;
+function fieldSegment({ name, type }: ParameterContract): string {
+  return type === 'array' ? `${name}[]` : name;
 }
 
 function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
@@ -123,8 +94,8 @@ function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
   if (!response.length) return [];
   const fields: ResponseField[] = [];
   response.find('.openapi-schema-presentation').each((index, presentation) => {
-    const name = gitBookPresentationName($, presentation);
-    if (!name) return;
+    const field = gitBookField($, presentation);
+    if (!field.name) return;
     const segments: string[] = [];
     for (const disclosure of $(presentation)
       .parents('.openapi-disclosure')
@@ -136,35 +107,18 @@ function gitBookOpenApiResponseFields($: CheerioAPI): ResponseField[] {
         .first()[0];
       if (!ancestorPresentation || ancestorPresentation === presentation)
         continue;
-      const segment = gitBookPresentationSegment($, ancestorPresentation);
+      const segment = fieldSegment(gitBookField($, ancestorPresentation));
       if (segment) segments.push(segment);
     }
-    const ownSegment = gitBookPresentationSegment($, presentation);
-    if (!ownSegment) return;
-    segments.push(ownSegment);
+    // Ancestors contribute item paths; an array field itself is the container.
+    segments.push(field.name);
     const path = canonicalPath(segments.join('.'));
-    const type = gitBookType($, presentation);
-    const key = `${path}|${type.normalized ?? ''}`;
+    const key = `${path}|${field.type ?? ''}`;
     if (fields.some((field) => `${field.path}|${field.type ?? ''}` === key))
       return;
     fields.push({
-      name,
-      type: type.normalized,
-      rawType: type.raw,
-      required:
-        $(presentation).find('.openapi-schema-required').length > 0
-          ? true
-          : $(presentation).find('.openapi-schema-optional').length > 0
-            ? false
-            : undefined,
-      description:
-        normalizeWhitespace(
-          $(presentation).find('.openapi-schema-description').first().text(),
-        ) || undefined,
-      example: normalizeDocumentedValue(
-        gitBookExample($, presentation),
-        type.normalized,
-      ),
+      ...field,
+      example: normalizeDocumentedValue(field.example, field.type),
       path,
       pathConfidence: 'explicit',
       evidence: {
@@ -197,7 +151,6 @@ function gitBookIdentity(
 }
 
 export const gitBookOpenApiReader: StructuredFieldReader = {
-  name: 'gitbook-openapi',
   format: 'gitbook-openapi',
   formatEvidenceKey: 'gitbookOpenApi',
   parameters: gitBookOpenApiParameters,

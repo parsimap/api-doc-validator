@@ -122,7 +122,8 @@ add(
 );
 
 for (const [variant, body, state] of [
-  ['unique-nested', { ok: true, data: { status: 'OK' } }, 'accepted'],
+  // Name-based selection reads only top-level fields; nested ones need `fieldPaths`.
+  ['unique-nested', { ok: true, data: { status: 'OK' } }, 'unknown'],
   [
     'top-level',
     { ok: true, status: 'OK', data: { status: 'ERROR' } },
@@ -183,7 +184,7 @@ for (const [variant, body, state] of [
             contracts(c)[0]?.response.fields.find((f) => f.name === 'status')
               ?.path,
             null,
-            'README.md#conservative-hierarchy-resolution',
+            'docs/how-it-works.md#conservative-hierarchy-resolution',
           );
         },
       },
@@ -376,7 +377,7 @@ for (const sample of [false, true])
                 f.category === 'undocumented-output' &&
                 f.details?.path === 'extra',
             ),
-            'README.md#conservative-documentation-completeness',
+            'docs/how-it-works.md#conservative-documentation-completeness',
           ),
       },
     ),

@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { nowIso, safeJsonParse } from './util.js';
 import {
-  collectSecrets,
+  collectRedactionPolicy,
   redactDeep,
   redactHeaders,
   redactUrl,
@@ -30,6 +30,15 @@ export interface HttpExecutorDependencies {
   /** Optional test-owned fetch dispatcher/connection pool. Its lifecycle remains with the caller. */
   dispatcher?: unknown;
 }
+
+/**
+ * Judges the response as the API sent it. The original exists only during this call; whatever the
+ * evaluator returns is kept, so it must redact every response value it quotes.
+ */
+export type ResponseEvaluator = (
+  original: ExecutionResponse,
+  redacted: Execution,
+) => Partial<Execution>;
 
 class RuntimeRedirectError extends Error {
   constructor(
@@ -280,6 +289,7 @@ export function createHttpExecutor(
   execute: (
     request: MaterializedRequest,
     meta?: Partial<VerificationCase>,
+    evaluate?: ResponseEvaluator,
   ) => Promise<Execution>;
   unreachableOrigins: () => string[];
 } {
@@ -317,9 +327,10 @@ export function createHttpExecutor(
   async function execute(
     request: MaterializedRequest,
     meta: Partial<VerificationCase> = {},
+    evaluate?: ResponseEvaluator,
   ): Promise<Execution> {
     // Read per request: credentials acquired during the run join the redaction set as they appear.
-    const secrets = collectSecrets(config);
+    const secrets = collectRedactionPolicy(config);
     const method = String(request.method ?? 'GET').toUpperCase();
     const origin = new URL(request.url).origin;
     const health = healthFor(origin);
@@ -436,7 +447,7 @@ export function createHttpExecutor(
     } else if (!finalTimedOut) {
       health.consecutiveTransportFailures = 0;
     }
-    return {
+    const execution: Execution = {
       id: meta.id,
       rule: meta.rule,
       source: meta.source,
@@ -454,6 +465,9 @@ export function createHttpExecutor(
       attempts: attempts.map((a) => redactDeep(a, secrets)),
       response: redactDeep(final, secrets) as Execution['response'],
     };
+    return evaluate && final
+      ? { ...execution, ...evaluate(final, execution) }
+      : execution;
   }
 
   return {

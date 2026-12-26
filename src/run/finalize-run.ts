@@ -19,13 +19,19 @@ import {
 } from '../output/openapi-candidate.js';
 import { writeCoreArtifacts } from '../output/core-artifacts.js';
 import { buildExtractionCoverage } from '../output/extraction-coverage.js';
+import { parameterProvenance } from '../output/parameter-provenance.js';
 import { buildPluginsArtifact } from '../output/plugins-artifact.js';
+import { reviewClaimConflicts } from '../output/review-claim-conflicts.js';
 import { writeRunArtifacts } from '../output/run-artifacts.js';
 import { configuredPolicyResolver } from '../reconciliation/configured.js';
 import { projectResolvedContract } from '../reconciliation/resolved.js';
+import { writeEndpointReview } from '../report.js';
 import { nowIso } from '../util.js';
 import type { ExecuteOperationsResult, RunLog } from './execute-operations.js';
 import type { PlannedOperations } from './plan-operations.js';
+import type { EvidenceLedgerSnapshot } from '../evidence/ledger.js';
+import type { SourceConflict } from '../evidence/claim-groups.js';
+import type { ResolvedContractProjection } from '../reconciliation/resolved.js';
 
 export interface RunIdentity {
   id: string;
@@ -37,6 +43,41 @@ export interface RunSummary {
   blocked: number;
   failed: number;
   outputDir: string;
+}
+
+/** Rewrites the review of every operation that has source conflicts, now that all evidence is in. */
+async function writeReviewConflicts(
+  planned: PlannedOperations,
+  executed: ExecuteOperationsResult,
+  ledger: EvidenceLedgerSnapshot,
+  sourceConflicts: readonly SourceConflict[],
+  resolvedContracts: readonly ResolvedContractProjection[],
+): Promise<void> {
+  for (const entry of executed.entries) {
+    const id = operationId(
+      entry.report.operation?.method ?? '',
+      entry.report.operation?.path ?? '',
+    );
+    const conflicts = reviewClaimConflicts(
+      id,
+      sourceConflicts,
+      ledger,
+      resolvedContracts
+        .filter((candidate) => candidate.operationId === id)
+        .flatMap((candidate) => candidate.reconciliationBasis),
+    );
+    if (!conflicts.length) continue;
+    const planning = planned.planningContracts.find(
+      (candidate) => candidate.operationId === id,
+    );
+    await writeEndpointReview(
+      planned.config,
+      entry,
+      planning &&
+        parameterProvenance(planning.contract, planned.ledgerSnapshot),
+      conflicts,
+    );
+  }
 }
 
 /** Adds runtime evidence, resolves the final contracts, and writes the run package. */
@@ -107,6 +148,13 @@ export async function finalizeRun(
     planningContracts,
     resolvedContracts,
   });
+  await writeReviewConflicts(
+    planned,
+    executed,
+    ledgerSnapshot,
+    sourceConflicts,
+    resolvedContracts,
+  );
   const openapiCandidate = config.openapiOutput?.enabled
     ? await writeOpenApiCandidate(
         config,

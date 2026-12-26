@@ -59,7 +59,7 @@ import {
 } from './artifact-schemas.js';
 import { assertValidArtifact } from '../core/artifact-validation.js';
 import type { PluginsArtifact } from './plugins-artifact.js';
-import { collectSecrets } from '../redact.js';
+import { collectRedactionPolicy } from '../redact.js';
 import type { PlanningBlock } from '../contracts/documentation-contract.js';
 import type { AppliedOperationExistencePolicy } from '../reconciliation/operation-existence.js';
 import type {
@@ -69,6 +69,7 @@ import type {
   ResolvedValidatorConfig,
   ValidatorConfig,
 } from '../types.js';
+import { TOOL_NAME, TOOL_VERSION } from '../tool.js';
 import { nowIso } from '../util.js';
 import { writeJson, writeText } from './write.js';
 import {
@@ -83,7 +84,7 @@ export {
   INVENTORY_SCHEMA_VERSION,
   MANIFEST_SCHEMA_VERSION,
 } from './artifact-schemas.js';
-export const TOOL_VERSION = '0.4.0' as const;
+export { TOOL_VERSION };
 
 export type InventoryValidationResult = OperationValidationResult;
 export type InventoryReadiness =
@@ -449,7 +450,7 @@ function manifest(
   ].sort();
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
-    tool: { name: 'api-doc-validator', version: TOOL_VERSION },
+    tool: { name: TOOL_NAME, version: TOOL_VERSION },
     run: {
       id: input.run.id,
       startedAt: input.run.startedAt,
@@ -599,7 +600,7 @@ export async function writeCompatibilityIndex(
   await writeJson(
     path.join(config.outputDir, 'index.json'),
     index,
-    collectSecrets(config),
+    collectRedactionPolicy(config),
   );
   return index;
 }
@@ -735,7 +736,7 @@ export async function writeRunArtifacts(input: RunArtifactInput): Promise<{
   const writePlugins = Boolean(input.plugins?.plugins.length);
   if (writePlugins)
     assertValidArtifact(PLUGINS_SCHEMA_PATH, input.plugins, 'plugins.json');
-  const secrets = collectSecrets(input.config);
+  const secrets = collectRedactionPolicy(input.config);
   await Promise.all([
     writeJson(
       path.join(input.config.outputDir, 'manifest.json'),

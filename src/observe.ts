@@ -29,14 +29,51 @@ function addExample(entry: ShapeAccumulator, value: OptionalJsonValue): void {
   }
 }
 
+/** Types by path, as the API sent them, of the values redaction replaced with a marker string. */
+export function maskedValueTypes(
+  original: OptionalJsonValue,
+  redacted: OptionalJsonValue,
+): Record<string, string[]> {
+  const types = new Map<string, Set<string>>();
+  const visit = (
+    before: OptionalJsonValue,
+    after: OptionalJsonValue,
+    path: string,
+  ): void => {
+    if (typeof after === 'string') {
+      if (typeof before === 'string') return;
+      const known = types.get(path || '$') ?? new Set<string>();
+      types.set(path || '$', known.add(primitiveType(before)));
+    } else if (Array.isArray(before) && Array.isArray(after)) {
+      before.forEach((item, index) =>
+        visit(item, after[index], arrayItemPath(path)),
+      );
+    } else if (before && after && typeof before === 'object') {
+      // Redaction keeps the order of properties and may only rename a key that is itself a secret.
+      const children = Object.values(before);
+      Object.entries(after).forEach(([name, child], index) =>
+        visit(children[index], child, path ? joinPath(path, name) : name),
+      );
+    }
+  };
+  visit(original, redacted, '');
+  return Object.fromEntries(
+    [...types].map(([path, names]) => [path, [...names].sort()]),
+  );
+}
+
 function walk(
   value: OptionalJsonValue,
   path: string,
   fields: Map<string, ShapeAccumulator>,
   seenInExecution: Set<string>,
+  maskedTypes: Record<string, string[]> = {},
 ): void {
-  const type = primitiveType(value);
   const key = path || '$';
+  const types =
+    value === '[REDACTED]' && maskedTypes[key]
+      ? maskedTypes[key]
+      : [primitiveType(value)];
   if (!fields.has(key)) {
     fields.set(key, {
       path: key,
@@ -47,7 +84,7 @@ function walk(
     });
   }
   const entry = fields.get(key);
-  entry.types.add(type);
+  for (const type of types) entry.types.add(type);
   addExample(entry, value);
   seenInExecution.add(key);
 
@@ -58,6 +95,7 @@ function walk(
         arrayItemPath(key === '$' ? '' : key),
         fields,
         seenInExecution,
+        maskedTypes,
       );
     return;
   }
@@ -68,6 +106,7 @@ function walk(
         key === '$' ? name : joinPath(key, name),
         fields,
         seenInExecution,
+        maskedTypes,
       );
     }
   }
@@ -114,7 +153,13 @@ export function aggregateObservedShape(
 
   for (const execution of valid) {
     const seen = new Set<string>();
-    walk(execution.response.json, '', fields, seen);
+    walk(
+      execution.response.json,
+      '',
+      fields,
+      seen,
+      execution.responseObservations?.maskedTypes as Record<string, string[]>,
+    );
     for (const path of seen) fields.get(path).observedIn += 1;
     perExecution[execution.id ?? 'unknown'] = [...seen].sort();
   }

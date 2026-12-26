@@ -2,7 +2,6 @@ import {
   EVIDENCE_ITEM_SCHEMA_VERSION,
   SOURCE_DESCRIPTOR_SCHEMA_VERSION,
   type EvidenceItem,
-  type ExtractionResult,
   type SourceDescriptor,
 } from '../../evidence/model.js';
 import { operationId, stableId } from '../../evidence/identity.js';
@@ -11,10 +10,15 @@ import type {
   ParameterContract,
   PostmanCollectionEvidence,
 } from '../../types.js';
-import { operationPathsMatch } from '../../postman.js';
-import type { EvidenceProvider, SourceInput } from '../contracts.js';
+import { loadPostmanCollection, operationPathsMatch } from '../../postman.js';
+import type {
+  ConfiguredOperationProvider,
+  EvidenceProviderResult,
+  SourceInput,
+} from '../contracts.js';
 import {
   applyConfiguredSource,
+  configuredSourceReference,
   type ConfiguredSourceReference,
 } from '../configured.js';
 import { credentialSafeExample } from '../../evidence/credentials.js';
@@ -149,9 +153,20 @@ function parameterEvidence(
   return items;
 }
 
-export const postmanCollectionProvider: EvidenceProvider = {
+export const postmanCollectionProvider: ConfiguredOperationProvider = {
   name: PROVIDER.name,
   version: PROVIDER.version,
+  requiresOperationTargets: true,
+  async prepareOperationSource(source, credentialLocations) {
+    return {
+      kind: source.kind,
+      postmanCollection: await loadPostmanCollection(
+        source.location,
+        credentialLocations,
+      ),
+      configuredSource: configuredSourceReference(source),
+    };
+  },
   canHandle(input: SourceInput) {
     if (!input.postmanCollection) return false;
     return input.kind === 'collection/postman'
@@ -164,7 +179,7 @@ export const postmanCollectionProvider: EvidenceProvider = {
           reason: 'input includes normalized Postman collection evidence',
         };
   },
-  async extract(input, context): Promise<ExtractionResult> {
+  async extract(input, context): Promise<EvidenceProviderResult> {
     const collection = input.postmanCollection;
     if (!collection)
       throw new Error(
@@ -221,6 +236,9 @@ export const postmanCollectionProvider: EvidenceProvider = {
     });
     return {
       source,
+      ...(collection.credentialLiterals?.length
+        ? { runtimeSecrets: collection.credentialLiterals }
+        : {}),
       operationCandidates: [],
       evidence,
       diagnostics: [

@@ -1,18 +1,61 @@
 {
-  "name": "api-doc-validator",
-  "version": "0.4.0",
-  "private": true,
+  "name": "@parsi_map/api-doc-validator",
+  "version": "1.0.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
-  "description": "Conservative API documentation crawler, runtime validator, and evidence collector.",
+  "description": "CLI that compares your API's docs, OpenAPI specs, Postman collections and live responses, and shows where they disagree.",
+  "keywords": [
+    "api-documentation",
+    "api-testing",
+    "api-validation",
+    "cli",
+    "conflict-detection",
+    "contract-testing",
+    "multi-source",
+    "nodejs",
+    "openapi",
+    "postman",
+    "swagger",
+    "typescript"
+  ],
+  "author": {
+    "name": "Parsimap",
+    "url": "https://github.com/parsimap"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/parsimap/api-doc-validator.git"
+  },
+  "bugs": "https://github.com/parsimap/api-doc-validator/issues",
+  "homepage": "https://github.com/parsimap/api-doc-validator#readme",
   "bin": {
     "api-doc-validator": "./dist/src/cli.js"
   },
   "files": [
     "dist/src/",
-    "examples/plugins/acme/plugin.mjs",
+    "dist/vendor/cheerio.js",
+    "dist/vendor/THIRD-PARTY-NOTICES.txt",
+    "examples/manual-contract.example.json",
+    "examples/plugins/acme/",
+    "examples/quickstart/",
+    "docs/cli.md",
+    "docs/configuration.md",
     "docs/extension-api.md",
+    "docs/getting-started.md",
+    "docs/how-it-works.md",
+    "docs/openapi-support.md",
+    "docs/output.md",
+    "docs/safety.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "README.md",
-    "validator.config.example.json"
+    "validator.config.example.json",
+    "validator.config.sources.example.json"
   ],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -23,11 +66,18 @@
     },
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#cheerio": {
+      "types": "cheerio",
+      "default": "./dist/vendor/cheerio.js"
+    }
+  },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-html-parser.mjs",
+    "prepack": "npm run build",
     "prestart": "npm run build",
     "start": "node dist/src/cli.js",
     "check": "tsc --noEmit",
@@ -37,6 +87,7 @@
     "quality:strict": "node scripts/strict-ratchet.mjs",
     "quality:lint": "node scripts/lint-ratchet.mjs",
     "quality:folders": "node scripts/folder-cycle-ratchet.mjs",
+    "quality:audit": "node scripts/audit-dependencies.mjs",
     "test": "npm run test:parallel",
     "test:parallel": "npm run build && node scripts/run-tests.mjs",
     "test:serial": "npm run build && node scripts/run-tests.mjs --test-concurrency=1",
@@ -49,28 +100,36 @@
     "test:mutation:reconciliation": "npm run build && stryker run stryker.reconciliation.config.mjs"
   },
   "dependencies": {
-    "@apidevtools/json-schema-ref-parser": "^16.1.1",
+    "@apidevtools/json-schema-ref-parser": "^16.1.3",
     "@seriousme/openapi-schema-validator": "^2.12.0",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "ajv": "^8.20.0",
-    "cheerio": "^1.0.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.4",
     "@stryker-mutator/core": "^10.1.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "c8": "^12.0.0",
+    "cheerio": "^1.0.0",
+    "domhandler": "6.0.1",
+    "domutils": "4.1.2",
+    "esbuild": "0.28.2",
     "fast-check": "4.11.0",
-    "oxlint": "1.95.0",
-    "prettier": "3.10.1",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
     "typescript": "^7.0.2"
   },
   "overrides": {
     "typed-rest-client": {
       "qs": "6.17.0"
-    }
+    },
+    "css-what": "8.1.0",
+    "parse5": "8.1.1",
+    "minimatch": "11.0.22",
+    "glob": "15.0.10",
+    "domutils": "$domutils"
   }
 }

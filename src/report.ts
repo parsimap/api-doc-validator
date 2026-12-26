@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { ensureDir, escapeMarkdown, nowIso } from './util.js';
 import { writeCompactJson, writeJson, writeText } from './output/write.js';
-import { collectSecrets, redactDeep } from './redact.js';
+import { collectRedactionPolicy, redactDeep } from './redact.js';
 import { buildEvidenceArtifact, buildOutputModels } from './output-model.js';
 import { endpointArtifactSlug } from './output/paths.js';
 import type { ParameterProvenanceMap } from './output/parameter-provenance.js';
@@ -11,6 +11,10 @@ import {
 } from './output/review-parameters.js';
 import { packageLink } from './output/markdown-links.js';
 import { endpointOutcomeLines } from './output/review-outcome.js';
+import {
+  claimConflictLines,
+  type ReviewClaimConflict,
+} from './output/review-claim-conflicts.js';
 import {
   sourceConflictLines,
   type ReviewSourceConflict,
@@ -32,6 +36,7 @@ import type {
   OptionalScalar,
   ReportEntry,
   UnknownRecord,
+  ValidatorConfig,
   WriteEndpointReportInput,
 } from './types.js';
 
@@ -144,6 +149,7 @@ export function reviewMarkdown(
   openapiInput: ReviewOpenApiInput,
   report: ReviewReport,
   provenance?: ParameterProvenanceMap,
+  claimConflicts: readonly ReviewClaimConflict[] = [],
 ): string {
   const lines = [
     `# ${openapiInput.operation?.service ?? ''}`,
@@ -342,14 +348,22 @@ export function reviewMarkdown(
   }
 
   lines.push('', '## Source conflicts', '');
+  if (claimConflicts.length) {
+    lines.push(
+      ...claimConflicts.flatMap(claimConflictLines),
+      '',
+      'The evidence for each value above is listed in [source-conflicts.json](../../source-conflicts.json).',
+    );
+    if (openapiInput.sourceConflicts?.length) lines.push('');
+  }
   if (openapiInput.sourceConflicts?.length) {
     for (const conflict of openapiInput.sourceConflicts)
       lines.push(...sourceConflictLines(conflict));
     lines.push(
       '',
-      'The differing values above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
+      'The Postman differences above are also recorded in `sourceConflicts` and `postman.parameterDifferences` of [report.json](report.json).',
     );
-  } else {
+  } else if (!claimConflicts.length) {
     lines.push('_No source conflicts detected._');
   }
 
@@ -398,6 +412,28 @@ function debugSource(contract: DocumentationContract) {
   };
 }
 
+/**
+ * Writes `review.md`. The run writes it again with its source conflicts, which are known only
+ * after every operation has been executed.
+ */
+export async function writeEndpointReview(
+  config: ValidatorConfig,
+  entry: Pick<ReportEntry, 'dir' | 'report' | 'openapiInput'>,
+  provenance?: ParameterProvenanceMap,
+  claimConflicts: readonly ReviewClaimConflict[] = [],
+): Promise<void> {
+  await writeText(
+    path.join(entry.dir, 'review.md'),
+    reviewMarkdown(
+      entry.openapiInput as ReviewOpenApiInput,
+      entry.report as ReviewReport,
+      provenance,
+      claimConflicts,
+    ),
+    collectRedactionPolicy(config),
+  );
+}
+
 export async function writeEndpointReport({
   config,
   contract,
@@ -411,7 +447,7 @@ export async function writeEndpointReport({
   probeSummary,
   parameterProvenance,
 }: WriteEndpointReportInput): Promise<ReportEntry> {
-  const secrets = collectSecrets(config);
+  const secrets = collectRedactionPolicy(config);
   const slug = endpointArtifactSlug(contract);
   const dir = path.join(config.outputDir, 'endpoints', slug);
   await ensureDir(path.join(dir, 'evidence'));
@@ -468,15 +504,8 @@ export async function writeEndpointReport({
     debugSource(safeContract),
     secrets,
   );
-  await writeText(
-    path.join(dir, 'review.md'),
-    reviewMarkdown(
-      models.openapiInput as ReviewOpenApiInput,
-      report as ReviewReport,
-      parameterProvenance,
-    ),
-    secrets,
-  );
+  const entry = { slug, dir, report, openapiInput: models.openapiInput };
+  await writeEndpointReview(config, entry, parameterProvenance);
 
   for (const artifact of executionArtifacts) {
     await writeJson(
@@ -486,5 +515,5 @@ export async function writeEndpointReport({
     );
   }
 
-  return { slug, dir, report, openapiInput: models.openapiInput };
+  return entry;
 }

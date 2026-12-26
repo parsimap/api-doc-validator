@@ -10,6 +10,7 @@ import {
   redactDeep,
   redactString,
 } from '../src/redact.js';
+import { collectSensitiveLiterals } from '../src/sensitive-literals.js';
 import { writeCompactJson, writeJson, writeText } from '../src/output/write.js';
 import type { DocumentationContract } from '../src/types.js';
 
@@ -824,4 +825,66 @@ test('a closer followed by more token text is part of the redacted value (#169)'
     assert.equal(output, expected, input);
     assert.doesNotMatch(output, /ab|cd/, input);
   }
+});
+
+test('a captured field named key is data in a body and a credential among request parameters', () => {
+  assert.deepEqual(
+    redactDeep({
+      body: { key: 'PROJ-1', items: [{ key: { id: 7 } }], signature: 'abc' },
+      query: { key: 'AIza-unregistered', page: '2' },
+    }),
+    {
+      body: {
+        key: 'PROJ-1',
+        items: [{ key: { id: 7 } }],
+        signature: '[REDACTED]',
+      },
+      query: { key: '[REDACTED]', page: '2' },
+    },
+  );
+});
+
+test('documented literals of configured sensitive parameters become known secrets', () => {
+  type Evidence = Parameters<typeof collectSensitiveLiterals>[0];
+  type Config = Parameters<typeof collectSensitiveLiterals>[1];
+  const item = (
+    name: string | undefined,
+    property: string,
+    value: unknown,
+    kind = 'operation-parameter',
+  ) => ({
+    subject: { kind, property, path: name ? ['query', name] : undefined },
+    value,
+  });
+  const evidence = [
+    item('Proof', 'example', 'from-example'),
+    item('proof', 'default', 'from-default'),
+    item('proof', 'enum', ['from-enum', '', 7, '{{credential}}']),
+    item('proof', 'description', 'a description'),
+    item('page', 'example', 'another parameter'),
+    item(undefined, 'example', 'no name'),
+    item('proof', 'example', 'a response field', 'response-field'),
+  ] as unknown as Evidence;
+  const collect = (config: object) => {
+    collectSensitiveLiterals(evidence, config as Config);
+    return (config as { runtimeSecrets?: Set<string> }).runtimeSecrets;
+  };
+
+  assert.deepEqual(
+    [
+      ...(collect({
+        redaction: { sensitiveNames: ['PROOF'] },
+        runtimeSecrets: new Set(['already known']),
+      }) ?? []),
+    ],
+    [
+      'already known',
+      'from-example',
+      'from-default',
+      'from-enum',
+      '7',
+      'a response field',
+    ],
+  );
+  assert.equal(collect({}), undefined);
 });

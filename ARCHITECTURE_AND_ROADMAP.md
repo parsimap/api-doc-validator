@@ -374,7 +374,7 @@ The currently generated artifact set is:
 | `evidence/<execution-id>.json` | Detailed request, response, validation, observations, structural comparison, and semantic results | On-demand forensic review |
 | `debug/source.json` | Extractor provenance and parser-oriented source details | Extractor development and debugging |
 
-These files are useful, but their public roles are not yet formalized completely. Only some important fields are described in the README; complete schemas, consumer guidance, compatibility guarantees, and full linked examples are not yet published. The roadmap therefore treats outputs as versioned product interfaces rather than incidental files written by the CLI.
+These files are useful, but their public roles are not yet formalized completely. Only some important fields are described in [Output](docs/output.md); complete schemas, consumer guidance, compatibility guarantees, and full linked examples are not yet published. The roadmap therefore treats outputs as versioned product interfaces rather than incidental files written by the CLI.
 
 ### Layer 13: orchestration
 
@@ -443,7 +443,7 @@ Earlier versions of this list also named limitations that have since been delive
 - Documentation structure is configurable through site profiles and `html` settings, including example selectors.
 - `manual/contract` sources rescue a page named by `documentationUrl` that no adapter recognized.
 - Normalized contracts and every core artifact have published versioned schemas, written to each run's `schemas/`
-  directory, with a catalog and stability guidance in the README **Output** section.
+  directory, with a catalog and stability guidance in [Output](docs/output.md).
 - A supported extension API with reusable conformance helpers is documented in
   [docs/extension-api.md](docs/extension-api.md).
 - The read-only `inspect` command explains why a page was or was not recognized.
@@ -781,7 +781,7 @@ A dedicated output reference should document for every artifact:
 - Whether it requires runtime execution.
 - Retention and compatibility guidance.
 
-The README should describe only artifacts implemented by the current release. Planned artifact details belong in roadmap and architecture documentation until implemented.
+The README and the reference pages under `docs/` should describe only artifacts implemented by the current release. Planned artifact details belong in roadmap and architecture documentation until implemented.
 
 ---
 
