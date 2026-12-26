@@ -6,13 +6,15 @@
     "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
-  "description": "Node.js CLI for comparing API documentation, OpenAPI and Swagger specifications, and Postman collections with live API responses.",
+  "description": "Register multiple sources for the same API and investigate conflicting claims. No source is authoritative by default, including live API responses.",
   "keywords": [
     "api-documentation",
     "api-testing",
     "api-validation",
     "cli",
+    "conflict-detection",
     "contract-testing",
+    "multi-source",
     "nodejs",
     "openapi",
     "postman",

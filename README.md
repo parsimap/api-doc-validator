@@ -1,10 +1,9 @@
 # API Documentation Validator
 
-Check API documentation against what the API really does. The validator reads documentation pages, OpenAPI and Swagger documents, and Postman collections, sends a small set of safe requests, and reports where the sources and the API disagree.
+**Register multiple sources for the same API and investigate where they disagree.** No source is authoritative by default. You can [register](#configured-sources) documentation sites, OpenAPI or Swagger files, Postman collections, and manual contracts, including multiple versions of the same source. Live API responses are evidence too.
 
-It is conservative by design:
+For example, the reference guide might say that `limit` defaults to `20`, while the OpenAPI specification says `50`. The validator records the disagreement in `source-conflicts.json` so you can trace both claims, test a request without `limit`, and check which default the API is meant to provide.
 
-- **Every source is evidence.** Documentation, collections, and responses are compared; none is assumed to be right.
 - **Every reported fact can be traced** to the source or request behind it.
 - **Gaps are reported, not guessed.** Documentation that cannot be read reliably is marked partial or unavailable.
 - **Only read requests are sent by default,** and configured credentials are redacted from the output.
