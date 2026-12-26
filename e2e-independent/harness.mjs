@@ -27,17 +27,17 @@ export const ORIGINS = Object.freeze(
   ),
 );
 export const SOURCE = {
-  config: 'README.md#configuration-validation-and-migration',
-  sources: 'README.md#configured-sources',
-  manual: 'README.md#explicit-contract-files',
-  safety: 'README.md#safety',
-  output: 'README.md#output',
-  probes: 'README.md#generic-probes',
-  results: 'README.md#overall-execution-result',
+  config: 'docs/configuration.md#configuration-validation',
+  sources: 'docs/configuration.md#configured-sources',
+  manual: 'docs/configuration.md#explicit-contract-files',
+  safety: 'docs/safety.md',
+  output: 'docs/output.md',
+  probes: 'docs/how-it-works.md#generic-probes',
+  results: 'docs/how-it-works.md#overall-execution-result',
   openapi: 'docs/openapi-support.md',
   plugin: 'docs/extension-api.md',
-  readiness: 'README.md#readiness-gates',
-  inspect: 'README.md#inspect-a-documentation-source',
+  readiness: 'docs/output.md#readiness-gates',
+  inspect: 'docs/cli.md#inspect-a-documentation-source',
   matrix: 'docs/phase-1-3-test-contract-matrix.md',
 };
 export const digest = (value) =>

@@ -184,7 +184,7 @@ for (const [variant, body, state] of [
             contracts(c)[0]?.response.fields.find((f) => f.name === 'status')
               ?.path,
             null,
-            'README.md#conservative-hierarchy-resolution',
+            'docs/how-it-works.md#conservative-hierarchy-resolution',
           );
         },
       },
@@ -377,7 +377,7 @@ for (const sample of [false, true])
                 f.category === 'undocumented-output' &&
                 f.details?.path === 'extra',
             ),
-            'README.md#conservative-documentation-completeness',
+            'docs/how-it-works.md#conservative-documentation-completeness',
           ),
       },
     ),

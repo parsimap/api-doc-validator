@@ -1,25 +1,37 @@
 # Getting started
 
-API Documentation Validator compares what API documentation says with what the API does. It reads documentation
-sources, plans a small set of safe requests, sends them, and writes a package of evidence for a person to review.
+This guide runs a small example, explains its report, and then sets up the validator for your own API.
 
 - [Try the example](#try-the-example)
 - [Validate your own API](#validate-your-own-api)
 - [Read a dry run](#read-a-dry-run)
 - [Troubleshooting](#troubleshooting)
 
-You need Node.js 22.19.0 or newer and npm. Run every command from the repository root.
-
-```bash
-npm ci
-```
+You need Node.js 22.19.0 or newer and npm.
 
 ## Try the example
 
-[`examples/quickstart/`](../examples/quickstart/) has a small OpenAPI document and a local server that breaks it on
-purpose: the document says `price` is a number, and the server returns a string.
+[`examples/quickstart/`](../examples/quickstart/) has a small shop API described twice, by a reference guide and by an
+OpenAPI file. Two things are wrong on purpose:
 
-1. See what would be sent. A dry run sends no API requests:
+- The guide says `limit` defaults to `20`. The OpenAPI file says `50`.
+- Both say `price` is a number. The API returns a string.
+
+1. Get the repository:
+
+   ```bash
+   git clone https://github.com/parsimap/api-doc-validator.git
+   cd api-doc-validator
+   npm ci
+   ```
+
+2. Start the example server, which serves both the API and its guide. Leave it running:
+
+   ```bash
+   node examples/quickstart/server.mjs
+   ```
+
+3. In a second terminal, in the same folder, see what would be sent. A dry run sends no API requests:
 
    ```bash
    npm start -- --config examples/quickstart/validator.config.json --dry-run
@@ -28,26 +40,40 @@ purpose: the document says `price` is a number, and the server returns a string.
    `validation-output/endpoints/get-items/probe-plan.json` lists four requests: the documented example, one without
    `limit`, and one for each documented bound of `limit`.
 
-2. Start the server in a second terminal:
-
-   ```bash
-   node examples/quickstart/server.mjs
-   ```
-
-3. Run the validation:
+4. Run the validation:
 
    ```bash
    npm start -- --config examples/quickstart/validator.config.json
    ```
 
-4. Open `validation-output/run-review.md`, then the review of `GET /items` that it links to. The finding is:
+5. Open `validation-output/run-review.md`, then the review of `GET /items` that it links to. Under **Source conflicts**:
 
-   > Documented and observed primitive types disagree at canonical path items[].price.
+   > - **`limit` (query parameter), default**
+   >   - `20`: guide
+   >   - `50`: openapi
+   > - **`items[].price` (response field), type**
+   >   - `"number"`: guide, openapi
+   >   - `"string"`: API responses
 
-The operation's validation is still `pass`, because every request was accepted as documented. The wrong type is a
-finding, so readiness is `review-required`. The two answer different questions; `run-review.md` explains each term.
+### Settle a conflict
+
+The validator does not choose a side, but it collects what you need to. For `limit`, open
+`validation-output/endpoints/get-items/evidence/omit-limit.json`, the request that left `limit` out. The API returned 20
+items, so today it behaves as the guide says. Whether 20 is also what the API is *meant* to do is for you to decide; then
+fix the source that is wrong.
+
+### Why the result is `pass`
+
+The operation's validation is `pass`, because every request was accepted as documented. The conflicts still need a person,
+so readiness is `review-required`. The two answer different questions; `run-review.md` explains each term.
 
 ## Validate your own API
+
+Install the package in your project:
+
+```bash
+npm install --save-dev @parsimap/api-doc-validator
+```
 
 Create `validator.config.json` with the base URL of the API and at least one source. File locations are relative to the
 directory you run the command from.
@@ -89,18 +115,27 @@ directory you run the command from.
 Start with one page. `inspect` shows what was recognized on it without calling the API:
 
 ```bash
-npm start -- inspect --config validator.config.json
+npx @parsimap/api-doc-validator inspect --config validator.config.json
 ```
 
 Without `pages`, the whole site under `location` is crawled. If extraction is incomplete, set a
-[site profile or selectors](../README.md#site-profiles-and-html-settings), or describe the operation in an
-[explicit contract file](../README.md#explicit-contract-files).
+[site profile or selectors](configuration.md#site-profiles-and-html-settings), or describe the operation in an
+[explicit contract file](configuration.md#explicit-contract-files).
 
 ### Several sources
 
 List as many sources as you have, such as a specification, a documentation site, and a Postman collection. Where they
 disagree, the disagreement is reported; no source wins because of its position in the list. See
-[Configured sources](../README.md#configured-sources).
+[Configured sources](configuration.md#configured-sources).
+
+### Run it
+
+```bash
+npx @parsimap/api-doc-validator --config validator.config.json --dry-run
+npx @parsimap/api-doc-validator --config validator.config.json
+```
+
+Check the [dry run](#read-a-dry-run) before the real one.
 
 ### Credentials
 
@@ -112,7 +147,7 @@ Put secrets in `.env` and refer to them from the configuration:
 
 Configured credentials are redacted from every artifact. Before sharing an output directory, still look through it: a
 secret the validator was never told about, under a name it does not know, cannot be recognized. Add such names to
-`redaction.sensitiveNames`. See [Authentication](../README.md#authentication) for the other schemes.
+`redaction.sensitiveNames`. See [Authentication](configuration.md#authentication) for the other schemes.
 
 ### Requests that change data
 
@@ -148,6 +183,6 @@ sent. In `probe-plan.json`:
 | `CONCRETE_PATH` | A documented path contains what looks like a real value, such as `/items/42` | Document the path as a template, or declare the route in a contract file |
 | `PARAMETER_VALUE_UNKNOWN` | No source gives a value for a required parameter | Document an example, a default, or allowed values |
 | `RESPONSE_SCHEMA_UNAVAILABLE` | No response fields were found on the page | Run `inspect` and follow its suggested actions |
-| Exit status `0`, but the API has problems | The exit status says whether the run completed, not whether the API passed | Check `release-readiness.json`; see [Exit status and CI](../README.md#exit-status-and-ci) |
+| Exit status `0`, but the API has problems | The exit status says whether the run completed, not whether the API passed | Check `release-readiness.json`; see [Exit status and CI](cli.md#exit-status-and-ci) |
 
 To add support for a format or API behavior of your own, see the [extension API](extension-api.md).

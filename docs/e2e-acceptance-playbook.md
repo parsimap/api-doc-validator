@@ -73,7 +73,7 @@ The documents disagree and some are out of date, so rank them and let the higher
    are the most recent statements of what was actually built.
 2. **The test-contract matrix**, if the project has one: the documented promise behind each feature.
 3. **The published artifact schemas** and the dedicated reference docs (extension API, OpenAPI support).
-4. **The README.**
+4. **The README and the reference pages it links to** (`docs/configuration.md`, `cli.md`, `output.md`, `how-it-works.md`, `safety.md`).
 5. **The architecture or roadmap document**, and only for the phases it marks as implemented. The rest is future
    plan, not behaviour.
 

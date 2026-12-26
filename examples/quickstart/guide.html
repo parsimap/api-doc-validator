@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>List items</title>
+  </head>
+  <body>
+    <main>
+      <h1>List items</h1>
+      <p>Returns the items in the shop.</p>
+
+      <h2>Query parameters</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Parameter</th>
+            <th>Type</th>
+            <th>Required</th>
+            <th>Default</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>limit</code></td>
+            <td>integer</td>
+            <td>No</td>
+            <td>20</td>
+            <td>The number of items to return.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Example request</h2>
+      <pre><code class="language-bash">curl "http://127.0.0.1:4010/items?limit=2"</code></pre>
+
+      <h2>Response</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>items[].id</code></td>
+            <td>integer</td>
+            <td>The item ID.</td>
+          </tr>
+          <tr>
+            <td><code>items[].price</code></td>
+            <td>number</td>
+            <td>The price.</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  </body>
+</html>

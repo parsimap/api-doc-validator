@@ -166,7 +166,7 @@ for (const kind of ['unavailable', 'supplied-unmatched', 'matched'])
   add({
     id: `IA-020-${kind}`,
     name: `Postman availability ${kind}`,
-    source: 'README.md#postman-matching',
+    source: 'docs/how-it-works.md#postman-matching',
     traffic: { docs: 0, api: 1 },
     prepare: async (c) => {
       const manual = await c.write('manual.json', {
@@ -199,7 +199,7 @@ for (const kind of ['unavailable', 'supplied-unmatched', 'matched'])
         'operations listed',
         c.reports?.length,
         kind === 'supplied-unmatched' ? 2 : 1,
-        'README.md#postman-matching',
+        'docs/how-it-works.md#postman-matching',
       );
       c.assert.equal(
         'postman available',

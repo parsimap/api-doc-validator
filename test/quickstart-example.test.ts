@@ -40,8 +40,8 @@ test('the quick-start example reports what the getting-started guide says', asyn
   const specification = path.join(directory, 'openapi.json');
   await fs.writeFile(specification, await localized('openapi.json'));
   const config = JSON.parse(await localized('validator.config.json'));
-  assert.equal(config.sources[0].location, 'examples/quickstart/openapi.json');
-  config.sources[0].location = specification;
+  assert.equal(config.sources[1].location, 'examples/quickstart/openapi.json');
+  config.sources[1].location = specification;
   const configFile = path.join(directory, 'config.json');
   await fs.writeFile(configFile, JSON.stringify(config));
 
@@ -71,6 +71,27 @@ test('the quick-start example reports what the getting-started guide says', asyn
       'Documented and observed primitive types disagree at canonical path items[].price.',
     ],
   );
+  const review = await fs.readFile(
+    path.join(directory, 'live', 'endpoints', 'get-items', 'review.md'),
+    'utf8',
+  );
+  // README.md and the guide quote this section.
+  assert.ok(
+    review.includes(
+      [
+        '- **`limit` (query parameter), default**',
+        '  - `20`: guide',
+        '  - `50`: openapi',
+        '- **`items[].price` (response field), type**',
+        '  - `"number"`: guide, openapi',
+        '  - `"string"`: API responses',
+        '',
+      ].join('\n'),
+    ),
+    review,
+  );
+  const omitted = await live('endpoints/get-items/evidence/omit-limit.json');
+  assert.equal(JSON.stringify(omitted).match(/"price":/g)?.length, 20);
   const { operations } = await live('inventory.json');
   assert.equal(operations[0].validationResult, 'pass');
   assert.equal(

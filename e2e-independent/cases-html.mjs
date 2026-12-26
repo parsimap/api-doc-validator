@@ -8,7 +8,7 @@ for (const inherited of [false, true])
   add({
     id: `IA-005-accumulation-${inherited ? 'inherited' : 'source-only'}`,
     name: 'Profile aliases and ignored regions accumulate across layers',
-    source: 'README.md#site-profiles-and-html-settings',
+    source: 'docs/configuration.md#site-profiles-and-html-settings',
     mode: 'dry',
     traffic: { docs: ['GET /docs/page'], api: 0 },
     prepare: async (c) => {
@@ -270,7 +270,7 @@ add(
           'declared operation and the example operation are both listed',
           operations.map((o) => o.path).sort(),
           ['/concrete/123', '/widgets'],
-          'README.md#operations-without-a-contract',
+          'docs/how-it-works.md#operations-without-a-contract',
         );
         c.assert.equal(
           'documented fields stay with the declared operation',
@@ -284,7 +284,7 @@ add(
           'example-only operation has a planning block',
           operations.find((o) => o.path === '/concrete/123')?.planningBlock
             ?.code,
-          'README.md#operations-without-a-contract',
+          'docs/how-it-works.md#operations-without-a-contract',
         );
       },
     },

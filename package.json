@@ -6,7 +6,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
-  "description": "Register multiple sources for the same API and investigate conflicting claims. No source is authoritative by default, including live API responses.",
+  "description": "CLI that compares your API's docs, OpenAPI specs, Postman collections and live responses, and shows where they disagree.",
   "keywords": [
     "api-documentation",
     "api-testing",
@@ -42,9 +42,14 @@
     "examples/manual-contract.example.json",
     "examples/plugins/acme/",
     "examples/quickstart/",
+    "docs/cli.md",
+    "docs/configuration.md",
     "docs/extension-api.md",
     "docs/getting-started.md",
+    "docs/how-it-works.md",
     "docs/openapi-support.md",
+    "docs/output.md",
+    "docs/safety.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md",

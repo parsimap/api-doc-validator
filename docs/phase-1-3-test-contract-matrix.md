@@ -8,7 +8,7 @@ The authoritative behavior sources are:
 
 - `ARCHITECTURE_AND_ROADMAP.md`, especially the Phase 1–3 objectives, constraints, test suites, and exit criteria.
 - `docs/phase-2-migration.md` and `docs/phase-3-migration.md`, including their known limitations.
-- `docs/openapi-support.md` and the user-facing promises in `README.md`.
+- `docs/openapi-support.md` and the user-facing promises in `README.md` and the reference pages it links to.
 - Published artifact schemas, where they define compatibility requirements.
 
 ## Status vocabulary

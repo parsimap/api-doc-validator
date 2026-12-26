@@ -35,6 +35,25 @@ npm run quality:folders
 The `quality:*` checks compare against a recorded baseline, which may only improve.
 [The acceptance playbook](docs/e2e-acceptance-playbook.md) describes the longer end-to-end suite.
 
+Some checks take longer and are useful for particular changes:
+
+| Command | What it does |
+|---|---|
+| `npm run test:serial` | Runs the tests one at a time |
+| `npm run test:coverage` | Applies the coverage limits |
+| `npm run test:package` | Installs the packed package into an empty project and checks its CLI, exports, types, and plugin example |
+| `npm run test:leaks` | Repeats the network cleanup test 20 times and looks for sockets, servers, or timers left open |
+| `npm run test:mutation` | Runs the slower redaction and redirect mutation tests |
+
+To check one file for flaky tests, build once and run
+`node scripts/repeat-tests.mjs --file test/example.test.ts --count 20`. Add `--test-name-pattern="pattern"` to select one
+test.
+
+## Documentation
+
+The README introduces the project to someone who has never seen it. Keep it short, and put reference material in the
+matching page under `docs/`. A page that users need must also be listed under `files` in `package.json`.
+
 ## Versions
 
 Starting with 1.0.0, releases follow [Semantic Versioning](https://semver.org/). Breaking changes to the public CLI,

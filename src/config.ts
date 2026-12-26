@@ -483,9 +483,9 @@ export const HELP = `
 API Documentation Validator
 
 Usage:
-  npm start -- --config validator.config.json
-  npm start -- --docs https://docs.example.test/ --api https://api.example.test/
-  npm start -- inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
+  api-doc-validator --config validator.config.json
+  api-doc-validator --docs https://docs.example.test/ --api https://api.example.test/
+  api-doc-validator inspect --config validator.config.json [--page <url>] [--report inspection.json] [--save-fixtures fixtures/]
 
 Commands:
   validate (default)    Extract, plan, execute, and write the validation package
@@ -502,7 +502,7 @@ Options:
   --page <url-or-path>   Analyze only this documentation page; repeatable
   --all                  Force whole-site crawl even if config contains pages
   --source <id>          Use only this configured source; repeatable
-  --dry-run             Crawl/extract only; do not call API endpoints
+  --dry-run             Read sources and plan requests; do not call the API
   --openapi-output      Also write the candidate OpenAPI package under openapi/
   --report <file>       inspect: write the machine-readable inspection report
   --save-fixtures <dir> inspect: write sanitized page fixtures for issue reports

@@ -292,7 +292,7 @@ for (const [id, body] of [
           c.assert.observation(
             `documented field ${id}: execution and findings recorded without assuming structural differences fail execution`,
             { results: outcomes(c), findings: c.artifacts['findings.json'] },
-            'README.md#three-validation-layers',
+            'docs/how-it-works.md#three-validation-layers',
           );
       },
     }),
@@ -788,13 +788,13 @@ for (const [variant, secret, auth] of [
               ? event?.headers['x-private']
               : new URL(event.path, ORIGINS.api).searchParams.get('credential'),
             secret,
-            'README.md#authentication',
+            'docs/configuration.md#authentication',
           );
           c.assert.equal(
             'short configured credential reflection redacted',
             raw(c)[0]?.response?.json?.echo,
             '[REDACTED]',
-            'README.md#authentication',
+            'docs/configuration.md#authentication',
           );
         },
       },

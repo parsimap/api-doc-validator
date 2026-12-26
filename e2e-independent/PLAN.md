@@ -14,7 +14,7 @@ Use migration status, exit criteria, and limitations first, then the contract ma
 | P1, P2, P3 | Individual row IDs in `docs/phase-1-3-test-contract-matrix.md` |
 | O | `docs/openapi-support.md`: Document versions, Input formats, Mapped constructs, Schemas and composition, References, Discovery, Generated candidate specification |
 | X | `docs/extension-api.md`: named sections and extension contracts |
-| R | `README.md`: named section per case below |
+| R | `README.md` and the reference pages it links to: named section per case below |
 | A | Published artifact JSON schemas, identified by emitted schema path and version in each assertion |
 | C | `validator.config.example.json` and published `schemas/validator-config.schema.json` (definition in `src/configuration/schema.ts`): request/probe setting names and permitted limits |
 | H | `ARCHITECTURE_AND_ROADMAP.md`, Current project architecture, Layers 2 and 8; `docs/mutation-pilot.md`, final paragraph: current crawl/execution behavior and foreign redirect containment |

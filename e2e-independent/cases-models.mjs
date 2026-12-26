@@ -287,13 +287,13 @@ for (const [id, url, method, expected, unmatched] of [
         'canonical match flag',
         report?.postman?.matched,
         expected,
-        'README.md#postman-matching',
+        'docs/how-it-works.md#postman-matching',
       );
       c.assert.equal(
         'collection available',
         report?.postman?.available,
         true,
-        'README.md#postman-matching',
+        'docs/how-it-works.md#postman-matching',
       );
     },
   });
