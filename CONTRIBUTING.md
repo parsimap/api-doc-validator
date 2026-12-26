@@ -67,7 +67,34 @@ breaking change raises the major number. It can arrive in a minor release, and t
 
 ## Releasing
 
-Maintainers with publishing rights to the `@parsi_map` npm scope release from a clean checkout of the tagged commit:
+Releases go to npm as `@parsi_map/api-doc-validator` through [`publish.yml`](.github/workflows/publish.yml). A
+maintainer approves each one, because a published version cannot be replaced.
+
+1. In a pull request, set the version in `package.json` and `package-lock.json`, and move the `Unreleased` changelog
+   entries under it.
+2. After merging, run the **End-to-end acceptance** workflow on `master` by hand and wait for it to pass.
+3. Publish a GitHub release from `master` with the tag `v<version>`. For a version such as `1.1.0-beta.1`, mark it as a
+   pre-release; npm then tags it `next` instead of `latest`.
+4. The workflow checks the tag, runs the tests, and stages the package on npm. If it fails, nothing is public on npm.
+5. On npmjs.com, open **Staged Packages**, check the version and contents, and approve it with two-factor
+   authentication.
+
+### Connect npm to GitHub
+
+This is needed once. Do it just before a release: npm drops a new connection that has not published anything within two
+days. In the package settings on npmjs.com, add a **Trusted Publisher** for GitHub Actions:
+
+| Field | Value |
+|---|---|
+| Organization or user | `parsimap` |
+| Repository | `api-doc-validator` |
+| Workflow filename | `publish.yml` |
+| Environment name | Leave empty |
+| Allowed actions | Only `npm stage publish` |
+
+### Publish by hand
+
+If the workflow cannot be used, build from a clean checkout of the tag with npm 11.15.0 or later:
 
 ```bash
 npm ci
@@ -75,12 +102,8 @@ npm test
 npm run test:package
 npm run quality:audit
 npm pack
-npm publish ./parsi_map-api-doc-validator-<version>.tgz --dry-run
+npm stage publish ./parsi_map-api-doc-validator-<version>.tgz --access public
 ```
-
-Before publishing, install that tarball in an empty project and check `npm audit --omit=dev` and
-`npm exec --no -- api-doc-validator --version`. Then publish the same file without `--dry-run`. A published version
-cannot be replaced, so a mistake needs a new version.
 
 ## License
 
